@@ -54,7 +54,7 @@ spec:
               {{- if .Values.efsCleaner.retentionHours }}
               {{- $time = mul .Values.efsCleaner.retentionHours 60 }} 
               {{- end}}
-              find /mnt/efs -type f -mmin +{{ $time }} -exec /bin/bash -c "ls -lah {}; rm {}" \;
+              find /mnt/efs -type f -mmin +{{ $time }} -print -delete
               echo "Storage before cleaning"
               echo ${storage}
               echo "Storage after cleaning"
