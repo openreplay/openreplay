@@ -1,9 +1,14 @@
 package messages
 
 import (
+	"errors"
 	"fmt"
 	"io"
 )
+
+const maxBatchMessages = 250_000
+
+var errTooManyMessages = errors.New("too many messages in batch")
 
 type MessageReader interface {
 	Parse(filter *TypeFilter) (err error)
@@ -24,6 +29,7 @@ type messageReaderImpl struct {
 	msgType  uint64
 	msgSize  uint64
 	msgBody  []byte
+	count    int
 	version  int
 	broken   bool
 	message  Message
@@ -44,6 +50,7 @@ func (m *messageReaderImpl) Reset(data []byte) {
 func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 	m.listPtr = 0
 	m.index = 0
+	m.count = 0
 	m.messages = m.messages[:0]
 	m.broken = false
 	for {
@@ -76,6 +83,10 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 			if filter != nil && !filter.Has(int(m.msgType)) {
 				continue
 			}
+			m.count++
+			if m.count > maxBatchMessages {
+				return errTooManyMessages
+			}
 
 			// Rewrite the type right before the body (over the last size byte)
 			// so RawMessage.data is a contiguous [type][body] view into the
@@ -98,6 +109,10 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 				},
 			})
 		} else {
+			m.count++
+			if m.count > maxBatchMessages {
+				return errTooManyMessages
+			}
 			from := m.reader.Pointer() - 1
 			msg, err := ReadMessage(m.msgType, m.reader)
 			if err != nil {
@@ -116,6 +131,7 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 					// Unsupported tracker version, reset reader
 					m.messages = m.messages[:0]
 					m.reader.SetPointer(0)
+					m.count = 0
 					return nil
 				}
 			} else if m.msgType == MsgMobileBatchMeta {
@@ -168,6 +184,11 @@ func (m *messageReaderImpl) Next() bool {
 			m.err = fmt.Errorf("read message type err: %s", err)
 		}
 		// Reached the end of batch
+		return false
+	}
+	m.count++
+	if m.count > maxBatchMessages {
+		m.err = errTooManyMessages
 		return false
 	}
 
