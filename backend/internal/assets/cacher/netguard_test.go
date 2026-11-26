@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/http/httpproxy"
 )
@@ -321,5 +322,23 @@ func TestRequestNamesCheckedHost(t *testing.T) {
 		if sendDialedHost(req); req.URL.Host != host || req.Host != host {
 			t.Errorf("%s: host changed to %q / %q", raw, req.URL.Host, req.Host)
 		}
+	}
+}
+
+func TestGuardedDialerBoundsWholeDial(t *testing.T) {
+	saved := lookupIPAddr
+	defer func() { lookupIPAddr = saved }()
+	var deadline time.Time
+	var bounded bool
+	lookupIPAddr = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+		deadline, bounded = ctx.Deadline()
+		return nil, errors.New("no such host")
+	}
+	latest := time.Now().Add(dialTimeout)
+	if _, err := guardedDialer(false, nil)(context.Background(), "tcp", "many.example:80"); err == nil {
+		t.Fatal("expected the lookup error")
+	}
+	if !bounded || deadline.After(latest.Add(time.Second)) {
+		t.Fatalf("lookup and dials must share one %s deadline, got %v (set: %v)", dialTimeout, deadline, bounded)
 	}
 }

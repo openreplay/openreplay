@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -137,9 +138,14 @@ func proxyAddrs(cfg *httpproxy.Config) map[string]struct{} {
 
 var lookupIPAddr = net.DefaultResolver.LookupIPAddr
 
+const (
+	dialTimeout        = 5 * time.Second
+	minAddrDialTimeout = 2 * time.Second
+)
+
 func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
 	dialer := &net.Dialer{
-		Timeout:   5 * time.Second,
+		Timeout:   dialTimeout,
 		KeepAlive: 30 * time.Second,
 	}
 	if allowPrivate {
@@ -153,20 +159,27 @@ func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
 		if _, ok := exempt[net.JoinHostPort(pkgurl.ASCIIHost(host), port)]; ok {
 			return dialer.DialContext(ctx, network, addr)
 		}
+		ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
 		ips, err := lookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, err
 		}
+		ips = slices.DeleteFunc(ips, func(ip net.IPAddr) bool { return isBlockedIP(ip.IP) })
+		deadline, _ := ctx.Deadline()
 		var lastErr error = &blockedAddrError{addr: addr}
-		for _, ip := range ips {
-			if isBlockedIP(ip.IP) {
-				continue
-			}
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+		for i, ip := range ips {
+			timeout := max(time.Until(deadline)/time.Duration(len(ips)-i), minAddrDialTimeout)
+			addrCtx, cancelAddr := context.WithTimeout(ctx, timeout)
+			conn, err := dialer.DialContext(addrCtx, network, net.JoinHostPort(ip.IP.String(), port))
+			cancelAddr()
 			if err == nil {
 				return conn, nil
 			}
 			lastErr = err
+			if ctx.Err() != nil {
+				break
+			}
 		}
 		return nil, lastErr
 	}
