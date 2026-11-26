@@ -3,7 +3,10 @@ package sessions
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"openreplay/backend/pkg/cache"
+	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/db/redis"
 	"openreplay/backend/pkg/logger"
@@ -42,6 +45,7 @@ const (
 type sessionsImpl struct {
 	log                    logger.Logger
 	cache                  Cache
+	missing                cache.Cache
 	storage                Storage
 	updates                Updates
 	projects               projects.Projects
@@ -52,6 +56,7 @@ func New(log logger.Logger, db pool.Pool, proj projects.Projects, redis *redis.C
 	return &sessionsImpl{
 		log:                    log,
 		cache:                  NewInMemoryCache(log, NewCache(redis, metrics)),
+		missing:                cache.New(time.Second*10, time.Minute),
 		storage:                NewStorage(db),
 		updates:                NewSessionUpdates(log, db, metrics),
 		projects:               proj,
@@ -73,6 +78,7 @@ func (s *sessionsImpl) Add(session *Session) error {
 	if err != nil {
 		return err
 	}
+	s.missing.Delete(session.SessionID)
 	proj, err := s.projects.GetProject(session.ProjectID)
 	if err != nil {
 		return err
@@ -95,14 +101,30 @@ func (s *sessionsImpl) getFromDB(sessionID uint64) (*Session, error) {
 	}
 	proj, err := getProject(session.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get active project: %d, err: %s", session.ProjectID, err)
+		return nil, fmt.Errorf("failed to get active project: %d, err: %w", session.ProjectID, err)
 	}
 	session.SaveRequestPayload = proj.SaveRequestPayloads
 	return session, nil
 }
 
+func (s *sessionsImpl) missingErr(sessionID uint64) error {
+	if err, ok := s.missing.Get(sessionID); ok {
+		return err.(error)
+	}
+	return nil
+}
+
+func (s *sessionsImpl) setMissing(sessionID uint64, err error) {
+	if postgres.IsNoRowsErr(err) {
+		s.missing.Set(sessionID, err)
+	}
+}
+
 // Get usage: db message processor + connectors in feature
 func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return nil, err
+	}
 	if sess, err := s.cache.Get(sessionID); err == nil {
 		return sess, nil
 	}
@@ -110,6 +132,7 @@ func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
 	// Get from postgres and update in-memory and redis caches
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return nil, err
 	}
 	s.cache.Set(session)
@@ -118,11 +141,15 @@ func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
 
 // GetWithUpdatedIssueTypes is a special method for a sessionEnd event handler
 func (s *sessionsImpl) GetWithUpdatedIssueTypes(sessionID uint64, issueTypes []string) (*Session, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return nil, err
+	}
 	if err := s.storage.InsertIssueTypes(sessionID, issueTypes); err != nil {
 		s.log.Warn(context.Background(), "failed to insert issue types: %s", err)
 	}
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return nil, err
 	}
 	if err := s.cache.Set(session); err != nil {
@@ -142,6 +169,9 @@ func (s *sessionsImpl) GetCached(sessionID uint64) (map[string]string, error) {
 
 // GetDuration usage: in ender to check current and new duration to avoid duplicates
 func (s *sessionsImpl) GetDuration(sessionID uint64) (uint64, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return 0, err
+	}
 	if sess, err := s.cache.Get(sessionID); err == nil {
 		if sess.Duration != nil {
 			return *sess.Duration, nil
@@ -150,6 +180,7 @@ func (s *sessionsImpl) GetDuration(sessionID uint64) (uint64, error) {
 	}
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return 0, err
 	}
 	if err := s.cache.Set(session); err != nil {
