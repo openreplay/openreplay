@@ -12,12 +12,14 @@ var cssImports = regexp.MustCompile(`@import "(.*?)"`)
 
 var pseudoClasses = regexp.MustCompile(`(?s)/\*.*?\*/|@(?i:media|custom-media|import)[^{;]*|\\.|:(?:hover|focus)`)
 
+const maxCSSURLs = 50_000
+
 func cssUrlsIndex(css string) [][]int {
 	var idxs [][]int
-	for _, match := range cssURLs.FindAllStringSubmatchIndex(css, -1) {
+	for _, match := range cssURLs.FindAllStringSubmatchIndex(css, maxCSSURLs) {
 		idxs = append(idxs, match[2:])
 	}
-	for _, match := range cssImports.FindAllStringSubmatchIndex(css, -1) {
+	for _, match := range cssImports.FindAllStringSubmatchIndex(css, maxCSSURLs) {
 		idxs = append(idxs, match[2:])
 	}
 	sort.Slice(idxs, func(i, j int) bool {
