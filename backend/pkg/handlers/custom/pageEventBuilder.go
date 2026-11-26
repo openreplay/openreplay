@@ -9,6 +9,11 @@ import (
 const PageEventTimeout = 1 * 60 * 1000
 const maxLoadTiming = 30000
 
+const (
+	maxWebVitals      = 16
+	maxWebVitalLength = 64
+)
+
 type pageEventBuilder struct {
 	pageEvent *PageEvent
 	webVitals map[string]string
@@ -109,6 +114,12 @@ func (b *pageEventBuilder) Handle(message Message, timestamp uint64) Message {
 		msg, ok := message.Decode().(*WebVitals)
 		if !ok {
 			return nil
+		}
+		if len(msg.Name) > maxWebVitalLength || len(msg.Value) > maxWebVitalLength {
+			break
+		}
+		if _, known := b.webVitals[msg.Name]; !known && len(b.webVitals) >= maxWebVitals {
+			break
 		}
 		if b.webVitals == nil {
 			b.webVitals = make(map[string]string)

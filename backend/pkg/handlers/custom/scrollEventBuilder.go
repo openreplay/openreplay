@@ -1,7 +1,15 @@
 package custom
 
 import (
+	"strings"
+
 	. "openreplay/backend/pkg/messages"
+)
+
+const (
+	maxTabIDLength    = 64
+	maxOpenPages      = 100
+	maxPageMetaLength = 8000
 )
 
 // scrollEventBuilder turns the tracker's ScrollDepth/PageHeight into one
@@ -28,7 +36,7 @@ func (b *scrollEventBuilder) MessageTypes() []int {
 func (b *scrollEventBuilder) Handle(message Message, timestamp uint64) Message {
 	switch message.TypeID() {
 	case MsgTabData:
-		if msg, ok := message.Decode().(*TabData); ok {
+		if msg, ok := message.Decode().(*TabData); ok && len(msg.TabId) <= maxTabIDLength {
 			b.tab = msg.TabId
 		}
 	case MsgSetPageLocation:
@@ -39,9 +47,13 @@ func (b *scrollEventBuilder) Handle(message Message, timestamp uint64) Message {
 			return nil
 		}
 		ended := b.end(b.tab)
+		if len(b.pages) >= maxOpenPages {
+			ended = b.end(b.oldest())
+		}
 		page := &ScrollEvent{PageHeight: msg.Height, ViewportHeight: msg.ViewportHeight}
 		// the page's own url and title, not those of whatever comes when it ends
 		page.Meta().SetMeta(message.Meta())
+		page.Url, page.PageTitle = cropPageMeta(page.Url), cropPageMeta(page.PageTitle)
 		b.pages[b.tab] = page
 		return ended
 	case MsgScrollDepth:
@@ -66,6 +78,23 @@ func (b *scrollEventBuilder) end(tab string) Message {
 		return nil
 	}
 	return page
+}
+
+func (b *scrollEventBuilder) oldest() (tab string) {
+	opened := ^uint64(0)
+	for t, page := range b.pages {
+		if at := page.Meta().Timestamp; at <= opened {
+			tab, opened = t, at
+		}
+	}
+	return tab
+}
+
+func cropPageMeta(s string) string {
+	if len(s) > maxPageMetaLength {
+		return strings.Clone(s[:maxPageMetaLength])
+	}
+	return s
 }
 
 // Build returns one open page view per call, nil once none is left.
