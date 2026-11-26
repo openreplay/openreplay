@@ -124,7 +124,9 @@ func New(cfg *db.Config, log logger.Logger, ch clickhouse.Connector, sessions se
 				case model.UserActionIdentify:
 					err = ds.users.Add(sessInfo, action.UserID)
 				case model.UserActionDelete:
-					err = ds.users.Delete(sessInfo.ProjectID, action.UserID)
+					// the user ID is the client's unverified claim: profiles are deleted only from the dashboard
+					ds.log.Debug(context.Background(), "skip user action %s for session: %d", action.Type, sessID)
+					continue
 				case model.UserActionSetProperty:
 					err = ds.users.Set(sessInfo, action.UserID, action.Payload)
 				case model.UserActionSetPropertyOnce:
