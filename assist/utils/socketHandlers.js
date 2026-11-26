@@ -65,6 +65,9 @@ async function getRoomData(io, roomID) {
     return {tabsCount, agentsCount, tabIDs, agentIDs, config, agentInfos};
 }
 
+// roomId has a single "-" (see extractPeerId), so no peerId can name this room
+const agentsRoom = (socket) => `${socket.handshake.query.roomId}-agents`;
+
 function processNewSocket(socket) {
     socket._connectedAt = new Date();
     let {projectKey: connProjectKey, sessionId: connSessionId, tabId: connTabId} = extractPeerId(socket.handshake.query.peerId);
@@ -130,6 +133,9 @@ async function onConnect(socket) {
         io.to(socket.id).emit(EVENTS_DEFINITION.emit.NO_SESSIONS);
     }
     await socket.join(socket.handshake.query.roomId);
+    if (socket.handshake.query.identity === IDENTITIES.agent) {
+        await socket.join(agentsRoom(socket));
+    }
 
     logger.debug(`${socket.id} joined room:${socket.handshake.query.roomId}, as:${socket.handshake.query.identity}, connections:${agentsCount + tabsCount + 1}`)
 
@@ -236,8 +242,8 @@ async function onAny(socket, eventName, ...args) {
     }
     args[0] = updateSessionData(socket, args[0])
     if (socket.handshake.query.identity === IDENTITIES.session) {
-        logger.debug(`received event:${eventName}, from:${socket.handshake.query.identity}, sending message to room:${socket.handshake.query.roomId}`);
-        socket.to(socket.handshake.query.roomId).emit(eventName, args[0]);
+        logger.debug(`received event:${eventName}, from:${socket.handshake.query.identity}, sending message to agents of room:${socket.handshake.query.roomId}`);
+        socket.to(agentsRoom(socket)).emit(eventName, args[0]);
     } else {
         if (!agentMaySend(socket, eventName)) {
             logger.debug(`${socket.id} has no call permission, dropping event:${eventName}`);
