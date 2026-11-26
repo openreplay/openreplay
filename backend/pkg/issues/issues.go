@@ -28,6 +28,20 @@ const (
 	redisKeyPrefix       = "issues:"
 )
 
+// knownTypes mirrors the PostgreSQL enum issue_type
+var knownTypes = map[string]struct{}{
+	"click_rage": {}, "tap_rage": {}, "dead_click": {}, "excessive_scrolling": {}, "bad_request": {},
+	"missing_resource": {}, "memory": {}, "cpu": {}, "slow_resource": {}, "slow_page_load": {}, "crash": {},
+	"ml_cpu": {}, "ml_memory": {}, "ml_dead_click": {}, "ml_click_rage": {}, "ml_mouse_thrashing": {},
+	"ml_excessive_scrolling": {}, "ml_slow_resources": {}, "custom": {}, "js_exception": {},
+	"mouse_thrashing": {}, "app_crash": {}, "incident": {},
+}
+
+func IsKnownType(issueType string) bool {
+	_, ok := knownTypes[issueType]
+	return ok
+}
+
 func New(log logger.Logger, r *redis.Client, flushInterval time.Duration) (Issues, error) {
 	if log == nil {
 		return nil, errors.New("logger is nil")
@@ -54,6 +68,9 @@ func New(log logger.Logger, r *redis.Client, flushInterval time.Duration) (Issue
 func (i *issuesImpl) Add(sessionID uint64, issueType string) error {
 	if issueType == "" {
 		return errors.New("issueType is empty")
+	}
+	if !IsKnownType(issueType) {
+		return errors.New("issueType is unknown")
 	}
 	return i.store.Add(sessionID, issueType)
 }
