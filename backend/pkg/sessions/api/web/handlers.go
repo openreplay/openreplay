@@ -93,6 +93,8 @@ func getSessionTimestamp(req *StartSessionRequest, startTimeMili int64) uint64 {
 	return ts
 }
 
+const maxTrackerVersionLen = 255
+
 func validateTrackerVersion(ver string) error {
 	c, err := semver.NewConstraint(">=6.0.0")
 	if err != nil {
@@ -133,6 +135,11 @@ func (e *handlersImpl) startSessionHandlerWeb(w http.ResponseWriter, r *http.Req
 	req := &StartSessionRequest{}
 	if err := json.Unmarshal(bodyBytes, req); err != nil {
 		e.rejectStart(w, r, http.StatusBadRequest, err, startTime, bodySize, webmetrics.RejectBadJSON)
+		return
+	}
+
+	if len(req.TrackerVersion) > maxTrackerVersionLen {
+		e.rejectStart(w, r, http.StatusUpgradeRequired, errors.New("tracker version is too long"), startTime, bodySize, webmetrics.RejectTrackerOutdated)
 		return
 	}
 

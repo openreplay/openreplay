@@ -34,6 +34,8 @@ import (
 	"openreplay/backend/pkg/token"
 )
 
+const maxTrackerVersionLen = 255
+
 func checkMobileTrackerVersion(ver string) bool {
 	c, err := semver.NewConstraint(">=1.0.9")
 	if err != nil {
@@ -113,6 +115,11 @@ func (e *handlersImpl) startMobileSessionHandler(w http.ResponseWriter, r *http.
 	req := &StartMobileSessionRequest{}
 	if err := json.NewDecoder(body).Decode(req); err != nil {
 		e.rejectStart(w, r, http.StatusBadRequest, err, startTime, webmetrics.RejectBadJSON)
+		return
+	}
+
+	if len(req.TrackerVersion) > maxTrackerVersionLen {
+		e.rejectStart(w, r, http.StatusUpgradeRequired, errors.New("tracker version is too long"), startTime, webmetrics.RejectTrackerOutdated)
 		return
 	}
 
