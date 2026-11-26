@@ -13,6 +13,7 @@ type Config struct {
 	common.Config
 	common.Postgres
 	common.Clickhouse
+	common.Canvas
 	redis.Redis
 	ProjectExpiration     time.Duration `env:"PROJECT_EXPIRATION,default=10m"`
 	LoggerTimeout         int           `env:"LOG_QUEUE_STATS_INTERVAL_SEC,required"`

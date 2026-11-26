@@ -76,7 +76,7 @@ func main() {
 	sessManager := sessions.New(log, pgConn, projManager, redisConn, dbMetric, sessions.IgnoreInactiveProjects)
 	tagsManager := tags.New(log, pgConn)
 
-	canvases, err := canvas.New(log, pgConn, dbMetric)
+	canvases, err := canvas.New(log, pgConn, dbMetric, cfg.MaxCanvasesPerSession)
 	if err != nil {
 		log.Fatal(ctx, "can't init project service: %s", err)
 	}

@@ -135,3 +135,7 @@ type SMTP struct {
 func (cfg *SMTP) Configured() bool {
 	return strings.TrimSpace(cfg.Host) != ""
 }
+
+type Canvas struct {
+	MaxCanvasesPerSession int `env:"MAX_CANVASES_PER_SESSION,default=2000"`
+}

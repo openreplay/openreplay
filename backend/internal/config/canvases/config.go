@@ -13,6 +13,7 @@ type Config struct {
 	common.HTTP
 	redis.Redis
 	common.Postgres
+	common.Canvas
 	objectstorage.ObjectsConfig
 	TokenSecret        string `env:"TOKEN_SECRET,required"`
 	FSDir              string `env:"FS_DIR,required"`
