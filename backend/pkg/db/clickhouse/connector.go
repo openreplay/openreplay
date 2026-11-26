@@ -690,7 +690,7 @@ func (c *connectorImpl) InsertMouseThrashing(session *sessions.Session, msg *mes
 		uint16(session.ProjectID),
 		issueID,
 		"mouse_thrashing",
-		msg.Url,
+		cropString(msg.Url),
 	); err != nil {
 		c.checkError("issues", err)
 		return fmt.Errorf("can't append to issues batch: %s", err)
@@ -1718,7 +1718,7 @@ func (c *connectorImpl) checkError(name string, err error) {
 }
 
 func extractUrlParts(fullUrl string) (string, string, string, error) {
-	host, path, query, err := url.GetURLParts(strings.ToLower(fullUrl))
+	host, path, query, err := url.GetURLParts(strings.ToLower(cropString(fullUrl)))
 	if err != nil {
 		return "", "", "", err
 	}

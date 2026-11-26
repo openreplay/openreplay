@@ -152,7 +152,7 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 		if m.Timestamp == 0 {
 			i.zeroTsLog("BatchMetadata")
 		}
-		i.messageInfo.Url = m.Location
+		i.messageInfo.Url = cropPageMeta(m.Location)
 		i.version = m.Version
 		i.batchInfo.version = m.Version
 		i.batchInfo.dataTs = m.Timestamp
@@ -187,9 +187,10 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 		}
 
 	case *SetPageLocation:
-		i.messageInfo.Url = m.URL
-		i.messageInfo.PageTitle = m.DocumentTitle
-		i.titles.Set(i.messageInfo.batch.sessionID, m.URL, m.DocumentTitle)
+		title := cropPageMeta(m.DocumentTitle)
+		i.messageInfo.Url = cropPageMeta(m.URL)
+		i.messageInfo.PageTitle = title
+		i.titles.Set(i.messageInfo.batch.sessionID, m.URL, title)
 
 	case *PageEvent:
 		if title := i.titles.ForURL(i.messageInfo.batch.sessionID, m.URL); title != "" {
@@ -206,6 +207,15 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 		}
 	}
 	return nil
+}
+
+const maxPageMetaLen = 8000
+
+func cropPageMeta(s string) string {
+	if len(s) > maxPageMetaLen {
+		return s[:maxPageMetaLen]
+	}
+	return s
 }
 
 func decodeFailReason(msg Message) string {
