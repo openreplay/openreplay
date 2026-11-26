@@ -286,9 +286,7 @@ func (u *usersImpl) touch(session *sessions.Session, userID string) error {
 func (u *usersImpl) Set(session *sessions.Session, userID string, props map[string]interface{}) error {
 	u.identify(session, userID)
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
-		for k, v := range props {
-			user.SetProperty(k, v)
-		}
+		user.SetProperties(props)
 	})
 	return err
 }
@@ -296,9 +294,7 @@ func (u *usersImpl) Set(session *sessions.Session, userID string, props map[stri
 func (u *usersImpl) SetOnce(session *sessions.Session, userID string, props map[string]interface{}) error {
 	u.identify(session, userID)
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
-		for k, v := range props {
-			user.SetPropertyOnce(k, v)
-		}
+		user.SetPropertiesOnce(props)
 	})
 	return err
 }

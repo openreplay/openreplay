@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -163,6 +164,30 @@ func (u *User) SetPropertyOnce(key string, value interface{}) {
 		if u.Avatar == "" {
 			u.Avatar = stringValue
 		}
+	}
+}
+
+const maxPropertiesSize = 64 << 10
+
+func (u *User) SetProperties(props map[string]interface{}) {
+	u.applyProperties(props, u.SetProperty)
+}
+
+func (u *User) SetPropertiesOnce(props map[string]interface{}) {
+	u.applyProperties(props, u.SetPropertyOnce)
+}
+
+func (u *User) applyProperties(props map[string]interface{}, set func(string, interface{})) {
+	prev := maps.Clone(u.Properties)
+	for k, v := range props {
+		set(k, v)
+	}
+	size := len(u.PropertiesString())
+	if size <= maxPropertiesSize {
+		return
+	}
+	if prevJSON, err := json.Marshal(prev); err == nil && size > len(prevJSON) {
+		u.Properties = prev
 	}
 }
 
