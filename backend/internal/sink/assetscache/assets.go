@@ -17,9 +17,15 @@ import (
 	"openreplay/backend/pkg/url/assets"
 )
 
+const cachedAssetOverhead = 128
+
 type CachedAsset struct {
 	msg string
 	ts  time.Time
+}
+
+func (a *CachedAsset) size() int64 {
+	return int64(len(a.msg)) + cachedAssetOverhead
 }
 
 type AssetsCache struct {
@@ -29,6 +35,7 @@ type AssetsCache struct {
 	rewriter  *assets.Rewriter
 	producer  types.Producer
 	cache     map[string]*CachedAsset
+	cacheSize int64
 	blackList []string // use "example.com" to filter all domains or ".example.com" to filter only third-level domain
 	metrics   sinkMetrics.Sink
 }
@@ -77,11 +84,37 @@ func (e *AssetsCache) clearCache() {
 	for id, cache := range e.cache {
 		if int64(now.Sub(cache.ts).Minutes()) > e.cfg.CacheExpiration {
 			deleted++
-			delete(e.cache, id)
-			e.metrics.DecreaseCachedAssets()
+			e.remove(id, cache)
 		}
 	}
 	e.log.Info(context.Background(), "cache cleaner: deleted %d/%d assets", deleted, cacheSize)
+}
+
+func (e *AssetsCache) remove(id string, asset *CachedAsset) {
+	delete(e.cache, id)
+	e.cacheSize -= asset.size()
+	e.metrics.DecreaseCachedAssets()
+}
+
+func (e *AssetsCache) store(id string, asset *CachedAsset) {
+	limit := e.cfg.CacheMaxSize << 20
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	if old, ok := e.cache[id]; ok {
+		e.remove(id, old)
+	}
+	if asset.size() > limit {
+		return
+	}
+	for oldID, old := range e.cache {
+		if e.cacheSize+asset.size() <= limit {
+			break
+		}
+		e.remove(oldID, old)
+	}
+	e.cache[id] = asset
+	e.cacheSize += asset.size()
+	e.metrics.IncreaseCachedAssets()
 }
 
 func (e *AssetsCache) shouldSkipAsset(baseURL string) bool {
@@ -248,13 +281,10 @@ func (e *AssetsCache) handleCSS(sessionID uint64, baseURL string, css string) st
 	e.metrics.RecordProcessAssetDuration(float64(duration))
 	// Save asset to cache if we spent more than threshold
 	if duration > e.cfg.CacheThreshold {
-		e.mutex.Lock()
-		e.cache[hash] = &CachedAsset{
+		e.store(hash, &CachedAsset{
 			msg: res,
 			ts:  time.Now(),
-		}
-		e.mutex.Unlock()
-		e.metrics.IncreaseCachedAssets()
+		})
 	}
 	// Return rewritten asset
 	return res
