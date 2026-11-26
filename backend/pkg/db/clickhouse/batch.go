@@ -16,6 +16,7 @@ import (
 type Batch interface {
 	Append(args ...interface{}) error
 	Len() int
+	Bytes() int
 	Table() string
 	MarkFlushed()
 	Send() error
@@ -87,6 +88,9 @@ func (b *batchImpl) Append(args ...interface{}) error {
 	}
 	b.values = append(b.values, args)
 	b.counter++
+	for _, v := range args {
+		b.bytes += argLen(v)
+	}
 	if b.isWebEvents() {
 		now := time.Now()
 		if b.counter == 1 {
@@ -94,15 +98,16 @@ func (b *batchImpl) Append(args ...interface{}) error {
 		}
 		b.lastAppendAt = now
 		b.bytes += webEventsFixedRowBytes
-		for _, v := range args {
-			b.bytes += argLen(v)
-		}
 	}
 	return nil
 }
 
 func (b *batchImpl) Len() int {
 	return b.counter
+}
+
+func (b *batchImpl) Bytes() int {
+	return b.bytes
 }
 
 func (b *batchImpl) Table() string {

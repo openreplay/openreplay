@@ -85,24 +85,25 @@ type commitState struct {
 }
 
 type connectorImpl struct {
-	log            logger.Logger
-	conn           driver.Conn
-	metrics        database.Database
-	mu             sync.Mutex
-	batchSizeLimit int
-	batches        map[string]Batch
-	pending        qtypes.Offsets
-	needToFlush    bool
-	committers     []OffsetCommitter
-	refreshers     map[string]func([][]interface{}) [][]interface{}
-	seq            uint64 // last assigned task seq
-	workerTask     chan *task
-	inflight       chan struct{}
-	quit           chan struct{}
-	stopOnce       sync.Once
-	workersWg      sync.WaitGroup
-	commits        *commitState
-	committerWg    sync.WaitGroup
+	log             logger.Logger
+	conn            driver.Conn
+	metrics         database.Database
+	mu              sync.Mutex
+	batchSizeLimit  int
+	batchBytesLimit int
+	batches         map[string]Batch
+	pending         qtypes.Offsets
+	needToFlush     bool
+	committers      []OffsetCommitter
+	refreshers      map[string]func([][]interface{}) [][]interface{}
+	seq             uint64 // last assigned task seq
+	workerTask      chan *task
+	inflight        chan struct{}
+	quit            chan struct{}
+	stopOnce        sync.Once
+	workersWg       sync.WaitGroup
+	commits         *commitState
+	committerWg     sync.WaitGroup
 }
 
 func (c *connectorImpl) appendTo(name string, args ...interface{}) error {
@@ -111,7 +112,7 @@ func (c *connectorImpl) appendTo(name string, args ...interface{}) error {
 	return c.batches[name].Append(args...)
 }
 
-func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database, batchSizeLimit, workerQueueDepth, sendWorkers int) (Connector, error) {
+func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database, batchSizeLimit, batchBytesLimit, workerQueueDepth, sendWorkers int) (Connector, error) {
 	switch {
 	case conn == nil:
 		return nil, errors.New("CH connection is required")
@@ -133,16 +134,17 @@ func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database
 	maxInflight := workerQueueDepth + 2*sendWorkers
 
 	c := &connectorImpl{
-		log:            log,
-		conn:           conn,
-		metrics:        metrics,
-		batchSizeLimit: batchSizeLimit,
-		batches:        make(map[string]Batch, len(batches)+1),
-		pending:        make(qtypes.Offsets),
-		workerTask:     make(chan *task, workerQueueDepth),
-		inflight:       make(chan struct{}, maxInflight),
-		quit:           make(chan struct{}),
-		commits:        cs,
+		log:             log,
+		conn:            conn,
+		metrics:         metrics,
+		batchSizeLimit:  batchSizeLimit,
+		batchBytesLimit: batchBytesLimit,
+		batches:         make(map[string]Batch, len(batches)+1),
+		pending:         make(qtypes.Offsets),
+		workerTask:      make(chan *task, workerQueueDepth),
+		inflight:        make(chan struct{}, maxInflight),
+		quit:            make(chan struct{}),
+		commits:         cs,
 	}
 	if err := c.prepare(); err != nil {
 		return nil, err
@@ -234,7 +236,7 @@ func (c *connectorImpl) OnBatchEnd(topic string, partition int32, offset int64) 
 	c.needToFlush = true
 	full := false
 	for _, b := range c.batches {
-		if b.Len() >= c.batchSizeLimit {
+		if b.Len() >= c.batchSizeLimit || b.Bytes() >= c.batchBytesLimit {
 			full = true
 			break
 		}
