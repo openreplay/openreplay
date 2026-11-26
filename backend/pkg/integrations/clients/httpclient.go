@@ -9,23 +9,46 @@ import (
 	"time"
 )
 
+var blockedNets = func() []*net.IPNet {
+	cidrs := []string{
+		"0.0.0.0/8",        // "this" network
+		"100.64.0.0/10",    // carrier-grade NAT
+		"192.0.0.0/24",     // IETF protocol assignments
+		"192.0.2.0/24",     // documentation
+		"198.18.0.0/15",    // benchmarking
+		"198.51.100.0/24",  // documentation
+		"203.0.113.0/24",   // documentation
+		"240.0.0.0/4",      // reserved + broadcast
+		"168.63.129.16/32", // Azure wireserver
+		"64:ff9b:1::/48",   // local-use NAT64
+		"2001:db8::/32",    // documentation
+		"fec0::/10",        // deprecated site-local
+	}
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(err)
+		}
+		nets = append(nets, n)
+	}
+	return nets
+}()
+
 func isBlockedIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() {
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
 		return true
 	}
 	if ip.Equal(net.IPv4(169, 254, 169, 254)) {
 		return true
 	}
-	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
-		return true
-	}
-	if ip.To4() == nil {
-		if ip16 := ip.To16(); ip16 != nil && ip16[0] == 0xfe && ip16[1]&0xc0 == 0xc0 {
+	for _, n := range blockedNets {
+		if n.Contains(ip) {
 			return true
 		}
 	}
