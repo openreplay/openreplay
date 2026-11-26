@@ -24,8 +24,10 @@ import (
 var ErrUserNotFound = errors.New("user not found")
 
 const (
-	maxDistinctSeen = 300_000
-	maxStoreRetries = 10
+	maxDistinctSeen          = 300_000
+	maxStoreRetries          = 10
+	maxUserChangesPerSession = 10
+	maxUserChangesTracked    = 300_000
 )
 
 type Users interface {
@@ -64,6 +66,7 @@ type usersImpl struct {
 
 	mu           sync.Mutex
 	distinctSeen map[string]bool
+	userChanges  map[uint64]int
 }
 
 func (u *usersImpl) currentState() userState {
@@ -82,6 +85,7 @@ func NewUsers(log logger.Logger, conn driver.Conn, sink rowSink, sessions sessio
 		metrics:      metrics,
 		memory:       newMemoryState(),
 		distinctSeen: make(map[string]bool),
+		userChanges:  make(map[uint64]int),
 	}
 	u.state = u.memory
 	if st := newRedisState(client, stateTTL); st != nil {
@@ -237,15 +241,34 @@ func (u *usersImpl) bindDevice(session *sessions.Session, userID string) {
 	}
 }
 
-func (u *usersImpl) identify(session *sessions.Session, userID string) {
+func (u *usersImpl) allowUserChange(sessionID uint64) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	changes := u.userChanges[sessionID]
+	if changes >= maxUserChangesPerSession {
+		return false
+	}
+	if u.userChanges == nil || (changes == 0 && len(u.userChanges) >= maxUserChangesTracked) {
+		u.userChanges = make(map[uint64]int)
+	}
+	u.userChanges[sessionID] = changes + 1
+	return true
+}
+
+func (u *usersImpl) identify(session *sessions.Session, userID string) bool {
 	if session.UserID != nil && *session.UserID == userID {
-		return
+		return true
+	}
+	if !u.allowUserChange(session.SessionID) {
+		u.log.Debug(context.Background(), "too many user ID changes for session: %d", session.SessionID)
+		return false
 	}
 	if err := u.sessions.UpdateUserID(session.SessionID, userID); err != nil {
 		u.log.Error(context.Background(), "can't update userID for session: %d", session.SessionID)
 	}
 	session.UserID = &userID
 	u.bindDevice(session, userID)
+	return true
 }
 
 func (u *usersImpl) Add(session *sessions.Session, userID string) error {
@@ -258,7 +281,9 @@ func (u *usersImpl) Add(session *sessions.Session, userID string) error {
 		u.log.Debug(context.Background(), "user %s already exists", userID)
 		return nil
 	}
-	u.identify(session, userID)
+	if !u.identify(session, userID) {
+		return nil
+	}
 	return u.touch(session, userID)
 }
 
@@ -284,7 +309,9 @@ func (u *usersImpl) touch(session *sessions.Session, userID string) error {
 }
 
 func (u *usersImpl) Set(session *sessions.Session, userID string, props map[string]interface{}) error {
-	u.identify(session, userID)
+	if !u.identify(session, userID) {
+		return nil
+	}
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
 		user.SetProperties(props)
 	})
@@ -292,7 +319,9 @@ func (u *usersImpl) Set(session *sessions.Session, userID string, props map[stri
 }
 
 func (u *usersImpl) SetOnce(session *sessions.Session, userID string, props map[string]interface{}) error {
-	u.identify(session, userID)
+	if !u.identify(session, userID) {
+		return nil
+	}
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
 		user.SetPropertiesOnce(props)
 	})
@@ -300,7 +329,9 @@ func (u *usersImpl) SetOnce(session *sessions.Session, userID string, props map[
 }
 
 func (u *usersImpl) Increment(session *sessions.Session, userID string, props map[string]interface{}) error {
-	u.identify(session, userID)
+	if !u.identify(session, userID) {
+		return nil
+	}
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
 		for k, v := range props {
 			user.IncrementProperty(k, v)
