@@ -112,3 +112,34 @@ func TestCheckRedirectEnforcesOrigins(t *testing.T) {
 		t.Fatal("redirect limit should be enforced")
 	}
 }
+
+func TestOriginKeyIsDialedHost(t *testing.T) {
+	set, err := parseOrigins("https://static.shirts.example, https://Straße.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		"https://STATIC.shirts.example/a.css",
+		"https://straße.example/a.css",
+		"https://STRAßE.example/a.css",
+		"https://xn--strae-oqa.example/a.css",
+	} {
+		if !set.allows(mustURL(t, s)) {
+			t.Errorf("%s should be allowed", s)
+		}
+	}
+	for _, s := range []string{
+		"https://static.shİrts.example/a.css",
+		"https://static.sh%C4%B0rts.example/a.css",
+		"https://static.xn--shirts-ryd.example/a.css",
+		"https://straẞe.example/a.css",
+		"https://strasse.example/a.css",
+	} {
+		if set.allows(mustURL(t, s)) {
+			t.Errorf("%s should be denied", s)
+		}
+	}
+	if a, b := originKey(mustURL(t, "https://static.shİrts.example/")), originKey(mustURL(t, "https://static.shirts.example/")); a == b {
+		t.Fatalf("a redirect between different hosts must not look same-origin: %q", a)
+	}
+}

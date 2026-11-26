@@ -212,6 +212,7 @@ func (c *cacher) cacheURL(t *Task) {
 		c.permanent(ctx, t, "bad_url", err)
 		return
 	}
+	sendDialedHost(req)
 	if !c.origins.allows(req.URL) {
 		c.permanent(ctx, t, "origin_not_allowed", &originNotAllowedError{origin: originKey(req.URL)})
 		return

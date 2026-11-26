@@ -73,6 +73,19 @@ func TestSSRFGuard(t *testing.T) {
 	}
 }
 
+func TestAllowedHostsIDNA(t *testing.T) {
+	h := NewHTTP("Relay.Mysite.example, пример.рф", time.Second)
+	for _, raw := range []string{
+		"http://relay.MYSITE.example/hook",
+		"http://ПРИМЕР.рф/hook",
+		"http://xn--e1afmkfd.xn--p1ai/hook",
+	} {
+		if c, err := h.clientFor(raw); err != nil || c != h.plain {
+			t.Errorf("%s: allowed host should use the plain client (err %v)", raw, err)
+		}
+	}
+}
+
 func TestPostJSONNon2xx(t *testing.T) {
 	srv, _ := newServer(t, 500)
 	status, body, err := httpFor(srv).PostJSON(context.Background(), srv.URL, map[string]any{}, nil)

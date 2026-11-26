@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"openreplay/backend/pkg/integrations/clients"
+	pkgurl "openreplay/backend/pkg/url"
 )
 
 const maxResponseBytes = 4096
@@ -31,7 +32,7 @@ func NewHTTP(allowedHosts string, timeout time.Duration) *HTTP {
 	}
 	allowed := map[string]struct{}{}
 	for _, h := range strings.Split(allowedHosts, ",") {
-		h = strings.ToLower(strings.TrimSpace(h))
+		h = pkgurl.ASCIIHost(strings.TrimSpace(h))
 		if h != "" {
 			allowed[h] = struct{}{}
 		}
@@ -52,7 +53,7 @@ func (h *HTTP) clientFor(raw string) (*http.Client, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("unsupported url scheme %q", u.Scheme)
 	}
-	if _, ok := h.allowedHosts[strings.ToLower(u.Hostname())]; ok {
+	if _, ok := h.allowedHosts[pkgurl.ASCIIHost(u.Hostname())]; ok {
 		return h.plain, nil
 	}
 	if err := clients.ValidateExternalURL(raw); err != nil {

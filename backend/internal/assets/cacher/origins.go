@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	pkgurl "openreplay/backend/pkg/url"
 )
 
 type originNotAllowedError struct {
@@ -46,7 +48,7 @@ func originKey(u *url.URL) string {
 			port = "80"
 		}
 	}
-	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	return u.Scheme + "://" + net.JoinHostPort(pkgurl.ASCIIHost(u.Hostname()), port)
 }
 
 func (s originSet) allows(u *url.URL) bool {

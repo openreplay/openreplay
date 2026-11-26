@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	pkgurl "openreplay/backend/pkg/url"
 
 	"golang.org/x/net/http/httpproxy"
-	"golang.org/x/net/idna"
 )
 
 type blockedAddrError struct {
@@ -95,15 +97,25 @@ func schemePort(scheme string) string {
 }
 
 func canonicalAddr(u *url.URL) string {
-	host := strings.ToLower(u.Hostname())
-	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
-		host = ascii
-	}
 	port := u.Port()
 	if port == "" {
 		port = schemePort(u.Scheme)
 	}
-	return net.JoinHostPort(host, port)
+	return net.JoinHostPort(pkgurl.ASCIIHost(u.Hostname()), port)
+}
+
+// sendDialedHost makes req name the host net/http dials: it builds the Host header and proxy request line without IDNA.
+func sendDialedHost(req *http.Request) {
+	host := req.URL.Hostname()
+	if strings.Contains(host, ":") || strings.IndexFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) < 0 {
+		return
+	}
+	host = pkgurl.ASCIIHost(host)
+	if port := req.URL.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	req.URL.Host = host
+	req.Host = ""
 }
 
 func proxyAddrs(cfg *httpproxy.Config) map[string]struct{} {
@@ -134,12 +146,12 @@ func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
 		return dialer.DialContext
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if _, ok := exempt[strings.ToLower(addr)]; ok {
-			return dialer.DialContext(ctx, network, addr)
-		}
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := exempt[net.JoinHostPort(pkgurl.ASCIIHost(host), port)]; ok {
+			return dialer.DialContext(ctx, network, addr)
 		}
 		ips, err := lookupIPAddr(ctx, host)
 		if err != nil {
@@ -167,6 +179,7 @@ func (c *cacher) checkRedirect(req *http.Request, via []*http.Request) error {
 	if err := checkScheme(req.URL); err != nil {
 		return err
 	}
+	sendDialedHost(req)
 	if !c.origins.allows(req.URL) {
 		return &originNotAllowedError{origin: originKey(req.URL)}
 	}

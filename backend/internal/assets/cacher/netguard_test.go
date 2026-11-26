@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"golang.org/x/net/http/httpproxy"
@@ -248,4 +249,77 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	}
 	_, err = guardedDialer(false, nil)(ctx, "tcp", "internal.example:80")
 	assertBlocked(t, err)
+}
+
+func TestCanonicalAddrIsDialedAddr(t *testing.T) {
+	var dialed string
+	tr := &http.Transport{DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = addr
+		return nil, errors.New("not dialing")
+	}}
+	for _, raw := range []string{
+		"http://Proxy.Corp:3128/",
+		"http://пример.рф/",
+		"http://ПРИМЕР.РФ:8080/",
+		"http://proxİ.corp:3128/",
+		"http://straẞe.example/",
+		"http://ｐｒｏｘｙ.corp/",
+		"http://proxİ_x.corp:3128/",
+		"http://[2606:4700::ABCD]/",
+	} {
+		req, err := http.NewRequest("GET", raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr.RoundTrip(req)
+		want := strings.Map(func(r rune) rune {
+			if 'A' <= r && r <= 'Z' {
+				return r + 'a' - 'A'
+			}
+			return r
+		}, dialed)
+		if got := canonicalAddr(req.URL); got != want {
+			t.Errorf("%s: net/http dials %q, canonicalAddr is %q", raw, dialed, got)
+		}
+	}
+}
+
+func TestRequestNamesCheckedHost(t *testing.T) {
+	var seen []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.RequestURI+" "+r.Host)
+		if r.URL.Path == "/a.css" {
+			w.Header().Set("Location", "http://STATIC.\uff53hirts.example:8080/b.css")
+			w.WriteHeader(http.StatusFound)
+		}
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+
+	set, _ := parseOrigins("http://static.shirts.example, http://static.shirts.example:8080")
+	c := &cacher{origins: set, allowPrivate: true}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}, CheckRedirect: c.checkRedirect}
+
+	req, _ := http.NewRequest("GET", "http://static.\uff53hirts.example/a.css", nil)
+	sendDialedHost(req)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	want := []string{
+		"http://static.shirts.example/a.css static.shirts.example",
+		"http://static.shirts.example:8080/b.css static.shirts.example:8080",
+	}
+	if len(seen) != len(want) || seen[0] != want[0] || seen[1] != want[1] {
+		t.Fatalf("want %q, got %q", want, seen)
+	}
+
+	for _, raw := range []string{"http://CDN.Example.com:8080/a.css", "http://[2606:4700::ABCD]/a.css"} {
+		req, _ := http.NewRequest("GET", raw, nil)
+		host := req.URL.Host
+		if sendDialedHost(req); req.URL.Host != host || req.Host != host {
+			t.Errorf("%s: host changed to %q / %q", raw, req.URL.Host, req.Host)
+		}
+	}
 }
