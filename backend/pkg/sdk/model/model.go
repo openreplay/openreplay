@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -214,8 +215,8 @@ func (u *User) PropertiesString() string {
 }
 
 func trimString(str string, ln int) string {
-	if len(str) < ln {
+	if len(str) <= ln {
 		return str
 	}
-	return str[:ln]
+	return strings.Clone(str[:ln])
 }

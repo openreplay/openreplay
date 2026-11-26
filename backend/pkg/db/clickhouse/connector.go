@@ -1754,14 +1754,14 @@ func uint64ToBytes(num uint64) []byte {
 
 func cropString(s string) string {
 	if len(s) > 8000 {
-		return s[:8000]
+		return strings.Clone(s[:8000])
 	}
 	return s
 }
 
 func cropStringPtr(s *string) *string {
 	if s != nil && len(*s) > 8000 {
-		*s = (*s)[:8000]
+		*s = strings.Clone((*s)[:8000])
 	}
 	return s
 }
