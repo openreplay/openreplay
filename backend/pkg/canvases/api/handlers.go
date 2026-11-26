@@ -105,6 +105,14 @@ func (h *handlersImpl) imagesUploaderHandlerWeb(w http.ResponseWriter, r *http.R
 	// Iterate over uploaded files
 	for _, fileHeaderList := range r.MultipartForm.File {
 		for _, fileHeader := range fileHeaderList {
+			if !frames.IsValidName(fileHeader.Filename) {
+				h.log.Error(r.Context(), "invalid canvas file name: %d bytes", len(fileHeader.Filename))
+				if isFrames {
+					h.responser.ResponseWithError(h.log, r.Context(), w, http.StatusUnsupportedMediaType, errors.New("invalid frames file name"), startTime, r.URL.Path, 0)
+					return
+				}
+				continue
+			}
 			file, err := fileHeader.Open()
 			if err != nil {
 				h.responser.ResponseWithError(h.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, 0)

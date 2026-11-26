@@ -98,6 +98,10 @@ func (v *ImageStorage) SaveCanvasToDisk(ctx context.Context, sessID uint64, data
 		v.metrics.IncreaseFrames(canvas.FrameBadMessage)
 		return fmt.Errorf("can't parse canvas message, err: %s", err)
 	}
+	if !frames.IsValidName(msg.Name) {
+		v.metrics.IncreaseFrames(canvas.FrameBadMessage)
+		return fmt.Errorf("invalid canvas name: %q", msg.Name)
+	}
 	v.saverPool.Submit(&saveTask{ctx: ctx, sessionID: sessID, name: msg.Name, image: bytes.NewBuffer(msg.Data)})
 	return nil
 }
