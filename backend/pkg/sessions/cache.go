@@ -12,6 +12,7 @@ import (
 type Cache interface {
 	Set(session *Session) error
 	Get(sessionID uint64) (*Session, error)
+	Delete(sessionID uint64) error
 	SetCache(sessID uint64, data map[string]string) error
 	GetCache(sessID uint64) (map[string]string, error)
 }
@@ -75,4 +76,13 @@ func (i *inMemoryCacheImpl) Get(sessionID uint64) (*Session, error) {
 		i.log.Warn(ctx, "failed to get session from cache: %s", err)
 	}
 	return nil, ErrSessionNotFound
+}
+
+func (i *inMemoryCacheImpl) Delete(sessionID uint64) error {
+	i.sessions.Delete(sessionID)
+	if err := i.redis.Delete(sessionID); err != nil && !errors.Is(err, ErrDisabledCache) {
+		ctx := context.WithValue(context.Background(), "sessionID", sessionID)
+		i.log.Warn(ctx, "failed to delete session from cache: %s", err)
+	}
+	return nil
 }

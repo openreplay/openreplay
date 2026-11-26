@@ -74,7 +74,7 @@ func ProcessEndedSessions(
 		return completed
 	}
 
-	newDurs, err := sessManager.UpdateDurations(toUpdate, loaded)
+	newDurs, err := sessManager.UpdateDurations(toUpdate)
 	if err != nil {
 		log.Error(ctx, "batch duration update failed, falling back per-session: %s", err)
 		for sessionID, timestamp := range toUpdate {
