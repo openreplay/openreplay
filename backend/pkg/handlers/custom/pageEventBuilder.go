@@ -42,8 +42,8 @@ func (b *pageEventBuilder) Handle(message Message, timestamp uint64) Message {
 		}
 		if msg.NavigationStart == 0 { // routing without new page loading
 			pageEvent := &PageEvent{
-				URL:       msg.URL,
-				Referrer:  msg.Referrer,
+				URL:       CropString(msg.URL),
+				Referrer:  CropString(msg.Referrer),
 				Loaded:    false,
 				MessageID: message.MsgID(),
 				Timestamp: timestamp,
@@ -53,8 +53,8 @@ func (b *pageEventBuilder) Handle(message Message, timestamp uint64) Message {
 		} else {
 			pageEvent := b.Build()
 			b.pageEvent = &PageEvent{
-				URL:       msg.URL,
-				Referrer:  msg.Referrer,
+				URL:       CropString(msg.URL),
+				Referrer:  CropString(msg.Referrer),
 				Loaded:    true,
 				MessageID: message.MsgID(),
 				Timestamp: timestamp,

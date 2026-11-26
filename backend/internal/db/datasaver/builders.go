@@ -41,7 +41,13 @@ type builder struct {
 	dispatch   map[int][]handlers.MessageProcessor
 	timestamp  uint64
 	lastSeen   time.Time
-	lastMsg    messages.Message // source of meta (url, page title) for flush-emitted events
+	lastMeta   messages.Message // source of meta (url, page title) for flush-emitted events
+}
+
+func metaOf(msg messages.Message) messages.Message {
+	holder := &messages.Timestamp{}
+	holder.Meta().SetMeta(msg.Meta())
+	return holder
 }
 
 func newBuilder() *builder {
@@ -102,7 +108,7 @@ func (bs *builders) Handle(msg messages.Message) {
 		b.timestamp = msg.Time()
 	}
 	b.lastSeen = now
-	b.lastMsg = msg
+	b.lastMeta = metaOf(msg)
 
 	for _, p := range b.dispatch[msg.TypeID()] {
 		if rm := p.Handle(msg, b.timestamp); rm != nil {
@@ -123,9 +129,9 @@ func (bs *builders) Handle(msg messages.Message) {
 func (bs *builders) flush(sessionID uint64, b *builder) {
 	for _, p := range b.processors {
 		for rm := p.Build(); rm != nil; rm = p.Build() {
-			if b.lastMsg != nil && !messages.HasMeta(rm) {
+			if b.lastMeta != nil && !messages.HasMeta(rm) {
 				// attribute the event to the session's last known page
-				rm.Meta().SetMeta(b.lastMsg.Meta())
+				rm.Meta().SetMeta(b.lastMeta.Meta())
 			}
 			rm.Meta().SetSessionID(sessionID)
 			bs.emit(rm)
