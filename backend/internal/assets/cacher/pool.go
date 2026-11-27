@@ -24,13 +24,6 @@ type WorkerPool struct {
 	job   Job
 }
 
-func (p *WorkerPool) CanAddTask() bool {
-	if len(p.tasks) < cap(p.tasks) {
-		return true
-	}
-	return false
-}
-
 func (p *WorkerPool) QueueLen() int {
 	return len(p.tasks)
 }
@@ -67,12 +60,7 @@ func (p *WorkerPool) worker() {
 	}
 }
 
-// AddTask blocking func; use only from the consumer where backpressure is desired
-func (p *WorkerPool) AddTask(task *Task) {
-	p.tasks <- task
-}
-
-// tryAddTask enqueues without blocking; use from inside workers (CSS recursion) and by the retry scheduler.
+// tryAddTask is the only way into the pool, so no caller is held up by slow downloads.
 func (p *WorkerPool) tryAddTask(task *Task) bool {
 	select {
 	case p.tasks <- task:

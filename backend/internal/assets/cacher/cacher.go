@@ -57,10 +57,6 @@ type cacher struct {
 	samplerDone    chan struct{}
 }
 
-func (c *cacher) CanCache() bool {
-	return c.workers.CanAddTask()
-}
-
 func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.ObjectStorage, metrics metrics.Assets, urlResolver *resolver.Resolver) (*cacher, error) {
 	switch {
 	case cfg == nil:
@@ -326,7 +322,6 @@ func (c *cacher) cacheURL(t *Task) {
 		if t.depth > 0 {
 			for _, extractedURL := range cssURLs {
 				if fullURL, cachable := assets.GetFullCachableURL(t.requestURL, extractedURL); cachable {
-					// false: we are inside a worker, enqueue must be non-blocking
 					c.checkTask(&Task{
 						requestURL: fullURL,
 						sessionID:  t.sessionID,
@@ -545,10 +540,9 @@ func hostOf(rawURL string) string {
 	return u.Hostname()
 }
 
-// checkTask deduplicates and enqueues a task. blocking selects the enqueue
-// strategy: external callers (consumer goroutine) pass true to apply backpressure,
-// worker-originated callers (CSS recursion) pass false to avoid deadlocking the pool.
-func (c *cacher) checkTask(newTask *Task, blocking bool) {
+// checkTask never blocks: the consumer also forwards every session's batches and SessionEnd.
+// On a full pool, deferrable tasks are parked in the bounded retry heap, others are dropped.
+func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	// check if file was recently uploaded
 	var cachePath string
 	if newTask.isJS {
@@ -562,16 +556,16 @@ func (c *cacher) checkTask(newTask *Task, blocking bool) {
 	}
 	newTask.cachePath = cachePath
 	newTask.host = hostOf(newTask.requestURL)
-	if blocking {
-		c.workers.AddTask(newTask)
+	if c.workers.tryAddTask(newTask) {
 		return
 	}
-	if !c.workers.tryAddTask(newTask) {
-		c.timeoutMap.delete(cachePath)
-		c.metrics.IncreaseTasks(metrics.TaskDropped)
-		ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
-		c.log.Warn(ctx, "cacher queue full, dropping asset task: %s", newTask.requestURL)
+	if deferrable && c.scheduler.schedule(newTask, time.Now().Add(poolFullRetryDelay)) {
+		return
 	}
+	c.timeoutMap.delete(cachePath)
+	c.metrics.IncreaseTasks(metrics.TaskDropped)
+	ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
+	c.log.Warn(ctx, "cacher queue full, dropping asset task: %s", newTask.requestURL)
 }
 
 func (c *cacher) CacheJSFile(sourceURL string) {
