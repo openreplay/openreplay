@@ -136,6 +136,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 				MaxIdleConns:        100,
 				MaxIdleConnsPerHost: 4,
 				IdleConnTimeout:     30 * time.Second,
+				DisableCompression:  true,
 			},
 		},
 		rewriter:       rewriter,
@@ -221,6 +222,7 @@ func (c *cacher) cacheURL(t *Task) {
 		c.permanent(ctx, t, "blocked_address", err)
 		return
 	}
+	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36")
 	for k, v := range c.requestHeaders {
 		req.Header.Set(k, v)
@@ -272,7 +274,23 @@ func (c *cacher) cacheURL(t *Task) {
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(res.Body, int64(c.sizeLimit+1)))
+	var body io.Reader = res.Body
+	if strings.EqualFold(contentEncoding, "gzip") {
+		wire := &countingReader{r: res.Body}
+		zr, err := gzip.NewReader(wire)
+		if err != nil {
+			c.permanent(ctx, t, "bad_encoding", err)
+			return
+		}
+		defer zr.Close()
+		body = &inflateLimitReader{r: zr, wire: wire}
+		contentEncoding = ""
+	}
+	data, err := io.ReadAll(io.LimitReader(body, int64(c.sizeLimit+1)))
+	if errors.Is(err, errCompressionRatio) {
+		c.permanent(ctx, t, "compression_ratio", err)
+		return
+	}
 	if err != nil {
 		c.retry(ctx, t, 0, "read_body", err)
 		return
@@ -612,4 +630,38 @@ func (c *cacher) Stop() {
 	close(c.samplerDone)
 	c.scheduler.stop()
 	c.workers.Stop()
+}
+
+// We inflate gzip ourselves so ASSETS_SIZE_LIMIT is not reached from a tiny gzip bomb: real CSS/JS compress ~5-10x.
+const (
+	maxInflateRatio = 100
+	inflateSlack    = 64 << 10
+)
+
+var errCompressionRatio = errors.New("gzip body inflates beyond the allowed ratio")
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+type inflateLimitReader struct {
+	r    io.Reader
+	wire *countingReader
+	n    int64
+}
+
+func (l *inflateLimitReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	l.n += int64(n)
+	if l.n > maxInflateRatio*l.wire.n+inflateSlack {
+		return n, errCompressionRatio
+	}
+	return n, err
 }
