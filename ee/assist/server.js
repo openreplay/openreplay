@@ -47,7 +47,14 @@ const io = new Server({
     ...getCompressionConfig()
 });
 
-io.use(async (socket, next) => await authorizer.check(socket, next));
+io.use(async (socket, next) => {
+    try {
+        await authorizer.check(socket, next);
+    } catch (err) {
+        logger.error(`authorization failed for ${socket.id}: ${err && err.stack || err}`);
+        next(new Error('Authentication error'));
+    }
+});
 io.on('connection', (socket) => onConnect(socket));
 io.attachApp(app, {
     maxBackpressure: process.env.MAX_BACKPRESSURE_KB

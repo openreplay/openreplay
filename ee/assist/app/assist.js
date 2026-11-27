@@ -187,6 +187,10 @@ function check(socket, next) {
     }
     if (socket.handshake.query.peerId && socket.handshake.auth && socket.handshake.auth.token) {
         let token = socket.handshake.auth.token;
+        if (typeof token !== 'string') {
+            logger.debug(`agent token is not a string, peerId: ${socket.handshake.query.peerId}`);
+            return next(new Error('Authentication error'));
+        }
         if (token.startsWith(JWT_TOKEN_PREFIX)) {
             token = token.substring(JWT_TOKEN_PREFIX.length);
         }
