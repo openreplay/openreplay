@@ -20,7 +20,8 @@ type Config struct {
 	TopicRawImages    string `env:"TOPIC_RAW_IMAGES,required"`
 	GroupImageStorage string `env:"GROUP_IMAGE_STORAGE,required"`
 	UseProfiler       bool   `env:"PROFILER_ENABLED,default=false"`
-	UnpackedSizeLimit int64  `env:"UNPACKED_SIZE_LIMIT,default=50000000"` // 50mb
+	UnpackedSizeLimit int64  `env:"UNPACKED_SIZE_LIMIT,default=50000000"`   // 50mb
+	MaxFramesFileSize int64  `env:"MAX_FRAMES_FILE_SIZE,default=524288000"` // 500mb per session, 0 = no limit
 }
 
 func New(log logger.Logger) *Config {

@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,6 +40,7 @@ type ImageStorage struct {
 	saverPool    pool.WorkerPool
 	uploaderPool pool.WorkerPool
 	metrics      images.Images
+	fileLocks    [64]sync.Mutex // by session: size check + append in writeToDisk are one step
 }
 
 func New(cfg *config.Config, log logger.Logger, objStorage objectstorage.ObjectStorage, metrics images.Images) (*ImageStorage, error) {
@@ -101,6 +103,10 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 	}
 	path += strconv.FormatUint(task.sessionID, 10) + "/"
 
+	mu := &v.fileLocks[task.sessionID%uint64(len(v.fileLocks))]
+	mu.Lock()
+	defer mu.Unlock()
+
 	if err := os.MkdirAll(path, 0755); err != nil {
 		v.log.Fatal(task.ctx, "error creating directories: %v", err)
 	}
@@ -114,6 +120,18 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 			v.log.Error(task.ctx, "can't close frames file, err: %s", err)
 		}
 	}()
+
+	if v.cfg.MaxFramesFileSize > 0 {
+		info, err := f.Stat()
+		if err != nil {
+			v.log.Error(task.ctx, "can't get frames file size, err: %s", err)
+			return
+		}
+		if info.Size()+int64(len(task.data)) > v.cfg.MaxFramesFileSize {
+			v.log.Warn(task.ctx, "frames file exceeded max file size, dropped %d bytes", len(task.data))
+			return
+		}
+	}
 
 	if _, err := io.Copy(f, bytes.NewBuffer(task.data)); err != nil {
 		v.log.Fatal(task.ctx, "can't write frame to disk, err: %s", err)

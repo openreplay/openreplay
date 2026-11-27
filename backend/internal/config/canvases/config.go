@@ -22,6 +22,7 @@ type Config struct {
 	TopicCanvasTrigger string `env:"TOPIC_CANVAS_TRIGGER,required"` // For trigger events to start processing (archive and upload)
 	GroupCanvasImage   string `env:"GROUP_CANVAS_IMAGE,required"`
 	UseProfiler        bool   `env:"PROFILER_ENABLED,default=false"`
+	MaxFramesFileSize  int64  `env:"MAX_FRAMES_FILE_SIZE,default=524288000"` // 500mb per canvas, 0 = no limit
 }
 
 func New(log logger.Logger) *Config {

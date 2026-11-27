@@ -155,6 +155,18 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 		}
 	}()
 
+	if v.cfg.MaxFramesFileSize > 0 {
+		info, err := f.Stat()
+		if err != nil {
+			v.log.Error(task.ctx, "can't get frames file size, err: %s", err)
+			return
+		}
+		if info.Size()+int64(task.image.Len()) > v.cfg.MaxFramesFileSize {
+			v.log.Warn(task.ctx, "frames file exceeded max file size, name: %s, dropped %d bytes", fileName, task.image.Len())
+			return
+		}
+	}
+
 	if _, err := io.Copy(f, task.image); err != nil {
 		v.log.Fatal(task.ctx, "can't write frame to disk, err: %s", err)
 	}
