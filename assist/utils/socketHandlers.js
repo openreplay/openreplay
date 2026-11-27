@@ -25,6 +25,8 @@ const {
 const {logger} = require('./logger');
 const deepMerge = require('@fastify/deepmerge')({all: true});
 
+const MAX_TABS_PER_SESSION = parseInt(process.env.MAX_TABS_PER_SESSION) || 30;
+
 const findSessionSocketId = async (io, roomId, tabId) => {
     let pickFirstSession = tabId === undefined;
     const connected_sockets = await io.in(roomId).fetchSockets();
@@ -113,6 +115,10 @@ async function onConnect(socket) {
                     return socket.disconnect();
                 }
             }
+        }
+        if (tabsCount >= MAX_TABS_PER_SESSION) {
+            logger.debug(`session already has ${tabsCount} tabs connected, refusing new connexion, peerId: ${socket.handshake.query.peerId}`);
+            return socket.disconnect();
         }
         if (!extractSessionInfo(socket)) {
             return socket.disconnect();
