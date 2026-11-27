@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-
-	"golang.org/x/net/http/httpproxy"
 )
 
 func mustURL(t *testing.T, s string) *url.URL {
@@ -94,7 +92,7 @@ func TestOriginKeyIPv6(t *testing.T) {
 
 func TestCheckRedirectEnforcesOrigins(t *testing.T) {
 	set, _ := parseOrigins("https://app.example.com")
-	c := &cacher{origins: set, proxy: (&httpproxy.Config{}).ProxyFunc()}
+	c := &cacher{origins: set}
 
 	ok, _ := http.NewRequest("GET", "https://app.example.com/next.css", nil)
 	if err := c.checkRedirect(ok, nil); err != nil {

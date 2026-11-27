@@ -26,7 +26,6 @@ import (
 	"openreplay/backend/pkg/url/assets"
 
 	"github.com/pkg/errors"
-	"golang.org/x/net/http/httpproxy"
 )
 
 const MAX_CACHE_DEPTH = 5
@@ -53,11 +52,8 @@ type cacher struct {
 	hashKeys       bool
 	resolver       *resolver.Resolver
 	gzipAssets     bool
-	allowPrivate   bool
 	httpTimeout    time.Duration
 	origins        originSet
-	proxy          func(*url.URL) (*url.URL, error)
-	proxyAddrs     map[string]struct{}
 	samplerDone    chan struct{}
 }
 
@@ -115,22 +111,14 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
 	}
-	proxyCfg := httpproxy.FromEnvironment()
-	proxyFn := proxyCfg.ProxyFunc()
-	var exempt map[string]struct{}
-	if !cfg.AssetsAllowPrivate {
-		exempt = proxyAddrs(proxyCfg)
-	}
-
 	c := &cacher{
 		log:        log,
 		timeoutMap: newTimeoutMap(),
 		objStorage: store,
 		httpClient: &http.Client{
 			Transport: &http.Transport{
-				Proxy:               func(r *http.Request) (*url.URL, error) { return proxyFn(r.URL) },
 				TLSClientConfig:     tlsConfig,
-				DialContext:         guardedDialer(cfg.AssetsAllowPrivate, exempt),
+				DialContext:         guardedDialer(cfg.AssetsAllowPrivate),
 				TLSHandshakeTimeout: 5 * time.Second,
 				MaxConnsPerHost:     8,
 				MaxIdleConns:        100,
@@ -152,11 +140,8 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		hashKeys:       cfg.KeyScheme == assets.KeySchemeHash,
 		resolver:       urlResolver,
 		gzipAssets:     cfg.AssetsCompression == config.CompressionGzip,
-		allowPrivate:   cfg.AssetsAllowPrivate,
 		httpTimeout:    time.Duration(cfg.AssetsHTTPTimeout) * time.Second,
 		origins:        origins,
-		proxy:          proxyFn,
-		proxyAddrs:     exempt,
 	}
 	c.httpClient.CheckRedirect = c.checkRedirect
 	c.workers = NewPool(cfg.AssetsWorkerCount, cfg.AssetsQueueSize, c.CacheFile)
@@ -218,23 +203,10 @@ func (c *cacher) cacheURL(t *Task) {
 		c.permanent(ctx, t, "origin_not_allowed", &originNotAllowedError{origin: originKey(req.URL)})
 		return
 	}
-	if err := c.checkProxyTarget(req.URL); err != nil {
-		c.permanent(ctx, t, "blocked_address", err)
-		return
-	}
 	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36")
 	for k, v := range c.requestHeaders {
 		req.Header.Set(k, v)
-	}
-	if err := c.checkProxiedDestination(req); err != nil {
-		var blocked *blockedAddrError
-		if errors.As(err, &blocked) {
-			c.permanent(ctx, t, "blocked_address", err)
-		} else {
-			c.retry(ctx, t, 0, "network", err)
-		}
-		return
 	}
 	res, err := c.httpClient.Do(req)
 	if err != nil {
