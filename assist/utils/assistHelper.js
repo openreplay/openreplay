@@ -77,6 +77,36 @@ const BASE_sessionInfo = {
     "projectId": 0
 };
 
+// sessionInfo comes from the visitor and is copied per tab: only small, shallow JSON is accepted
+const MAX_SESSION_INFO_VALUES = 1000;
+const MAX_SESSION_INFO_CHARS = 64 * 1024;
+const MAX_SESSION_INFO_DEPTH = 8;
+
+const isBoundedSessionInfo = function (info) {
+    let values = 0, chars = 0;
+    const walk = (value, depth) => {
+        if (typeof value === 'string') {
+            chars += value.length;
+        } else if (typeof value === 'object' && value !== null) {
+            if (depth >= MAX_SESSION_INFO_DEPTH || ArrayBuffer.isView(value)) {
+                return false;
+            }
+            values += Array.isArray(value) ? value.length : Object.keys(value).length;
+            if (values > MAX_SESSION_INFO_VALUES) {
+                return false;
+            }
+            for (const [key, item] of Object.entries(value)) {
+                chars += key.length;
+                if (!walk(item, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        return chars <= MAX_SESSION_INFO_CHARS;
+    };
+    return walk(info, 0);
+}
+
 /**
  * extracts and populate socket with information
  * @Param {socket} used socket
@@ -94,6 +124,10 @@ const extractSessionInfo = function (socket) {
         }
         if (typeof sessionInfo !== 'object' || sessionInfo === null) {
             logger.debug(`sessionInfo is not an object, peerId: ${socket.handshake.query.peerId}`);
+            return false;
+        }
+        if (!isBoundedSessionInfo(sessionInfo)) {
+            logger.debug(`sessionInfo is too large or too deep, peerId: ${socket.handshake.query.peerId}`);
             return false;
         }
         socket.handshake.query.sessionInfo = {...BASE_sessionInfo, ...sessionInfo};
@@ -215,6 +249,7 @@ function check(socket, next) {
 
 module.exports = {
     extractSessionInfo,
+    isBoundedSessionInfo,
     EVENTS_DEFINITION,
     IDENTITIES,
     socketConnexionTimeout,

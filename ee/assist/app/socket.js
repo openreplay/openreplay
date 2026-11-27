@@ -3,6 +3,7 @@ const {
     IDENTITIES,
     EVENTS_DEFINITION,
     extractSessionInfo,
+    isBoundedSessionInfo,
     errorHandler,
     agentCanCall,
     agentMaySend,
@@ -113,7 +114,9 @@ async function onConnect(socket) {
                 }
             }
         }
-        extractSessionInfo(socket);
+        if (!extractSessionInfo(socket)) {
+            return socket.disconnect();
+        }
         if (tabsCount < 0) {
             // New session creates new room
         }
@@ -197,6 +200,11 @@ async function onDisconnect(socket) {
     }
 }
 
+function mergeSessionInfo(sessionInfo, update) {
+    const merged = deepMerge(sessionInfo, update?.data, {tabId: update?.meta?.tabId});
+    return isBoundedSessionInfo(merged) ? merged : sessionInfo;
+}
+
 async function onUpdateEvent(socket, ...args) {
     logger.debug(`${socket.id} sent update event.`);
     if (socket.handshake.query.identity !== IDENTITIES.session) {
@@ -205,7 +213,11 @@ async function onUpdateEvent(socket, ...args) {
     }
 
     args[0] = updateSessionData(socket, args[0])
-    socket.handshake.query.sessionInfo = deepMerge(socket.handshake.query.sessionInfo, args[0]?.data, {tabId: args[0]?.meta?.tabId});
+    if (!isBoundedSessionInfo(args[0])) {
+        logger.debug(`${socket.id} sent a too large or too deep update event, ignoring it.`);
+        return
+    }
+    socket.handshake.query.sessionInfo = mergeSessionInfo(socket.handshake.query.sessionInfo, args[0]);
 
     // update session cache
     await updateSession(socket.handshake.query.sessId, socket.handshake.query.sessionInfo);
@@ -214,7 +226,7 @@ async function onUpdateEvent(socket, ...args) {
     const connected_sockets = await fetchSockets(socket.handshake.query.roomId);
     for (let item of connected_sockets) {
         if (item.handshake.query.identity === IDENTITIES.session && item.handshake.query.sessionInfo) {
-            item.handshake.query.sessionInfo = deepMerge(item.handshake.query.sessionInfo, args[0]?.data, {tabId: args[0]?.meta?.tabId});
+            item.handshake.query.sessionInfo = mergeSessionInfo(item.handshake.query.sessionInfo, args[0]);
         } else if (item.handshake.query.identity === IDENTITIES.agent) {
             sendFrom(socket, item.id, EVENTS_DEFINITION.emit.UPDATE_EVENT, args[0]);
         }
