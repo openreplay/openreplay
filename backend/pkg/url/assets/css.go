@@ -42,12 +42,19 @@ func unquote(str string) (string, string) {
 	return str, ""
 }
 
-func rewriteAndCollect(css string, rewrite func(rawurl string) string, collect bool) (string, []string) {
+// each url() may parse and copy the untrusted base url, so the rewrite is budgeted relative to the css size
+const (
+	cssRewriteBudgetFactor = 32
+	cssRewriteBudgetMin    = 64 << 10
+)
+
+func rewriteAndCollect(baseURL string, css string, rewrite func(rawurl string) string, collect bool) (string, []string) {
 	indexes := cssUrlsIndex(css)
 	if len(indexes) == 0 {
 		return rewritePseudoclasses(css), nil
 	}
 
+	budget := max(cssRewriteBudgetMin, cssRewriteBudgetFactor*len(css))
 	var b strings.Builder
 	b.Grow(len(css))
 	var urls []string
@@ -65,9 +72,14 @@ func rewriteAndCollect(css string, rewrite func(rawurl string) string, collect b
 		if collect {
 			urls = append(urls, rawurl)
 		}
+		rewritten := rewrite(rawurl)
+		budget -= max(len(baseURL), len(rewritten))
+		if budget < 0 {
+			return rewritePseudoclasses(css), nil
+		}
 		b.WriteString(css[last:f])
 		b.WriteString(q)
-		b.WriteString(rewrite(rawurl))
+		b.WriteString(rewritten)
 		b.WriteString(q)
 		last = t
 	}
@@ -76,21 +88,21 @@ func rewriteAndCollect(css string, rewrite func(rawurl string) string, collect b
 }
 
 func ResolveCSS(baseURL string, css string) string {
-	out, _ := rewriteAndCollect(css, func(rawurl string) string {
+	out, _ := rewriteAndCollect(baseURL, css, func(rawurl string) string {
 		return ResolveURL(baseURL, rawurl)
 	}, false)
 	return out
 }
 
 func (r *Rewriter) RewriteCSS(sessionID uint64, baseurl string, css string) string {
-	out, _ := rewriteAndCollect(css, func(rawurl string) string {
+	out, _ := rewriteAndCollect(baseurl, css, func(rawurl string) string {
 		return r.RewriteURL(sessionID, baseurl, rawurl)
 	}, false)
 	return out
 }
 
 func (r *Rewriter) RewriteCSSAndExtract(sessionID uint64, baseurl string, css string) (string, []string) {
-	return rewriteAndCollect(css, func(rawurl string) string {
+	return rewriteAndCollect(baseurl, css, func(rawurl string) string {
 		return r.RewriteURL(sessionID, baseurl, rawurl)
 	}, true)
 }
