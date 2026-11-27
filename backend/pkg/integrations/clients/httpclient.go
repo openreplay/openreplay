@@ -102,8 +102,8 @@ func safeDialControl(network, address string, _ syscall.RawConn) error {
 	return nil
 }
 
+// No Proxy on purpose: a proxy resolves the host itself, and safeDialControl would only see the proxy address.
 var SafeTransport = &http.Transport{
-	Proxy: http.ProxyFromEnvironment,
 	DialContext: (&net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
