@@ -36,6 +36,7 @@ type messageIteratorImpl struct {
 	batchInfo     *BatchInfo
 	titles        *pageTitles
 	brokenStats   *brokenBatches
+	zeroTsLogged  bool
 }
 
 func NewMessageIterator(log logger.Logger, messageHandler MessageHandler, messageFilter []int, autoDecode bool) MessageIterator {
@@ -65,6 +66,7 @@ func (i *messageIteratorImpl) prepareVars(batchInfo *BatchInfo) {
 	i.canSkip = false
 	i.broken = false
 	i.size = 0
+	i.zeroTsLogged = false
 }
 
 func (i *messageIteratorImpl) Iterate(batchData []byte, batchInfo *BatchInfo) {
@@ -135,6 +137,10 @@ func (i *messageIteratorImpl) getMobileTimestamp(msg Message) uint64 {
 }
 
 func (i *messageIteratorImpl) zeroTsLog(msgType string) {
+	if i.zeroTsLogged {
+		return
+	}
+	i.zeroTsLogged = true
 	ctx := context.WithValue(context.Background(), "sessionID", i.batchInfo.sessionID)
 	i.log.Warn(ctx, "zero timestamp in %s, info: %s", msgType, i.batchInfo.Info())
 }
@@ -166,7 +172,7 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 
 	case *SessionStart:
 		i.messageInfo.Timestamp = m.Timestamp
-		if m.Timestamp == 0 {
+		if m.Timestamp == 0 && !i.zeroTsLogged {
 			i.zeroTsLog("SessionStart")
 			ctx := context.WithValue(context.Background(), "sessionID", i.batchInfo.sessionID)
 			i.log.Warn(ctx, "zero timestamp in SessionStart, project: %d, UA: %s, tracker: %s, info: %s",
