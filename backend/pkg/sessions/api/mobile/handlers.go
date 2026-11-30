@@ -178,6 +178,9 @@ func (e *handlersImpl) startMobileSessionHandler(w http.ResponseWriter, r *http.
 
 		ua := e.uaParser.ParseFromHTTPRequest(r)
 		if ua == nil {
+			if r.Context().Err() != nil {
+				return
+			}
 			e.rejectStart(w, r, http.StatusForbidden, fmt.Errorf("browser not recognized, user-agent: %s", r.Header.Get("User-Agent")), startTime, webmetrics.RejectBrowserUnrecognized)
 			return
 		}

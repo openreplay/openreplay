@@ -180,6 +180,9 @@ func (e *handlersImpl) startSessionHandlerWeb(w http.ResponseWriter, r *http.Req
 
 	ua := e.uaParser.ParseFromHTTPRequest(r)
 	if ua == nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		e.rejectStart(w, r, http.StatusForbidden, fmt.Errorf("browser not recognized, user-agent: %s", r.Header.Get("User-Agent")), startTime, bodySize, webmetrics.RejectBrowserUnrecognized)
 		return
 	}
