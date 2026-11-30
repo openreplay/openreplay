@@ -10,9 +10,14 @@ const ProjectName = z.string().optional().describe("Project name, resolved to it
 const StartDate = z.string().describe("ISO 8601 date, e.g. '2026-02-10'. Convert relative references ('last week') to dates.");
 const EndDate = z.string().describe("ISO 8601 date. A bare date includes that whole day; use today for 'until now'.");
 
-// The operators backend/pkg/analytics/model Filter accepts (there is no "!=").
-const Operator = z.enum(["is", "isNot", "isAny", "isUndefined", "contains", "notContains", "startsWith", "endsWith", "regex", "=", "<", ">", "<=", ">="])
-    .optional().default("is");
+// The frontend's operators per data type (mstore/types/filterConstants.ts).
+const Operator = z.enum([
+    "is", "isNot", "isAny", "isUndefined", "contains", "notContains", "startsWith", "endsWith", "regex",
+    "=", "!=", "<", ">", "<=", ">=",
+    "isTrue", "isFalse", "isBlank", "isNotBlank",
+    "on", "notOn", "before", "after", "onOrBefore", "onOrAfter",
+    "hasAny", "hasAll", "isEmpty", "isNotEmpty",
+]).optional().describe("Defaults by dataType: is (string), = (number), isTrue (boolean), on (date)");
 
 export const FilterPropertySchema = z.object({
     name: z.string().describe("Event property from get_available_filters 'eventProperties', e.g. urlPath, label, status"),
@@ -22,7 +27,7 @@ export const FilterPropertySchema = z.object({
 
 export const FilterItemSchema = z.object({
     name: z.string().describe("A name from get_available_filters: attribute (userCountry, userId), event (LOCATION, CLICK), segment or feature"),
-    value: z.array(z.union([z.string(), z.number()])).optional().describe("Omit for events narrowed by properties, and for segments/features"),
+    value: z.array(z.union([z.string(), z.number()])).optional().describe("Omit for events narrowed by properties, and for segments/features. duration takes [minSeconds, maxSeconds], 0 = no bound"),
     operator: Operator,
     properties: z.array(FilterPropertySchema).optional().describe("Events only, e.g. LOCATION with [{name:'urlPath', value:['/signup'], operator:'contains'}]"),
 });
@@ -66,7 +71,7 @@ export const ViewWebVitalsSchema = z.object({
 export const ViewTableChartSchema = z.object({
     startDate: StartDate,
     endDate: EndDate,
-    metricOf: z.string().describe("What to rank: LOCATION (pages), REQUEST, userBrowser, userCountry, userOs, userDevice"),
+    metricOf: z.string().describe("What to rank: LOCATION (pages), REQUEST, referrer, userId, userBrowser, userCountry, userDevice, screenResolution"),
     siteId: SiteId,
     projectName: ProjectName,
     limit: z.number().optional().default(20),

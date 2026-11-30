@@ -147,13 +147,38 @@ type ModelFilter = ModelPropertyFilter & {
     properties?: ModelPropertyFilter[];
 };
 
-function resolveValues(name: string, value: Array<string | number> | undefined): Array<string | number> {
+// The frontend sends every value as a string (FilterItem.toJson).
+function resolveValues(name: string, value: Array<string | number> | undefined): string[] {
     if (!value) return [];
-    if (name === "userCountry") {
-        return value.map((v) => (typeof v === "string" ? resolveCountryValue(v) : v));
+    if (name === "userCountry" || name === "$country") {
+        return value.map((v) => (typeof v === "string" ? resolveCountryValue(v) : String(v)));
     }
-    return value;
+    return value.map(String);
 }
+
+const NULLARY_OPERATORS = new Set(["isAny", "isUndefined", "isTrue", "isFalse", "isBlank", "isNotBlank", "isEmpty", "isNotEmpty"]);
+
+// The frontend defaults the operator by data type and never sends is/isNot for numbers.
+function resolveOperator(operator: string | undefined, dataType: string | undefined): string {
+    const type = (dataType || "string").toLowerCase();
+    if (type === "number" || type === "integer" || type === "float") {
+        if (!operator || operator === "is") return "=";
+        if (operator === "isNot") return "!=";
+        return operator;
+    }
+    if (operator) return operator;
+    if (type === "boolean") return "isTrue";
+    if (type === "date" || type === "datetime") return "on";
+    return "is";
+}
+
+// LOCATION, CLICK and INPUT match through their default property. The frontend
+// sends events with an empty top-level value, so a bare value goes there instead.
+const EVENT_DEFAULT_PROPERTY: Record<string, string> = {
+    LOCATION: "urlPath",
+    CLICK: "label",
+    INPUT: "label",
+};
 
 // Resolve simplified model filters into full API filter objects.
 // Events are identified by their category in the /filters response (the
@@ -193,10 +218,11 @@ export async function resolveFilters(
 
     const buildPropertyFilter = (sf: ModelPropertyFilter) => {
         const def = eventPropertyDefs[sf.name] || defsByName[sf.name]?.def;
+        const dataType = def?.dataType || "string";
         return {
             value: resolveValues(sf.name, sf.value),
-            operator: sf.operator || "is",
-            dataType: def?.dataType || "string",
+            operator: resolveOperator(sf.operator, dataType),
+            dataType,
             propertyOrder: "and",
             filters: [],
             isEvent: false,
@@ -205,6 +231,9 @@ export async function resolveFilters(
             isSegment: false,
         };
     };
+    // Like the frontend, drop properties that would match on nothing.
+    const hasCondition = (f: { value: string[]; operator: string }) =>
+        f.value.some((v) => v !== "") || NULLARY_OPERATORS.has(f.operator);
 
     return modelFilters.map((mf) => {
         const lookup = defsByName[mf.name];
@@ -225,16 +254,17 @@ export async function resolveFilters(
                 name: def.name,
                 autoCaptured: false,
                 isSegment: true,
-                searchId: String(def.searchId),
+                searchId: def.searchId,
             };
         }
         if (lookup?.category === "features") {
+            const tagId = String(def.tagId);
             return {
-                value: [String(def.tagId)],
+                value: [tagId],
                 operator: "is",
                 dataType: "string",
                 propertyOrder: "and",
-                filters: [],
+                filters: [{name: "tagId", value: [tagId], operator: "is", dataType: "string", isEvent: false}],
                 isEvent: true,
                 name: "TAG_TRIGGER",
                 autoCaptured: false,
@@ -242,22 +272,44 @@ export async function resolveFilters(
             };
         }
 
-        const subFilters = (mf.properties || []).map(buildPropertyFilter);
+        // The model gives seconds; the API takes [minMs, maxMs] with "=", 0 meaning no bound.
+        if (mf.name === "duration" && !isEvent && (def?.autoCaptured ?? true)) {
+            const [min = 0, max = 0] = (mf.value || []).map((v) => Math.max(Number(v) || 0, 0));
+            return {
+                value: [String(min * 1000), String(max * 1000)],
+                operator: "=",
+                dataType: "number",
+                propertyOrder: "and",
+                filters: [],
+                isEvent: false,
+                name: "duration",
+                autoCaptured: true,
+                isSegment: false,
+            };
+        }
 
-        // When an event has properties, the top-level value is empty —
-        // the actual filtering happens via sub-filters.
-        const topValue = subFilters.length > 0 ? [] : resolveValues(mf.name, mf.value);
+        const dataType = def?.dataType || "string";
+        let subFilters = (mf.properties || []).map(buildPropertyFilter).filter(hasCondition);
+        let topValue = resolveValues(mf.name, mf.value);
+        const defaultProperty = isEvent ? EVENT_DEFAULT_PROPERTY[mf.name] : undefined;
+        if (defaultProperty && subFilters.length === 0 && topValue.length > 0) {
+            subFilters = [buildPropertyFilter({name: defaultProperty, value: topValue, operator: mf.operator})];
+            topValue = [];
+        }
+        // When an event has properties, matching happens through them.
+        if (subFilters.length > 0) topValue = [];
 
         return {
             value: topValue,
-            operator: mf.operator || "is",
-            dataType: def?.dataType || "string",
+            operator: isEvent && subFilters.length > 0 ? "is" : resolveOperator(mf.operator, dataType),
+            dataType,
             propertyOrder: "and",
             filters: subFilters,
             isEvent,
             name: mf.name,
             autoCaptured: def?.autoCaptured ?? true,
             isSegment: false,
+            ...(lookup?.category === "metadata" ? {source: def.displayName || def.name} : {}),
         };
     });
 }
@@ -334,18 +386,15 @@ export async function fetchRecentSessions(
 
     const {startTs, endTs} = range;
 
+    // Only the fields the sessions/search handler binds (the frontend's SEARCH_REQUEST_FIELDS).
     const searchPayload = {
         filters: filters,
-        rangeValue: range.custom ? "CUSTOM_RANGE" : "LAST_24_HOURS",
-        startDate: startTs,
-        endDate: endTs,
-        sort: "startTs",
-        order: "desc",
-        viewed: false,
-        eventsOrder: "then",
-        limit,
         startTimestamp: Math.floor(startTs / 1000) * 1000,
         endTimestamp: Math.floor(endTs / 1000) * 1000,
+        sort: "startTs",
+        order: "desc",
+        eventsOrder: "then",
+        limit,
         page: 1,
     };
 
@@ -432,6 +481,7 @@ export async function fetchSessionsTimeseries(
         endTimestamp,
         density,
         metricOf: "sessionCount",
+        metricValue: [],
         metricType: "timeseries",
         metricFormat: "sessionCount",
         viewType: "lineChart",
@@ -484,7 +534,7 @@ export async function fetchPathAnalysis(
         endTimestamp,
         density: 5,
         metricOf: "sessionCount",
-        metricValue: [],
+        metricValue: ["location"],
         metricType: "pathAnalysis",
         metricFormat: "sessionCount",
         viewType: "lineChart",
@@ -512,13 +562,14 @@ export async function fetchPathAnalysis(
         sortOrder: "desc",
         hideExcess: true,
         startType: "start",
+        // The frontend puts the start path in LOCATION's urlPath property.
         startPoint: [
             {
-                value: startPoint ? [startPoint] : [],
+                value: [],
                 operator: "is",
                 dataType: "string",
                 propertyOrder: "and",
-                filters: [],
+                filters: startPoint ? [buildPropertySubFilter("urlPath", startPoint, "is")] : [],
                 isEvent: true,
                 name: "LOCATION",
                 autoCaptured: true,
@@ -549,16 +600,20 @@ export async function fetchWebVitals(
         throw new Error("AUTH_ERROR: Not authenticated");
     }
 
-    // LOCATION event filter is required by the web vitals endpoint
+    // The endpoint needs exactly one event in the series (the frontend caps it
+    // at one). Without a page filter from the caller, use the frontend's
+    // default: LOCATION with urlPath "is any".
+    const hasEvent = filters.some((f) => f.isEvent && f.name === "LOCATION");
     const locationFilter = {
         value: [],
         operator: "is",
         dataType: "string",
         propertyOrder: "and",
-        filters: [],
+        filters: [{...buildPropertySubFilter("urlPath", "", "isAny"), value: []}],
         isEvent: true,
         name: "LOCATION",
         autoCaptured: true,
+        isSegment: false,
     };
 
     const payload = {
@@ -575,7 +630,7 @@ export async function fetchWebVitals(
             {
                 name: "Series 1",
                 filter: {
-                    filters: [locationFilter, ...filters],
+                    filters: hasEvent ? filters : [locationFilter, ...filters],
                     excludes: [],
                     eventsOrder: "then",
                     startTimestamp: 0,
@@ -649,8 +704,24 @@ export async function fetchTableData(
         body: JSON.stringify(payload),
     });
 
-    console.error(`[SERVER] Got table data: ${data?.values?.length || 0} values, total=${data?.total || 0}`);
-    return data;
+    const table = normalizeTableData(data, metricOf);
+    console.error(`[SERVER] Got table data: ${table.values.length} values, total=${table.total}`);
+    return table;
+}
+
+// Table cards answer { values, total, count }, or, since breakdowns, the same
+// under data.series[<first>] (flat or in $overall), like the frontend's
+// transformTableSeriesFormat. Resolution rows carry no name.
+function normalizeTableData(data: any, metricOf: string) {
+    let table = data;
+    if (data?.series && typeof data.series === "object") {
+        const first: any = Object.values(data.series)[0];
+        table = first?.$overall ?? first;
+    }
+    const values = (table?.values ?? []).map((v: any) => metricOf === "screenResolution"
+        ? {...v, name: `${v.centerWidth}x${v.centerHeight}`, total: v.totalInGroup || v.total || 0}
+        : v);
+    return {values, total: table?.total ?? values.length, count: table?.count ?? 0};
 }
 
 // Build a property sub-filter object (e.g. urlPath, label) for an event step.
@@ -667,15 +738,6 @@ function buildPropertySubFilter(name: string, value: string, operator: string) {
         isSegment: false,
     };
 }
-
-// Each built-in autoCaptured event with a "natural" sub-filter property.
-// LOCATION → urlPath, CLICK/INPUT → label. Other autoCaptured events
-// (ISSUE, ERROR, REQUEST, PERFORMANCE) get the value at top-level.
-const FUNNEL_STEP_PROPERTY: Record<string, string> = {
-    LOCATION: "urlPath",
-    CLICK: "label",
-    INPUT: "label",
-};
 
 export type FunnelStepInput = string | { type: string; value?: string; operator?: string };
 
@@ -729,7 +791,7 @@ export async function resolveFunnelSteps(
         }
 
         // autoCaptured event with a "natural" sub-filter (LOCATION/CLICK/INPUT).
-        const propertyName = FUNNEL_STEP_PROPERTY[eventName];
+        const propertyName = EVENT_DEFAULT_PROPERTY[eventName];
         const subFilters = propertyName && value
             ? [buildPropertySubFilter(propertyName, value, operator)]
             : [];
