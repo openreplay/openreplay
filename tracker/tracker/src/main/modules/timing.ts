@@ -2,7 +2,7 @@ import type App from '../app/index.js'
 import { hasTag } from '../app/guards.js'
 import { isURL, getTimeOrigin } from '../utils.js'
 import { ResourceTiming, PageLoadTiming, PageRenderTiming, WebVitals } from '../app/messages.gen.js'
-import { onCLS, onINP, onLCP, onTTFB, Metric } from 'web-vitals'
+import { onCLS, onINP, onLCP, onTTFB, type Metric } from 'web-vitals'
 
 // Inspired by https://github.com/WPO-Foundation/RUM-SpeedIndex/blob/master/src/rum-speedindex.js
 
