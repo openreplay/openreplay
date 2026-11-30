@@ -24,6 +24,7 @@ import (
 var ErrUserNotFound = errors.New("user not found")
 
 const (
+	maxUserIDLength          = 255
 	maxDistinctSeen          = 300_000
 	maxStoreRetries          = 10
 	maxUserChangesPerSession = 10
@@ -97,6 +98,17 @@ func NewUsers(log logger.Logger, conn driver.Conn, sink rowSink, sessions sessio
 }
 
 var selectQuery = `SELECT project_id, "$user_id", "$email", "$name", "$first_name", "$last_name", "$phone", "$avatar", properties, group_id1, group_id2, group_id3, group_id4, group_id5, group_id6, "$sdk_edition", "$sdk_version", "$current_url", "$initial_referrer", "$referring_domain", initial_utm_source, initial_utm_medium, initial_utm_campaign, "$country", "$state", "$city", "$or_api_endpoint", "$created_at", "$first_event_at", "$last_seen", _is_deleted AS _deleted, _timestamp from product_analytics.users WHERE project_id = ? AND "$user_id" = ? ORDER BY _timestamp DESC LIMIT 1`
+
+func cleanUserID(raw string) string {
+	userID := strings.TrimSpace(raw)
+	if len(userID) > maxUserIDLength {
+		userID = strings.TrimSpace(strings.ToValidUTF8(userID[:maxUserIDLength], ""))
+	}
+	if len(userID) != len(raw) {
+		userID = strings.Clone(userID)
+	}
+	return userID
+}
 
 func userKey(projectID uint32, userID string) string {
 	return strconv.FormatUint(uint64(projectID), 10) + "|" + userID
@@ -272,7 +284,7 @@ func (u *usersImpl) identify(session *sessions.Session, userID string) bool {
 }
 
 func (u *usersImpl) Add(session *sessions.Session, userID string) error {
-	userID = strings.TrimSpace(userID)
+	userID = cleanUserID(userID)
 	if userID == "" {
 		u.log.Debug(context.Background(), "add user with empty userID, session: %d", session.SessionID)
 		return nil
@@ -288,7 +300,7 @@ func (u *usersImpl) Add(session *sessions.Session, userID string) error {
 }
 
 func (u *usersImpl) AddOnStart(session *sessions.Session, userID string) error {
-	userID = strings.TrimSpace(userID)
+	userID = cleanUserID(userID)
 	if userID == "" {
 		return nil
 	}
@@ -309,6 +321,7 @@ func (u *usersImpl) touch(session *sessions.Session, userID string) error {
 }
 
 func (u *usersImpl) Set(session *sessions.Session, userID string, props map[string]interface{}) error {
+	userID = cleanUserID(userID)
 	if !u.identify(session, userID) {
 		return nil
 	}
@@ -319,6 +332,7 @@ func (u *usersImpl) Set(session *sessions.Session, userID string, props map[stri
 }
 
 func (u *usersImpl) SetOnce(session *sessions.Session, userID string, props map[string]interface{}) error {
+	userID = cleanUserID(userID)
 	if !u.identify(session, userID) {
 		return nil
 	}
@@ -329,6 +343,7 @@ func (u *usersImpl) SetOnce(session *sessions.Session, userID string, props map[
 }
 
 func (u *usersImpl) Increment(session *sessions.Session, userID string, props map[string]interface{}) error {
+	userID = cleanUserID(userID)
 	if !u.identify(session, userID) {
 		return nil
 	}
@@ -350,6 +365,7 @@ func deletedMarker(projectID uint32, userID string) *model.User {
 }
 
 func (u *usersImpl) Delete(projectID uint32, userID string) error {
+	userID = cleanUserID(userID)
 	key := userKey(projectID, userID)
 	st := u.currentState()
 	for attempt := 0; attempt < maxStoreRetries; attempt++ {
