@@ -52,10 +52,8 @@ func (tokenizer *Tokenizer) Parse(token string) (*TokenData, error) {
 	if len(data) != 4 && len(data) != 5 {
 		return nil, errors.New("wrong token format")
 	}
-	if !hmac.Equal(
-		base58.Decode(data[len(data)-1]),
-		tokenizer.sign(strings.Join(data[:len(data)-1], ".")),
-	) {
+	sign := base58.Encode(tokenizer.sign(strings.Join(data[:len(data)-1], ".")))
+	if !hmac.Equal([]byte(data[len(data)-1]), []byte(sign)) {
 		return nil, errors.New("wrong token sign")
 	}
 	id, err := strconv.ParseUint(data[0], 36, 64)
