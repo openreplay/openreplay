@@ -188,6 +188,21 @@ func setInvitation(tx *pool.Tx, userID int64, token string) error {
 		pgx.NamedArgs{"userId": userID, "token": token})
 }
 
+func clearIntegrationTokens(tx *pool.Tx, userID int64) error {
+	args := pgx.NamedArgs{"userId": userID}
+	if err := tx.TxExec(`
+		DELETE FROM public.jira_cloud
+		WHERE jira_cloud.user_id = @userId`, args); err != nil {
+		return fmt.Errorf("delete jira token: %s", err)
+	}
+	if err := tx.TxExec(`
+		DELETE FROM public.oauth_authentication
+		WHERE oauth_authentication.user_id = @userId`, args); err != nil {
+		return fmt.Errorf("delete oauth tokens: %s", err)
+	}
+	return nil
+}
+
 func (s *teamImpl) Invite(ctx context.Context, inviter *user.User, req *InviteRequest) (*Member, error) {
 	if !rolesEnabled {
 		req.RoleID.value = nil
@@ -226,6 +241,9 @@ func (s *teamImpl) Invite(ctx context.Context, inviter *user.User, req *InviteRe
 			data:     string(data),
 		})
 		if err != nil {
+			return err
+		}
+		if err := clearIntegrationTokens(tx, memberID); err != nil {
 			return err
 		}
 		if err := setInvitation(tx, memberID, token); err != nil {
@@ -405,7 +423,7 @@ func (s *teamImpl) Delete(ctx context.Context, editor *user.User, memberID int64
 			WHERE basic_authentication.user_id = @userId`, args); err != nil {
 			return fmt.Errorf("clear member credentials: %s", err)
 		}
-		return nil
+		return clearIntegrationTokens(tx, memberID)
 	})
 	if err != nil {
 		return nil, err
