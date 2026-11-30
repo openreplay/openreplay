@@ -3,6 +3,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 import resourcesToBackend from 'i18next-resources-to-backend';
 import { initReactI18next } from 'react-i18next';
 
+import ENV from '../env';
 import en from './locales/en.json';
 
 // Only `en` is bundled — it is the fallback, so it must be there before the
@@ -42,6 +43,12 @@ export const i18nReady = i18n
     },
     lng: localStorage.getItem('i18nextLng') || 'en',
     fallbackLng: 'en',
+    // Keys are English text; with the default ':' separator "Version:" is
+    // read as namespace "Version" + empty key and renders as ''.
+    nsSeparator: false,
+    // i18next only emits `missingKey` when saveMissing is on. The backend has
+    // no `create`, so nothing is sent; the key is cached and warns once.
+    saveMissing: ENV.NODE_ENV === 'development',
     interpolation: {
       escapeValue: false,
     },
