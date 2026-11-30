@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver"
-	gzip "github.com/klauspost/pgzip"
+	"github.com/klauspost/compress/gzip"
 
 	httpCfg "openreplay/backend/internal/config/http"
 	"openreplay/backend/internal/http/geoip"

@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"time"
 
-	gzip "github.com/klauspost/pgzip"
+	"github.com/klauspost/compress/gzip"
 
 	config "openreplay/backend/internal/config/images"
 	"openreplay/backend/pkg/cleanup/registry"
