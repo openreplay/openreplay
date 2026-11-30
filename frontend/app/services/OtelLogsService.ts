@@ -131,7 +131,64 @@ export function otelSeverityLevel(severityNumber: number): OtelSeverityLevel {
 export const otelLogTimeMs = (log: Pick<OtelLog, 'timestamp'>) =>
   Number(log.timestamp.slice(0, -6) || 0);
 
+/** A saved Logs view; `data` is the page's own payload, kept as is. */
+export interface OtelLogViewRecord {
+  searchId: string;
+  userId: number;
+  /** only in the list */
+  userName?: string;
+  name?: string;
+  isPublic: boolean;
+  data: unknown;
+  createdAt: string;
+}
+
+export interface OtelLogViewBody {
+  name: string;
+  data: Record<string, unknown>;
+}
+
+/** the API's largest page of views */
+const VIEWS_PAGE = 200;
+
 export default class OtelLogsService extends BaseService {
+  /** Every view of the project the caller can see, oldest first. */
+  listViews = async (): Promise<OtelLogViewRecord[]> => {
+    const views: OtelLogViewRecord[] = [];
+    for (;;) {
+      const r = await this.client.get('/PROJECT_ID/logs/views', {
+        limit: VIEWS_PAGE,
+        offset: views.length,
+        sort: 'createdAt',
+        order: 'asc',
+      });
+      const { data, total } = await r.json();
+      views.push(...(data ?? []));
+      if (!data?.length || views.length >= total) return views;
+    }
+  };
+
+  /** Views are the team's: a private one would be hidden from the others. */
+  createView = async (body: OtelLogViewBody): Promise<OtelLogViewRecord> => {
+    const r = await this.client.post('/PROJECT_ID/logs/views', {
+      ...body,
+      isPublic: true,
+    });
+    const { data } = await r.json();
+    return data;
+  };
+
+  updateView = async (id: string, body: OtelLogViewBody): Promise<void> => {
+    await this.client.put(`/PROJECT_ID/logs/views/${id}`, {
+      ...body,
+      isPublic: true,
+    });
+  };
+
+  deleteView = async (id: string): Promise<void> => {
+    await this.client.delete(`/PROJECT_ID/logs/views/${id}`);
+  };
+
   search = async (
     req: OtelLogsSearchRequest,
     signal?: AbortSignal,

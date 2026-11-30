@@ -3213,7 +3213,7 @@
   "Delete this view": "Удалить это представление",
   "Delete this segment": "Удалить этот сегмент",
   "Delete this view?": "Удалить это представление?",
-  "“{{name}}” goes. Only the saved filters go; no log is deleted.": "«{{name}}» будет удалено. Удаляются только сохранённые фильтры; ни один лог не удаляется.",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "«{{name}}» будет удалено для всех. Удаляются только сохранённые фильтры; ни один лог не удаляется.",
   "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.": "«{{name}}» будет удалено для всех. Удаляются только сохранённые фильтры; найденные с их помощью данные не удаляются.",
   "Search columns": "Поиск столбцов",
   "No column matches “{{q}}”": "Нет столбцов, подходящих под «{{q}}»",
@@ -3425,5 +3425,8 @@
   "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.": "У заданного диапазона есть конец, поэтому загружать нечего. Выберите готовый период, чтобы включить автообновление.",
   "Auto-refresh: off. {{reason}}": "Автообновление: выключено. {{reason}}",
   "Back to {{label}}, refreshed": "Назад: {{label}}, с обновлением",
-  "Format JSON": "Форматировать JSON"
+  "Format JSON": "Форматировать JSON",
+  "Save as new": "Сохранить как новое",
+  "Couldn't save the view": "Не удалось сохранить представление",
+  "Couldn't delete the view": "Не удалось удалить представление"
 }

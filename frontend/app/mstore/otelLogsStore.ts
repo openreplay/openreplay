@@ -21,6 +21,7 @@ import {
   sameRules,
   sameValue,
   textSearchLimit,
+  viewRules,
   windowBounds,
 } from 'App/components/Observability/logs-logic';
 import type { Filter } from 'App/mstore/types/filterConstants';
@@ -34,6 +35,7 @@ import {
   OtelFacetsResponse,
   OtelHistogramResponse,
   OtelLog,
+  OtelLogViewRecord,
   OtelLogsFilter,
   OtelValueCount,
   otelLogTimeMs,
@@ -47,7 +49,26 @@ export interface LogView {
   id: string;
   name: string;
   rules: LogRule[];
+  /** who saved it */
+  userId: string;
+  userName: string;
 }
+
+/** who looks at the views, for their rights on them */
+export interface ViewsViewer {
+  id: string;
+  name: string;
+  /** an Owner or Admin, who changes or deletes anyone's view */
+  admin: boolean;
+}
+
+const viewOf = (r: OtelLogViewRecord): LogView => ({
+  id: r.searchId,
+  name: r.name ?? '',
+  rules: viewRules(r.data),
+  userId: String(r.userId),
+  userName: r.userName ?? '',
+});
 
 export type LogsDisplay = 'data' | 'drill';
 
@@ -131,6 +152,7 @@ export default class OtelLogsStore {
   fetchSeq = 0;
   views: LogView[] = [];
   viewId: string | null = null;
+  viewSaving = false;
   /** top values per rail key, for the applied filter */
   facetValueCache = observable.map<
     string,
@@ -149,7 +171,10 @@ export default class OtelLogsStore {
   /** every request of the last run has answered */
   private landed = true;
   private counting = false;
-  private viewsKey: string | null = null;
+  private viewsSite: string | null = null;
+  private viewsSeq = 0;
+  private viewsListing = false;
+  private viewer: ViewsViewer | null = null;
   private generation = 0;
   private keysSeq = 0;
 
@@ -159,7 +184,9 @@ export default class OtelLogsStore {
       | 'controller'
       | 'landed'
       | 'counting'
-      | 'viewsKey'
+      | 'viewsSite'
+      | 'viewsSeq'
+      | 'viewsListing'
       | 'generation'
       | 'keysSeq'
       | 'exportJob'
@@ -168,7 +195,9 @@ export default class OtelLogsStore {
       exportJob: false,
       landed: false,
       counting: false,
-      viewsKey: false,
+      viewsSite: false,
+      viewsSeq: false,
+      viewsListing: false,
       generation: false,
       keysSeq: false,
       rules: observableRef,
@@ -509,7 +538,9 @@ export default class OtelLogsStore {
     this.newCount = 0;
     this.viewId = null;
     this.views = [];
-    this.viewsKey = null;
+    this.viewsSite = null;
+    this.viewsSeq += 1;
+    this.viewsListing = false;
     this.facetKeys = null;
     this.facetValueCache.clear();
   };
@@ -1076,27 +1107,34 @@ export default class OtelLogsStore {
 
   /* ── the Logs page: views ──────────────────────────────────────────── */
 
-  /** views live in this browser, per person and project */
-  loadViews = (userId: string | number, siteId: string) => {
-    const key = `__or_logs_views:${userId}:${siteId}`;
-    if (this.viewsKey === key) return;
-    this.viewsKey = key;
-    this.viewId = null;
-    try {
-      const parsed = JSON.parse(localStorage.getItem(key) ?? '[]');
-      this.views = Array.isArray(parsed) ? parsed : [];
-    } catch {
+  /** the project's views, the whole team's; asked again on every visit */
+  loadViews = async (siteId: string, viewer: ViewsViewer) => {
+    const seq = ++this.viewsSeq;
+    this.viewsListing = true;
+    this.viewer = viewer;
+    if (this.viewsSite !== siteId) {
+      this.viewsSite = siteId;
       this.views = [];
+      this.viewId = null;
+    }
+    try {
+      const records = await otelLogsService.listViews();
+      if (seq !== this.viewsSeq) return;
+      runInAction(() => {
+        this.views = records.map(viewOf);
+        if (!this.view) this.viewId = null;
+      });
+    } catch {
+      /* no views to offer; the search works without them */
+    } finally {
+      if (seq === this.viewsSeq) this.viewsListing = false;
     }
   };
 
-  private persistViews = () => {
-    if (!this.viewsKey) return;
-    try {
-      localStorage.setItem(this.viewsKey, JSON.stringify(this.views));
-    } catch {
-      /* private mode: views last the session */
-    }
+  /** a list asked before a change would undo it: ask again */
+  private afterViewChange = () => {
+    if (this.viewsListing && this.viewsSite && this.viewer)
+      void this.loadViews(this.viewsSite, this.viewer);
   };
 
   get view(): LogView | null {
@@ -1105,6 +1143,14 @@ export default class OtelLogsStore {
 
   get viewEdited(): boolean {
     return this.view != null && !sameRules(this.view.rules, this.ruleList);
+  }
+
+  isOwnView = (v: LogView) => v.userId === this.viewer?.id;
+
+  /** the API allows its maker or an Owner/Admin; anyone else saves a copy */
+  get canEditView(): boolean {
+    const v = this.view;
+    return v != null && (this.isOwnView(v) || !!this.viewer?.admin);
   }
 
   private filtersOf = (rules: readonly LogRule[]): Filter[] =>
@@ -1121,26 +1167,58 @@ export default class OtelLogsStore {
     this.viewId = id;
   };
 
-  saveView = (name: string) => {
-    const id = `view-${Date.now().toString(36)}`;
-    this.views = [...this.views, { id, name, rules: this.ruleList }];
-    this.viewId = id;
-    this.persistViews();
+  saveView = async (name: string) => {
+    if (this.viewSaving) return;
+    const rules = this.ruleList;
+    const site = this.viewsSite;
+    this.viewSaving = true;
+    try {
+      const r = await otelLogsService.createView({ name, data: { rules } });
+      if (site !== this.viewsSite || !this.viewer) return;
+      const { id: userId, name: userName } = this.viewer;
+      runInAction(() => {
+        this.views = [
+          ...this.views,
+          { id: r.searchId, name: r.name ?? name, rules, userId, userName },
+        ];
+        this.viewId = r.searchId;
+      });
+      this.afterViewChange();
+    } finally {
+      runInAction(() => (this.viewSaving = false));
+    }
   };
 
-  updateView = () => {
-    if (!this.viewId) return;
-    this.views = this.views.map((v) =>
-      v.id === this.viewId ? { ...v, rules: this.ruleList } : v,
-    );
-    this.persistViews();
+  updateView = async () => {
+    const v = this.view;
+    if (!v) return;
+    const rules = this.ruleList;
+    this.viewSaving = true;
+    try {
+      await otelLogsService.updateView(v.id, {
+        name: v.name,
+        data: { rules },
+      });
+      runInAction(() => {
+        this.views = this.views.map((x) =>
+          x.id === v.id ? { ...x, rules } : x,
+        );
+      });
+      this.afterViewChange();
+    } finally {
+      runInAction(() => (this.viewSaving = false));
+    }
   };
 
-  deleteView = () => {
-    if (!this.viewId) return;
-    this.views = this.views.filter((v) => v.id !== this.viewId);
-    this.viewId = null;
-    this.persistViews();
+  deleteView = async () => {
+    const id = this.viewId;
+    if (!id) return;
+    await otelLogsService.deleteView(id);
+    runInAction(() => {
+      this.views = this.views.filter((v) => v.id !== id);
+      if (this.viewId === id) this.viewId = null;
+    });
+    this.afterViewChange();
   };
 
   /* ── ingest keys ───────────────────────────────────────────────────── */

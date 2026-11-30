@@ -41,6 +41,13 @@
   line-height: 1.375rem;
 }
 
+.m-segind__by {
+  flex: none;
+  max-width: 12rem;
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+}
+
 .m-segind__edited {
   flex: none;
   height: 1.25rem;

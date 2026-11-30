@@ -1567,5 +1567,10 @@
   "Hide the chart": "Grafiği gizle",
   "Show the chart": "Grafiği göster",
   "Copy link to this line": "Bu satırın bağlantısını kopyala",
-  "The linked line wasn't found. Its search is open.": "Bağlantıdaki satır bulunamadı. Araması açık."
+  "The linked line wasn't found. Its search is open.": "Bağlantıdaki satır bulunamadı. Araması açık.",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "“{{name}}” herkes için silinir. Yalnızca kaydedilen filtreler silinir; hiçbir log silinmez.",
+  "You": "Siz",
+  "Save as new": "Yeni olarak kaydet",
+  "Couldn't save the view": "Görünüm kaydedilemedi",
+  "Couldn't delete the view": "Görünüm silinemedi"
 }

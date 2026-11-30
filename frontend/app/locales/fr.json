@@ -3143,7 +3143,7 @@
   "Delete this view": "Supprimer cette vue",
   "Delete this segment": "Supprimer ce segment",
   "Delete this view?": "Supprimer cette vue ?",
-  "“{{name}}” goes. Only the saved filters go; no log is deleted.": "« {{name}} » sera supprimée. Seuls les filtres enregistrés disparaissent ; aucun log n’est supprimé.",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "« {{name}} » sera supprimée pour tout le monde. Seuls les filtres enregistrés disparaissent ; aucun log n’est supprimé.",
   "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.": "« {{name}} » sera supprimée pour tout le monde. Seuls les filtres enregistrés disparaissent ; rien de ce qu’ils ont trouvé n’est supprimé.",
   "Search columns": "Rechercher des colonnes",
   "No column matches “{{q}}”": "Aucune colonne ne correspond à « {{q}} »",
@@ -3347,5 +3347,8 @@
   "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.": "Une plage personnalisée a une fin : il n’y a rien de nouveau à charger. Choisissez une période prédéfinie pour l’actualisation automatique.",
   "Auto-refresh: off. {{reason}}": "Actualisation automatique : désactivée. {{reason}}",
   "Back to {{label}}, refreshed": "Retour à {{label}} et actualisation",
-  "Format JSON": "Formater le JSON"
+  "Format JSON": "Formater le JSON",
+  "Save as new": "Enregistrer comme nouvelle",
+  "Couldn't save the view": "Impossible d'enregistrer la vue",
+  "Couldn't delete the view": "Impossible de supprimer la vue"
 }
