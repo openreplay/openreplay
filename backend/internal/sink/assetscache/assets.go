@@ -3,6 +3,7 @@ package assetscache
 import (
 	"context"
 	"crypto/md5"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -220,14 +221,6 @@ func (e *AssetsCache) rewriteCSS(sessionID uint64, baseURL string, css string) (
 	return e.rewriter.RewriteCSSAndExtract(sessionID, baseURL, css)
 }
 
-func (e *AssetsCache) rewriteAndQueue(sessionID uint64, baseURL string, css string) string {
-	res, urls := e.rewriteCSS(sessionID, baseURL, css)
-	for _, u := range urls {
-		e.sendAssetForCache(sessionID, baseURL, u)
-	}
-	return res
-}
-
 func (e *AssetsCache) handleURL(sessionID uint64, baseURL string, urlVal string) string {
 	if e.cfg.CacheAssets {
 		e.sendAssetForCache(sessionID, baseURL, urlVal)
@@ -237,27 +230,16 @@ func (e *AssetsCache) handleURL(sessionID uint64, baseURL string, urlVal string)
 	}
 }
 
-func parseHost(baseURL string) (string, error) {
-	u, err := url.Parse(baseURL)
-	if err != nil {
-		return "", err
-	}
-	return u.Scheme + "://" + u.Host + "/", nil
-}
-
 func (e *AssetsCache) handleCSS(sessionID uint64, baseURL string, css string) string {
 	e.metrics.IncreaseTotalAssets()
 	// Try to find asset in cache
 	h := md5.New()
-	// Cut first part of url (scheme + host)
-	justUrl, err := parseHost(baseURL)
-	if err != nil {
-		ctx := context.WithValue(context.Background(), "sessionID", sessionID)
-		e.log.Error(ctx, "can't parse url: %s, err: %s", baseURL, err)
-		return e.rewriteAndQueue(sessionID, baseURL, css)
+	sessionKey := ""
+	if e.cfg.CacheAssets {
+		sessionKey = e.rewriter.CachePathForAssets(sessionID, "")
 	}
-	// Calculate hash sum of url + css
-	io.WriteString(h, justUrl)
+	base := strings.Split(baseURL, "#")[0]
+	fmt.Fprintf(h, "%s %d %s", sessionKey, len(base), base)
 	io.WriteString(h, css)
 	hash := string(h.Sum(nil))
 	// Check the resulting hash in cache
