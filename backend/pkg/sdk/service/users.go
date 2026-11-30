@@ -348,9 +348,7 @@ func (u *usersImpl) Increment(session *sessions.Session, userID string, props ma
 		return nil
 	}
 	_, err := u.mutate(session, userID, func(user *model.User, _ bool) {
-		for k, v := range props {
-			user.IncrementProperty(k, v)
-		}
+		user.IncrementProperties(props)
 	})
 	return err
 }
