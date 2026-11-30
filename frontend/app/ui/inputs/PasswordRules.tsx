@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,7 +12,7 @@ const ALLOWED = /^[A-Za-z\d!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]*$/;
 /** `validatePassword`'s regex, clause by clause. */
 export function passwordRules(
   password: string,
-  t: (s: string, o?: Record<string, unknown>) => string,
+  t: TFunction,
 ): Rule[] {
   const rules: Rule[] = [
     {
