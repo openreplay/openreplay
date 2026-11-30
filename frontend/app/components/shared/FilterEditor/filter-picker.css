@@ -197,6 +197,12 @@
   flex: none;
   color: var(--m-content-muted);
 }
+.m-pick2__meta {
+  flex: none;
+  max-width: 10rem;
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+}
 .m-pick2__tag {
   flex: none;
   font-size: var(--m-text-2xs);

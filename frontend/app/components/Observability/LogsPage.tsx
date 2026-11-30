@@ -35,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CUSTOM_RANGE } from 'App/dateRange';
 import { useStore } from 'App/mstore';
+import type { LogView } from 'App/mstore/otelLogsStore';
 import { PIN_LEAD } from 'App/mstore/sessionStore';
 import {
   CLIENT_TABS,
@@ -133,6 +134,7 @@ function LogsPage() {
   const phone = useViewport() === 'phone';
   const siteId = projectsStore.siteId;
   const userId = userStore.account.id;
+  const admin = !!userStore.isAdmin;
   const rowsChoice = useRowsChoice();
   const [legendSlot, setLegendSlot] = useState<HTMLElement | null>(null);
   const [railDragging, setRailDragging] = useState(false);
@@ -141,8 +143,13 @@ function LogsPage() {
   store.labelOf = (k) => keyLabel(t, k);
 
   useEffect(() => {
-    if (siteId && userId != null) store.loadViews(userId, siteId);
-  }, [siteId, userId]);
+    if (siteId && userId != null)
+      void store.loadViews(siteId, {
+        id: String(userId),
+        name: userStore.account.name,
+        admin,
+      });
+  }, [siteId, userId, admin]);
 
   // a first address naming no search keeps the one held
   const linked = linkParams(store.link).toString();
@@ -257,6 +264,10 @@ function LogsPage() {
   }, [store.facets, facetKeys.join('|')]);
 
   const entries = useMemo(() => catalogue(t, store.facets), [store.facets, t]);
+  const ownerOf = (v: LogView) =>
+    store.isOwnView(v)
+      ? { label: t('You'), full: undefined }
+      : { label: t('Team'), full: v.userName || undefined };
   const viewEntries: CatalogueEntry[] = store.views.map((v) => ({
     id: `logview.${v.id}`,
     name: v.id,
@@ -266,8 +277,15 @@ function LogsPage() {
     dataType: 'string',
     hasProperties: false,
     autoCaptured: false,
+    meta: ownerOf(v).label,
+    metaTitle: ownerOf(v).full,
     source: logFilter('message', v.name),
   }));
+  const viewOwner = store.view && ownerOf(store.view);
+  const saveViewChanges = () =>
+    store.updateView().catch(() => toast.error(t("Couldn't save the view")));
+  const deleteView = () =>
+    store.deleteView().catch(() => toast.error(t("Couldn't delete the view")));
   const editor = buildFilterEditor(logsTarget(store));
   const ruleCount = store.rules.length;
   const ruleList = store.ruleList;
@@ -701,12 +719,21 @@ function LogsPage() {
               n: compactCount(store.total),
               count: store.total,
             })}
+            byline={
+              viewOwner && (
+                <Tooltip title={viewOwner.full}>
+                  <span>{viewOwner.label}</span>
+                </Tooltip>
+              )
+            }
             edited={store.viewEdited}
             expanded={viewOpen}
             onToggle={() => setViewOpen((o) => !o)}
             onClear={store.clearRules}
-            onSaveChanges={store.updateView}
-            onDelete={store.deleteView}
+            saving={store.viewSaving}
+            onSaveChanges={store.canEditView ? saveViewChanges : undefined}
+            onDelete={store.canEditView ? deleteView : undefined}
+            onSaveAsNew={() => setNaming(true)}
           >
             <PagePanel spills>{filters}</PagePanel>
           </SegmentIndicator>
@@ -953,8 +980,10 @@ function LogsPage() {
         open={naming}
         onCancel={() => setNaming(false)}
         onSave={(name) => {
-          store.saveView(name);
           setNaming(false);
+          store
+            .saveView(name)
+            .catch(() => toast.error(t("Couldn't save the view")));
         }}
       />
     </ValueSourceContext.Provider>

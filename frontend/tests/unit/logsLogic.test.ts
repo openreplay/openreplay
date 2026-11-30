@@ -39,6 +39,7 @@ import {
   textSearchLimit,
   textTerms,
   valueLabel,
+  viewRules,
   windowBounds,
   withLink,
 } from '../../app/components/Observability/logs-logic';
@@ -56,6 +57,10 @@ jest.mock('App/services', () => ({
     histogram: jest.fn(),
     facets: jest.fn(),
     facetValues: jest.fn(),
+    listViews: jest.fn(),
+    createView: jest.fn(),
+    updateView: jest.fn(),
+    deleteView: jest.fn(),
   },
   ingestKeysService: {},
 }));
@@ -848,6 +853,17 @@ describe('the address', () => {
   });
 });
 
+describe('viewRules', () => {
+  test('reads the rules a view keeps and drops the rest', () => {
+    const rule = { name: 'level', operator: 'is', value: ['error'] };
+    expect(
+      viewRules({ rules: [rule, { name: 1 }, null, { ...rule, value: [2] }] }),
+    ).toEqual([rule]);
+    expect(viewRules({ id: 'v1' })).toEqual([]);
+    expect(viewRules(null)).toEqual([]);
+  });
+});
+
 describe('OtelLogsStore page model', () => {
   let store: OtelLogsStore;
   beforeEach(() => {
@@ -932,22 +948,92 @@ describe('OtelLogsStore page model', () => {
     expect((svc.search.mock.lastCall![0] as any).services).toEqual(['']);
   });
 
-  test('views keep their rules per person and project', () => {
-    store.loadViews(1, '7');
+  const me = { id: '1', name: 'Ann', admin: false };
+  const record = (id: string, userId: number, rules: unknown) => ({
+    searchId: id,
+    userId,
+    userName: userId === 1 ? 'Ann' : 'Bob Stone',
+    name: `View ${id}`,
+    isPublic: true,
+    data: { rules },
+    createdAt: '2026-11-27T10:00:00Z',
+  });
+  const webRule = [{ name: 'service', operator: 'is', value: ['web'] }];
+
+  test('views come from the API with whoever saved them', async () => {
+    svc.listViews.mockResolvedValueOnce([
+      record('a', 1, webRule),
+      record('b', 2, webRule),
+    ]);
+    await store.loadViews('7', me);
+    expect(store.views.map((v) => [v.id, v.userId, v.userName])).toEqual([
+      ['a', '1', 'Ann'],
+      ['b', '2', 'Bob Stone'],
+    ]);
+    expect(store.views.map(store.isOwnView)).toEqual([true, false]);
+
+    store.applyView('a');
+    expect(store.ruleList).toEqual(webRule);
+    expect(store.canEditView).toBe(true);
+    store.applyView('b');
+    expect(store.canEditView).toBe(false);
+
+    svc.listViews.mockResolvedValueOnce([record('b', 2, webRule)]);
+    await store.loadViews('7', { ...me, admin: true });
+    expect(store.canEditView).toBe(true);
+  });
+
+  test('saving, changing and deleting a view go to the API', async () => {
+    svc.listViews.mockResolvedValueOnce([]);
+    await store.loadViews('7', me);
     store.toggleValue('service', 'web');
-    store.saveView('Web');
-    expect(store.view?.name).toBe('Web');
+    svc.createView.mockResolvedValueOnce({ searchId: 'n1', name: 'Web' });
+    await store.saveView('Web');
+    expect(svc.createView).toHaveBeenLastCalledWith({
+      name: 'Web',
+      data: { rules: webRule },
+    });
+    expect(store.view).toMatchObject({ id: 'n1', name: 'Web', userId: '1' });
     expect(store.viewEdited).toBe(false);
+
     store.toggleValue('service', 'auth');
     expect(store.viewEdited).toBe(true);
+    svc.updateView.mockResolvedValueOnce(undefined);
+    await store.updateView();
+    expect(svc.updateView).toHaveBeenLastCalledWith('n1', {
+      name: 'Web',
+      data: { rules: store.ruleList },
+    });
+    expect(store.viewEdited).toBe(false);
 
-    const other = new OtelLogsStore();
-    other.loadViews(1, '7');
-    expect(other.views.map((v) => v.name)).toEqual(['Web']);
-    other.applyView(other.views[0].id);
-    expect(other.ruleList).toEqual([
-      { name: 'service', operator: 'is', value: ['web'] },
-    ]);
+    svc.deleteView.mockResolvedValueOnce(undefined);
+    await store.deleteView();
+    expect(svc.deleteView).toHaveBeenLastCalledWith('n1');
+    expect(store.views).toEqual([]);
+    expect(store.view).toBeNull();
+  });
+
+  test('a failed change keeps the view as it was', async () => {
+    svc.listViews.mockResolvedValueOnce([record('a', 1, webRule)]);
+    await store.loadViews('7', me);
+    store.applyView('a');
+    store.toggleValue('service', 'auth');
+    svc.updateView.mockRejectedValueOnce(new Error('nope'));
+    await expect(store.updateView()).rejects.toThrow('nope');
+    expect(store.view?.rules).toEqual(webRule);
+    expect(store.viewEdited).toBe(true);
+    expect(store.viewSaving).toBe(false);
+  });
+
+  test('a list asked for another project is dropped', async () => {
+    let answer!: (v: unknown) => void;
+    svc.listViews.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const first = store.loadViews('7', me);
+    svc.listViews.mockResolvedValueOnce([record('b', 2, webRule)]);
+    await store.loadViews('8', me);
+    answer([record('a', 1, webRule)]);
+    await first;
+    expect(store.views.map((v) => v.id)).toEqual(['b']);
   });
 
   test('each typed search is a message rule of its own', () => {
@@ -961,13 +1047,6 @@ describe('OtelLogsStore page model', () => {
     store.searchText('x'.repeat(600));
     store.searchText('   ');
     expect(store.ruleList).toHaveLength(2);
-  });
-
-  test('a damaged views value loads as no views', () => {
-    localStorage.setItem('__or_logs_views:2:7', '{"id":"v1"}');
-    store.loadViews(2, '7');
-    expect(store.views).toEqual([]);
-    expect(store.view).toBeNull();
   });
 
   test('a link opens its line, asked for at its time when not held', async () => {

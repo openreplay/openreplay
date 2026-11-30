@@ -33,6 +33,10 @@ export interface SegmentIndicatorProps {
   onClear: () => void;
   /** given when the rules were edited and the segment is yours */
   onSaveChanges?: () => void;
+  /** someone else's, edited: the changes go to a copy of your own */
+  onSaveAsNew?: () => void;
+  /** whose it is, after its name */
+  byline?: ReactNode;
   saving?: boolean;
   /** the filter, shown under the strip when expanded */
   children: ReactNode;
@@ -54,6 +58,8 @@ export function SegmentIndicator({
   onDelete,
   onClear,
   onSaveChanges,
+  onSaveAsNew,
+  byline,
   saving,
   children,
 }: SegmentIndicatorProps) {
@@ -74,6 +80,7 @@ export function SegmentIndicator({
         <span className="m-segind__chip m-truncate" title={name}>
           {name}
         </span>
+        {byline && <span className="m-segind__by m-truncate">{byline}</span>}
         {edited && <span className="m-segind__edited">{t('Edited')}</span>}
         <span className="m-segind__rules m-truncate">{rules}</span>
         <span className="m-segind__count">
@@ -89,6 +96,11 @@ export function SegmentIndicator({
           {edited && onSaveChanges && (
             <Button variant="primary" loading={saving} onClick={onSaveChanges}>
               {t('Save changes')}
+            </Button>
+          )}
+          {edited && !onSaveChanges && onSaveAsNew && (
+            <Button variant="primary" onClick={onSaveAsNew}>
+              {t('Save as new')}
             </Button>
           )}
           {!edited && (
@@ -141,7 +153,7 @@ export function SegmentIndicator({
         >
           {view
             ? t(
-                '“{{name}}” goes. Only the saved filters go; no log is deleted.',
+                '“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.',
                 {
                   name,
                 },

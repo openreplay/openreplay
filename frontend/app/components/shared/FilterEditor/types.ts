@@ -26,6 +26,10 @@ export interface CatalogueEntry {
   valuesLabel?: (t: TFunction, values: readonly string[]) => string;
   /** Overrides the operators of the data type (a source that supports fewer). */
   operators?: readonly { value: string; label: string }[];
+  /** a quiet note on the picker's row: whose a Logs view is */
+  meta?: string;
+  /** the full text behind `meta`, on hover */
+  metaTitle?: string;
   source: Filter;
 }
 

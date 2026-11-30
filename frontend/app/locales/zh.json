@@ -3019,7 +3019,7 @@
   "Delete this view": "删除此视图",
   "Delete this segment": "删除此分群",
   "Delete this view?": "删除此视图？",
-  "“{{name}}” goes. Only the saved filters go; no log is deleted.": "“{{name}}”将被删除。仅删除已保存的筛选，不会删除任何日志。",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "“{{name}}”将对所有人删除。仅删除已保存的筛选，不会删除任何日志。",
   "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.": "“{{name}}”将对所有人删除。仅删除已保存的筛选，筛选出的内容不会被删除。",
   "Search columns": "搜索列",
   "No column matches “{{q}}”": "没有与“{{q}}”匹配的列",
@@ -3198,5 +3198,8 @@
   "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.": "自定义范围有结束时间，没有新内容可加载。选择预设时间段即可自动刷新。",
   "Auto-refresh: off. {{reason}}": "自动刷新：关闭。{{reason}}",
   "Back to {{label}}, refreshed": "返回{{label}}并刷新",
-  "Format JSON": "格式化 JSON"
+  "Format JSON": "格式化 JSON",
+  "Save as new": "另存为新视图",
+  "Couldn't save the view": "无法保存视图",
+  "Couldn't delete the view": "无法删除视图"
 }

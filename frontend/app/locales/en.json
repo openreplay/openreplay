@@ -3077,7 +3077,7 @@
   "Delete this view": "Delete this view",
   "Delete this segment": "Delete this segment",
   "Delete this view?": "Delete this view?",
-  "“{{name}}” goes. Only the saved filters go; no log is deleted.": "“{{name}}” goes. Only the saved filters go; no log is deleted.",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.",
   "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.": "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.",
   "Search columns": "Search columns",
   "No column matches “{{q}}”": "No column matches “{{q}}”",
@@ -3271,5 +3271,8 @@
   "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.": "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.",
   "Auto-refresh: off. {{reason}}": "Auto-refresh: off. {{reason}}",
   "Back to {{label}}, refreshed": "Back to {{label}}, refreshed",
-  "Format JSON": "Format JSON"
+  "Format JSON": "Format JSON",
+  "Save as new": "Save as new",
+  "Couldn't save the view": "Couldn't save the view",
+  "Couldn't delete the view": "Couldn't delete the view"
 }

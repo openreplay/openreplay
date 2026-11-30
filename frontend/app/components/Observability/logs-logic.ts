@@ -584,6 +584,21 @@ export function sameRules(a: readonly LogRule[], b: readonly LogRule[]) {
   return sa.length === sb.length && sa.every((x, i) => x === sb[i]);
 }
 
+/** a saved view's rules; a payload that isn't one reads as no rules */
+export function viewRules(data: unknown): LogRule[] {
+  const rules = (data as { rules?: unknown } | null)?.rules;
+  if (!Array.isArray(rules)) return [];
+  return rules.flatMap((r) =>
+    r &&
+    typeof r.name === 'string' &&
+    typeof r.operator === 'string' &&
+    Array.isArray(r.value) &&
+    r.value.every((v: unknown) => typeof v === 'string')
+      ? [{ name: r.name, operator: r.operator, value: [...r.value] }]
+      : [],
+  );
+}
+
 /* ── the address ────────────────────────────────────────────────────────── */
 
 export interface LogsLink {

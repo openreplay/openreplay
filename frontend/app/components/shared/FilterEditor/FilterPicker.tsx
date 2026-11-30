@@ -1,6 +1,7 @@
 import { CaptureIcon, captureKind } from '@/ui/icons/CaptureIcon';
 import { PopoverSearch } from '@/ui/overlays/PopoverSearch';
 import { menuKeyDown } from '@/ui/overlays/menuKeys';
+import { Tooltip } from '@/ui/overlays/tooltip';
 import {
   ALargeSmall,
   CalendarDays,
@@ -281,6 +282,11 @@ export function PickerBody({
           {entryIcon(e)}
         </span>
         <span className="m-pick2__name m-truncate">{e.displayName}</span>
+        {e.meta && (
+          <Tooltip title={e.metaTitle}>
+            <span className="m-pick2__meta m-truncate">{e.meta}</span>
+          </Tooltip>
+        )}
         {(q || cat === ALL) && (
           <span className="m-pick2__tag">{t(categoryLabel(e.category))}</span>
         )}

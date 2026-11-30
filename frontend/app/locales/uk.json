@@ -3213,7 +3213,7 @@
   "Delete this view": "Видалити це подання",
   "Delete this segment": "Видалити цей сегмент",
   "Delete this view?": "Видалити це подання?",
-  "“{{name}}” goes. Only the saved filters go; no log is deleted.": "«{{name}}» буде видалено. Видаляються лише збережені фільтри; жоден лог не видаляється.",
+  "“{{name}}” goes for everyone. Only the saved filters go; no log is deleted.": "«{{name}}» буде видалено для всіх. Видаляються лише збережені фільтри; жоден лог не видаляється.",
   "“{{name}}” goes for everyone. Only the saved filters go; nothing they found is deleted.": "«{{name}}» буде видалено для всіх. Видаляються лише збережені фільтри; знайдені з їх допомогою дані не видаляються.",
   "Search columns": "Пошук стовпців",
   "No column matches “{{q}}”": "Немає стовпців, що відповідають «{{q}}»",
@@ -3425,5 +3425,8 @@
   "A custom range has an end, so there is nothing new to load. Pick a preset to auto-refresh.": "Заданий діапазон має кінець, тож завантажувати нічого. Виберіть готовий період, щоб увімкнути автооновлення.",
   "Auto-refresh: off. {{reason}}": "Автооновлення: вимкнено. {{reason}}",
   "Back to {{label}}, refreshed": "Назад: {{label}}, з оновленням",
-  "Format JSON": "Форматувати JSON"
+  "Format JSON": "Форматувати JSON",
+  "Save as new": "Зберегти як нове",
+  "Couldn't save the view": "Не вдалося зберегти подання",
+  "Couldn't delete the view": "Не вдалося видалити подання"
 }
