@@ -9,6 +9,7 @@ import (
 	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/db/redis"
+	"openreplay/backend/pkg/env"
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/metrics/database"
 	"openreplay/backend/pkg/projects"
@@ -55,7 +56,7 @@ type sessionsImpl struct {
 func New(log logger.Logger, db pool.Pool, proj projects.Projects, redis *redis.Client, metrics database.Database, ignoreInactiveProjects bool) Sessions {
 	return &sessionsImpl{
 		log:                    log,
-		cache:                  NewInMemoryCache(log, NewCache(redis, metrics)),
+		cache:                  NewInMemoryCache(log, NewCache(redis, metrics), env.Uint64Default("SESSIONS_CACHE_MAX_SIZE", 256)<<20),
 		missing:                cache.New(time.Second*10, time.Minute),
 		storage:                NewStorage(db),
 		updates:                NewSessionUpdates(log, db, metrics),

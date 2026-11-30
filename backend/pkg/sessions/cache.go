@@ -5,7 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"openreplay/backend/pkg/cache"
+	"github.com/jellydator/ttlcache/v3"
+
 	"openreplay/backend/pkg/logger"
 )
 
@@ -19,18 +20,53 @@ type Cache interface {
 
 var ErrSessionNotFound = errors.New("session not found")
 
+const (
+	inMemoryCacheTTL           = time.Minute * 10
+	inMemoryCacheEntryOverhead = 1024
+)
+
 type inMemoryCacheImpl struct {
 	log      logger.Logger
-	sessions cache.Cache
+	sessions *ttlcache.Cache[uint64, *Session]
 	redis    Cache
 }
 
-func NewInMemoryCache(log logger.Logger, redisCache Cache) Cache {
+func NewInMemoryCache(log logger.Logger, redisCache Cache, maxBytes uint64) Cache {
+	sessions := ttlcache.New[uint64, *Session](
+		ttlcache.WithTTL[uint64, *Session](inMemoryCacheTTL),
+		ttlcache.WithDisableTouchOnHit[uint64, *Session](),
+		ttlcache.WithMaxCost[uint64, *Session](maxBytes, sessionCost),
+	)
+	go sessions.Start()
 	return &inMemoryCacheImpl{
 		log:      log,
-		sessions: cache.New(time.Minute*3, time.Minute*10),
+		sessions: sessions,
 		redis:    redisCache,
 	}
+}
+
+func sessionCost(item ttlcache.CostItem[uint64, *Session]) uint64 {
+	s := item.Value
+	size := inMemoryCacheEntryOverhead +
+		len(s.Timezone) + len(s.TrackerVersion) + len(s.RevID) + len(s.UserUUID) +
+		len(s.UserOS) + len(s.UserOSVersion) + len(s.UserDevice) +
+		len(s.UserCountry) + len(s.UserState) + len(s.UserCity) +
+		len(s.Platform) + len(s.UserAgent) + len(s.UserBrowser) + len(s.UserBrowserVersion) +
+		len(s.UserDeviceType) + len(s.EncryptionKey)
+	for _, text := range s.IssueTypes {
+		size += len(text)
+	}
+	for _, text := range []*string{
+		s.Referrer, s.ReferrerBase, s.UserID, s.UserAnonymousID,
+		s.Metadata1, s.Metadata2, s.Metadata3, s.Metadata4, s.Metadata5,
+		s.Metadata6, s.Metadata7, s.Metadata8, s.Metadata9, s.Metadata10,
+		s.UtmSource, s.UtmMedium, s.UtmCampaign,
+	} {
+		if text != nil {
+			size += len(*text)
+		}
+	}
+	return uint64(size)
 }
 
 func (i *inMemoryCacheImpl) SetCache(sessID uint64, data map[string]string) error {
@@ -54,7 +90,7 @@ func (i *inMemoryCacheImpl) GetCache(sessID uint64) (map[string]string, error) {
 }
 
 func (i *inMemoryCacheImpl) Set(session *Session) error {
-	i.sessions.Set(session.SessionID, session)
+	i.sessions.Set(session.SessionID, session, ttlcache.DefaultTTL)
 	if err := i.redis.Set(session); err != nil && !errors.Is(err, ErrDisabledCache) {
 		ctx := context.WithValue(context.Background(), "sessionID", session.SessionID)
 		i.log.Warn(ctx, "failed to cache session: %s", err)
@@ -63,12 +99,12 @@ func (i *inMemoryCacheImpl) Set(session *Session) error {
 }
 
 func (i *inMemoryCacheImpl) Get(sessionID uint64) (*Session, error) {
-	if session, ok := i.sessions.Get(sessionID); ok {
-		return session.(*Session), nil
+	if item := i.sessions.Get(sessionID); item != nil {
+		return item.Value(), nil
 	}
 	session, err := i.redis.Get(sessionID)
 	if err == nil {
-		i.sessions.Set(sessionID, session)
+		i.sessions.Set(sessionID, session, ttlcache.DefaultTTL)
 		return session, nil
 	}
 	if !errors.Is(err, ErrDisabledCache) && err.Error() != "redis: nil" {
