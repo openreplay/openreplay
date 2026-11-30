@@ -3,6 +3,7 @@
 - call and remote control state handling updates; every agent in the call is shown in the call window
 - `stop()` ends remote control, so a later `start()` asks again
 - canvas streaming follows masking changes
+- remote control can type into `<textarea>` (was throwing `TypeError: Illegal invocation`)
 
 ## 11.0.23
 
