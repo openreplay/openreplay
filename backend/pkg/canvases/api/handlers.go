@@ -16,6 +16,7 @@ import (
 
 	config "openreplay/backend/internal/config/canvases"
 	"openreplay/backend/internal/http/util"
+	"openreplay/backend/pkg/frames"
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/queue/types"
 	"openreplay/backend/pkg/server/api"
@@ -88,12 +89,20 @@ func (h *handlersImpl) imagesUploaderHandlerWeb(w http.ResponseWriter, r *http.R
 		isFrames = true
 	}
 
-	frames := bytes.NewBuffer([]byte{})
+	framesBuf := bytes.NewBuffer([]byte{})
 	msg := ImagesMessage{}
 
 	// Iterate over uploaded files
 	for _, fileHeaderList := range r.MultipartForm.File {
 		for _, fileHeader := range fileHeaderList {
+			if !frames.IsValidName(fileHeader.Filename) {
+				h.log.Error(r.Context(), "invalid canvas file name: %d bytes", len(fileHeader.Filename))
+				if isFrames {
+					h.responser.ResponseWithError(h.log, r.Context(), w, http.StatusUnsupportedMediaType, errors.New("invalid frames file name"), startTime, r.URL.Path, 0)
+					return
+				}
+				continue
+			}
 			file, err := fileHeader.Open()
 			if err != nil {
 				h.responser.ResponseWithError(h.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, 0)
@@ -142,17 +151,17 @@ func (h *handlersImpl) imagesUploaderHandlerWeb(w http.ResponseWriter, r *http.R
 			if msg.Name == "" {
 				msg.Name = baseName
 			}
-			if err := binary.Write(frames, binary.LittleEndian, ts); err != nil {
+			if err := binary.Write(framesBuf, binary.LittleEndian, ts); err != nil {
 				h.log.Error(r.Context(), "can't write frame's time for %s: %s", fileName, err)
 			}
-			if err := binary.Write(frames, binary.LittleEndian, uint32(len(fileBytes))); err != nil {
+			if err := binary.Write(framesBuf, binary.LittleEndian, uint32(len(fileBytes))); err != nil {
 				h.log.Error(r.Context(), "can't write frame's size for %s: %s", fileName, err)
 			}
-			frames.Write(fileBytes)
+			framesBuf.Write(fileBytes)
 		}
 	}
 
-	if frames.Len() == 0 {
+	if framesBuf.Len() == 0 {
 		h.log.Warn(r.Context(), "no frames to upload")
 		h.responser.ResponseOK(h.log, r.Context(), w, startTime, r.URL.Path, 0)
 		return
@@ -160,7 +169,7 @@ func (h *handlersImpl) imagesUploaderHandlerWeb(w http.ResponseWriter, r *http.R
 
 	h.log.Debug(r.Context(), "uploading image, name: %s", msg.Name)
 
-	msg.Data = frames.Bytes()
+	msg.Data = framesBuf.Bytes()
 	data, err := json.Marshal(&msg)
 	if err != nil {
 		h.log.Warn(r.Context(), "can't marshal screenshot message, err: %s", err)

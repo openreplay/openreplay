@@ -13,6 +13,7 @@ import (
 	"time"
 
 	config "openreplay/backend/internal/config/canvases"
+	"openreplay/backend/pkg/frames"
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/messages"
 	"openreplay/backend/pkg/metrics/canvas"
@@ -101,6 +102,9 @@ func (v *ImageStorage) SaveCanvasToDisk(ctx context.Context, sessID uint64, data
 	var msg = &canvasData{}
 	if err := json.Unmarshal(data, msg); err != nil {
 		return fmt.Errorf("can't parse canvas message, err: %s", err)
+	}
+	if !frames.IsValidName(msg.Name) {
+		return fmt.Errorf("invalid canvas name: %q", msg.Name)
 	}
 	v.saverPool.Submit(&saveTask{ctx: ctx, sessionID: sessID, name: msg.Name, image: bytes.NewBuffer(msg.Data)})
 	return nil
