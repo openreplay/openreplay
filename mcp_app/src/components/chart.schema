@@ -5,7 +5,12 @@ All chart/analytics requests use the same endpoint:
   POST /v2/api/{siteId}/cards/try
 
 Filters endpoint:
-  GET /api/pa/{siteId}/filters
+  GET /v2/api/{siteId}/filters
+
+Responses come in two shapes. Legacy: the arrays/objects shown per card below.
+Since breakdowns (3.0 format): { "series": { "<series name>": <content> } }, where
+<content> is the legacy content, or { "$overall": <content>, "<breakdown value>": ... }
+when breakdowns are requested. Read the first series, and its $overall if present.
 
 
 ================================================================================
@@ -71,6 +76,9 @@ Response:
 
 Each entry: { "<series_name>": <count>, "timestamp": <epoch_ms> }
 
+The backend drops empty buckets: zero-fill the grid of `density` slots between
+startTimestamp and endTimestamp (the frontend's fillTimeseriesGaps).
+
 
 ================================================================================
 2. TIMESERIES WITH FILTERS (e.g. sessions with 4xx/5xx requests)
@@ -102,13 +110,18 @@ metricOf:   "sessionCount"
 viewType:   "lineChart"
 
 Extra fields:
+  "metricValue": ["location"],      // event types to follow: location, title, click, input, custom
   "stepsAfter": 5,
   "hideExcess": true,
-  "startType": "start",
+  "startType": "start",             // or "end" (with stepsBefore)
   "startPoint": [{
     "value": [], "operator": "is", "dataType": "string",
-    "propertyOrder": "and", "filters": [],
-    "isEvent": true, "name": "LOCATION", "autoCaptured": true
+    "propertyOrder": "and", "isEvent": true, "name": "LOCATION", "autoCaptured": true,
+    "filters": [{                   // the start path goes in LOCATION's urlPath property
+      "value": ["/pricing"], "operator": "is", "dataType": "string",
+      "propertyOrder": "and", "filters": [], "isEvent": false,
+      "name": "urlPath", "autoCaptured": true
+    }]
   }],
   "excludes": []
 
@@ -142,11 +155,14 @@ metricType: "webVital"
 metricOf:   "webVitalUrl"
 viewType:   "chart"
 
-REQUIRED: must include LOCATION event filter in series[0].filter.filters:
+REQUIRED: exactly one event filter (a LOCATION) in series[0].filter.filters.
+The frontend's default matches every page:
   {
     "value": [], "operator": "is", "dataType": "string",
-    "propertyOrder": "and", "filters": [],
-    "isEvent": true, "name": "LOCATION", "autoCaptured": true
+    "propertyOrder": "and", "isEvent": true, "name": "LOCATION", "autoCaptured": true,
+    "filters": [{ "value": [], "operator": "isAny", "dataType": "string",
+                  "propertyOrder": "and", "filters": [], "isEvent": false,
+                  "name": "urlPath", "autoCaptured": true }]
   }
 
 Response:
@@ -179,20 +195,24 @@ Units: milliseconds (except CLS which is unitless, typically < 1)
 
 
 ================================================================================
-5. TABLE DATA (top pages, browsers, countries, requests, OS, devices)
+5. TABLE DATA (top pages, requests, referrers, users, browsers, countries, devices, resolutions)
 ================================================================================
 
 metricType: "table"
 viewType:   "table"
 eventsOrder: "and"
 
-metricOf values:
-  "LOCATION"     — top visited pages
-  "REQUEST"      — top network requests
-  "userBrowser"  — top browsers
-  "userCountry"  — top countries (ISO 2-letter codes)
-  "userOs"       — top operating systems
-  "userDevice"   — top devices
+metricOf values the frontend offers (components/Dashboard/cardPresets.ts):
+  "LOCATION"          — top visited pages
+  "REQUEST"           — top network requests
+  "referrer"          — top referrers
+  "userId"            — top users
+  "userBrowser"       — top browsers
+  "userCountry"       — top countries (ISO 2-letter codes)
+  "userDevice"        — top devices
+  "screenResolution"  — rows have no name: centerWidth x centerHeight, count in totalInGroup
+  "jsException"       — different response: { errors, total }; not supported here
+("userOs" is no longer offered by the frontend.)
 
 Response:
 {
@@ -217,11 +237,15 @@ metricOf:   "sessionCount"
 viewType:   "chart"
 eventsOrder: "then"
 
-Steps are defined as LOCATION event filters in series[0].filter.filters[]:
-  Each step: {
-    "value": ["/path"], "operator": "is", "dataType": "string",
-    "propertyOrder": "and", "filters": [],
-    "isEvent": true, "name": "LOCATION", "autoCaptured": true
+Steps are event filters in series[0].filter.filters[], in order. LOCATION matches
+through its urlPath property, CLICK/INPUT through label; custom events
+(autoCaptured: false) are sent bare:
+  {
+    "value": [], "operator": "is", "dataType": "string",
+    "propertyOrder": "and", "isEvent": true, "name": "LOCATION", "autoCaptured": true,
+    "filters": [{ "value": ["/path"], "operator": "is", "dataType": "string",
+                  "propertyOrder": "and", "filters": [], "isEvent": false,
+                  "name": "urlPath", "autoCaptured": true }]
   }
 
 Additional user filters are appended after the step filters.
@@ -259,7 +283,7 @@ Response:
 FILTER STRUCTURE
 ================================================================================
 
-GET /api/pa/{siteId}/filters returns available filters:
+GET /v2/api/{siteId}/filters returns available filters:
 {
   "data": {
     "<categoryName>": {
@@ -278,20 +302,35 @@ Filter shape:
   "possibleTypes": ["string"],
   "possibleValues": ["string"],
   "id": "string",
-  "dataType": "string"
+  "dataType": "string",
+  "scope": ["sessions", "users", "events"]   // where the frontend offers it; absent = all
 }
 
-Filter object used in series[0].filter.filters:
+Filter object used in series[0].filter.filters (and in session search):
 {
   "name": "<filter_name>",
-  "value": ["<values>"],
-  "operator": "is" | "isNot" | "contains" | ">=" | ...,
-  "dataType": "string" | "number",
+  "value": ["<values>"],              // always strings
+  "operator": "is" | "isNot" | "contains" | "=" | ">=" | ...,
+  "dataType": "string" | "number" | "boolean" | "integer",
   "propertyOrder": "and",
   "filters": [<sub_filters>],
   "isEvent": true | false,
-  "autoCaptured": true | false
+  "autoCaptured": true | false,
+  "isSegment": false,
+  "source": "<display name>"          // metadata filters only
 }
 
-Event filters (isEvent: true): LOCATION, REQUEST, CLICK, INPUT, CUSTOM, ERROR
+Operators the API validates (backend/pkg/analytics/model Filter.Operator; others are a 400):
+is isAny isNot isUndefined on onAny notOn contains notContains startsWith endsWith regex
+selector* = < > <= >= true false. Numbers use = (isNot becomes != on numeric columns);
+booleans match with is and value ["true"] or ["false"].
+
+Events (the catalog's `events` category) go out with value [] and match through
+property sub-filters. Special shapes:
+  duration  — { "name": "duration", "operator": "=", "value": ["<minMs>", "<maxMs>"] }, "" = no bound ("0" is a real bound)
+  segment   — { "isSegment": true, "searchId": <id>, "value": ["<id>"], "isEvent": true }
+  feature   — { "name": "TAG_TRIGGER", "value": ["<tagId>"], "isEvent": true,
+                "filters": [{ "name": "tagId", "value": ["<tagId>"], "operator": "is" }] }
+
+Event filters (isEvent: true): LOCATION, CLICK, INPUT, REQUEST, ERROR, ISSUE, TAG_TRIGGER, custom events
 User attribute filters (isEvent: false): userBrowser, userCountry, userOs, userDevice, userId, etc.

@@ -140,7 +140,7 @@ type MetricOf = string;
 function getMetricTypeIcon(metricOf: MetricOf): (() => React.ReactNode) | null {
   switch (metricOf) {
     case 'LOCATION': return IconUrl;
-    case 'REFERRER': return IconReferrer;
+    case 'referrer': return IconReferrer;
     case 'REQUEST':
     case 'FETCH': return IconFetch;
     case 'userDevice': return null; // per-item

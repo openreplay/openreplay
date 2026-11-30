@@ -51,6 +51,35 @@ function formatChartTimestamp(ts: number, rangeHours: number): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+// The backend drops empty timeseries buckets. Rebuild the requested grid and
+// zero-fill the holes, as the frontend's fillTimeseriesGaps does.
+function fillTimeseriesGaps(points: any[], start: number, end: number, density: number): any[] {
+  if (density < 2 || end <= start || points.length >= density) return points;
+  const step = Math.floor((end - start) / density);
+  if (step <= 0) return points;
+
+  const seriesKeys = new Set<string>();
+  for (const point of points) {
+    for (const key of Object.keys(point)) if (key !== "timestamp") seriesKeys.add(key);
+  }
+
+  const bySlot = new Map<number, any>();
+  for (const point of points) {
+    const slot = Math.min(Math.max(Math.round((point.timestamp - start) / step), 0), density - 1);
+    // two points in one slot: the response isn't on this grid, leave it be
+    if (bySlot.has(slot)) return points;
+    bySlot.set(slot, point);
+  }
+
+  return Array.from({ length: density }, (_, i) => {
+    const point = bySlot.get(i);
+    if (point) return point;
+    const empty: any = { timestamp: start + i * step };
+    for (const key of seriesKeys) empty[key] = 0;
+    return empty;
+  });
+}
+
 // In-memory cache for the OpenReplay docs index (llms-full.txt).
 // File is small (~40 KB) and updates infrequently, so a 12h TTL is plenty.
 const DOCS_INDEX_URL = "https://docs.openreplay.com/llms-full.txt";
@@ -304,8 +333,8 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           { description: "Sessions of user tahay@asayer.io over the last 30 days", input: { projectName: "MyApp", startDate: "2026-03-11", filters: [{name: "userId", value:["tahay@asayer.io"]}] } },
           { description: "Sessions where the user visited the signup page", input: { projectName: "MyApp", filters: [{name: "LOCATION", properties: [{name:"urlPath",value: ["signup"], operator:"contains"}]}] } },
           { description: "Sessions where the user clicked on subscribe", input: { projectName: "MyApp", filters: [{name: "CLICK", properties: [{name:"label",value: ["subscribe"], operator:"is"}]}] } },
-          { description: "Sessions longer than 20 minutes", input: { projectName: "MyApp", filters: [{name: "duration", value: [20]}] } },
-          { description: "Sessions shorter than 20 minutes", input: { projectName: "MyApp", filters: [{name: "duration", value: [0,20]}] } },
+          { description: "Sessions longer than 20 minutes", input: { projectName: "MyApp", filters: [{name: "duration", value: [1200]}] } },
+          { description: "Sessions shorter than 20 minutes", input: { projectName: "MyApp", filters: [{name: "duration", value: [0, 1200]}] } },
           { description: "Sessions with failed requests to /api/users", input: { projectName: "MyApp", filters: [{name: "REQUEST", properties: [{name:"urlPath",value: ["/api/users"], operator:"is"}, {name:"status",value: [400], operator:">="}]}] } },
           { description: "Sessions with metadata plan is free", input: { projectName: "MyApp", filters: [{name: "metadata_1", value:["free"], operator:"is"}]  }},
         ],
@@ -460,7 +489,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           seriesNames = ["Sessions"];
         }
 
-        const chart = chartPoints.map((point: any) => ({
+        const chart = fillTimeseriesGaps(chartPoints, startTs, endTs, density).map((point: any) => ({
           ...point,
           time: formatChartTimestamp(point.timestamp, rangeHours),
         }));
@@ -747,8 +776,8 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       description:
         "PREFERRED tool for showing ranked table/bar chart for 'top X' analytics. " +
         "Use this when the user asks for top, most popular, distribution, or breakdown of any dimension. " +
-        "Supported metricOf values: 'LOCATION' (top pages), 'REQUEST' (top network requests), 'userId' (top users), " +
-        "'userBrowser' (top browsers), 'userCountry' (top countries), 'userOs' (top OS), 'userDevice' (top devices). " +
+        "Supported metricOf values: 'LOCATION' (top pages), 'REQUEST' (top network requests), 'referrer' (top referrers), 'userId' (top users), " +
+        "'userBrowser' (top browsers), 'userCountry' (top countries), 'userDevice' (top devices), 'screenResolution' (top screen resolutions). " +
         "Examples: 'what are the top pages', 'show browser distribution', 'most popular countries'. " +
         "You MUST convert time references to ISO date strings. " +
         "Supports filtering by user attributes. " +
@@ -768,7 +797,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           { description: "Show browser distribution this month", input: { startDate: "2026-04-01", endDate: "2026-04-10", metricOf: "userBrowser", projectName: "MyApp" } },
           { description: "Most popular countries last 30 days", input: { startDate: "2026-03-11", endDate: "2026-04-10", metricOf: "userCountry", projectName: "MyApp" } },
           { description: "Top 5 network requests today", input: { startDate: "2026-04-10", endDate: "2026-04-10", metricOf: "REQUEST", projectName: "MyApp", limit: 5 } },
-          { description: "Top OS for mobile users", input: { startDate: "2026-04-01", endDate: "2026-04-10", metricOf: "userOs", projectName: "MyApp", filters: [{ name: "userDeviceType", value: ["mobile"], operator: "is" }] } },
+          { description: "Where mobile visitors come from", input: { startDate: "2026-04-01", endDate: "2026-04-10", metricOf: "referrer", projectName: "MyApp", filters: [{ name: "userDeviceType", value: ["mobile"], operator: "is" }] } },
           { description: "Device breakdown for Chrome users in the US", input: { startDate: "2026-04-01", endDate: "2026-04-10", metricOf: "userDevice", siteId: "1", filters: [{ name: "userBrowser", value: ["Chrome"], operator: "is" }, { name: "userCountry", value: ["United States"], operator: "is" }] } },
         ],
       },
@@ -795,6 +824,9 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           userCountry: "Top Countries",
           userOs: "Top Operating Systems",
           userDevice: "Top Devices",
+          userId: "Top Users",
+          referrer: "Top Referrers",
+          screenResolution: "Top Screen Resolutions",
         };
         const title = titleMap[parsed.metricOf] || `Top ${parsed.metricOf}`;
 
@@ -1029,7 +1061,9 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           };
         }
 
-        const fileUrls: string[] = replay.domURL || [];
+        // Like the player: domURL (encrypted when fileKey is set), else the legacy unencrypted mobsUrl.
+        const useDomUrls = !!replay.domURL?.length;
+        const fileUrls: string[] = (useDomUrls ? replay.domURL : replay.mobsUrl) || [];
 
         if (!fileUrls.length) {
           return {
@@ -1053,7 +1087,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           fileUrls,
           // Present when the instance has file encryption enabled; the UI needs
           // it to decrypt each mob file before parsing.
-          fileKey: replay.fileKey,
+          fileKey: useDomUrls ? replay.fileKey : undefined,
           trackerVersion: replay.trackerVersion,
         };
 
@@ -1110,7 +1144,8 @@ export function registerInternalTools(server: McpServer) {
             isError: true,
           };
         }
-        const fileUrls: string[] = replay.domURL || [];
+        const useDomUrls = !!replay.domURL?.length;
+        const fileUrls: string[] = (useDomUrls ? replay.domURL : replay.mobsUrl) || [];
         if (!fileUrls.length) {
           return {
             content: [{ type: "text", text: JSON.stringify({ error: "No recording files found" }) }],
@@ -1125,7 +1160,7 @@ export function registerInternalTools(server: McpServer) {
               fileUrls,
               startTs: replay.startTs,
               duration: replay.duration,
-              fileKey: replay.fileKey,
+              fileKey: useDomUrls ? replay.fileKey : undefined,
               trackerVersion: replay.trackerVersion,
             }),
           }],
@@ -1580,14 +1615,13 @@ export function registerInternalTools(server: McpServer) {
         fetchSessionEvents(siteId, parsed.sessionId),
       ]);
 
-      // Build summary counts for events
-      const eventsSummary = {
-        errors: Array.isArray(events.errors) ? events.errors.length : 0,
-        events: Array.isArray(events.events) ? events.events.length : 0,
-        incidents: Array.isArray(events.incidents) ? events.incidents.length : 0,
-        issues: Array.isArray(events.issues) ? events.issues.length : 0,
-        userEvents: Array.isArray(events.userEvents) ? events.userEvents.length : 0,
-      };
+      const eventsSummary = Object.fromEntries(
+        Object.entries(events ?? {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).length]),
+      );
+      // Signed recording URLs and the file decryption key stay out of the model's context.
+      const replayInfo = Object.fromEntries(
+        Object.entries(replay ?? {}).filter(([k]) => k !== "fileKey" && !/(url|frames)$/i.test(k)),
+      );
 
       // Construct replay URL — use the UI URL directly. No JWT in the URL;
       // the user's existing OpenReplay browser session authenticates the link.
@@ -1600,7 +1634,7 @@ export function registerInternalTools(server: McpServer) {
         summary: {
           sessionId: parsed.sessionId,
           siteId,
-          userId: replay.userId || replay.userUuid || "Anonymous",
+          userId: replay.userId || replay.userAnonymousId || replay.userUuid || "Anonymous",
           duration: replay.duration,
           platform: replay.platform,
           userBrowser: replay.userBrowser,
@@ -1614,7 +1648,7 @@ export function registerInternalTools(server: McpServer) {
           replayUrl,
           eventsCounts: eventsSummary,
         },
-        replay,
+        replay: replayInfo,
         events,
       };
 
@@ -1700,6 +1734,11 @@ export function registerInternalTools(server: McpServer) {
           categoryName === "features" ? features :
           attributes;
         for (const filter of category.list) {
+          // Session search and cards only offer filters scoped to sessions. Like the
+          // frontend, the category's scope wins over the entry's (none = all).
+          // Event properties are picked per event, so their scope doesn't apply.
+          const scope = category.scope ?? filter.scope;
+          if (bucket !== eventProperties && Array.isArray(scope) && !scope.includes("sessions")) continue;
           bucket.push(buildEntry(filter, categoryDisplayName));
         }
       }

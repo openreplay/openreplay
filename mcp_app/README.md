@@ -14,25 +14,34 @@ An interactive MCP (Model Context Protocol) app for exploring OpenReplay analyti
 
 ## Installation
 
+Copy this text to your agent:
+
+```text
+Read https://github.com/openreplay/openreplay/tree/dev/mcp_app/docs/INSTALL.md and follow it to install this MCP.
+```
+
 ### Prerequisites
 
-- Node.js 20.19+ (or 22.12+) and npm — required by Vite 8
+- Node.js 20.19+ (or 22.12+) — required by Vite 8
+- Yarn 1.x (`npx yarn@1.22.22` works too) — npm can't install the `link:` dependency below
 - Claude Desktop or another MCP-enabled host
 - An OpenReplay account (Cloud or self-hosted)
 
 ### Setup
 
-1. **Install dependencies:**
+1. **Install dependencies** (player first, then this app):
    ```bash
-   npm install
+   cd ../player && npm install --omit=dev --no-package-lock
+   cd ../mcp_app && yarn install --frozen-lockfile
    ```
 
    `@openreplay/player` is a `link:` dependency on `../player` in this monorepo, so the
-   replay engine always builds against live player source.
+   replay engine always builds against live player source. Its own dependencies resolve
+   from `../player/node_modules`, which is why the player install comes first.
 
 2. **Build the UI and the server bundle:**
    ```bash
-   npm run build
+   yarn build
    ```
 
    This typechecks, bundles the React app into a single `dist/index.html` (served as a
@@ -48,7 +57,7 @@ An interactive MCP (Model Context Protocol) app for exploring OpenReplay analyti
        "openreplay": {
          "command": "node",
          "args": [
-           "/path/to/openreplay-mcp-app/dist-server/server.mjs"
+           "/path/to/openreplay/mcp_app/dist-server/server.mjs"
          ],
          "env": {
            "OPENREPLAY_URL": "https://app.openreplay.com"
@@ -58,8 +67,11 @@ An interactive MCP (Model Context Protocol) app for exploring OpenReplay analyti
    }
    ```
 
-   Replace `/path/to/openreplay-mcp-app` with the actual path, and `OPENREPLAY_URL` with
-   your instance URL if you self-host. See `claude_desktop_config.example.json`.
+   Replace `/path/to/openreplay/mcp_app` with the actual path, and `OPENREPLAY_URL` with
+   your instance URL if you self-host. See `claude_desktop_config.example.json`. If Node
+   comes from nvm/fnm/asdf, set `"command"` to the absolute path from
+   `node -p process.execPath` — Claude Desktop doesn't load your shell profile. Run the
+   server from `mcp_app/` in place: the bundle loads its packages from `mcp_app/node_modules`.
 
 4. **Restart Claude Desktop**
 
@@ -189,10 +201,10 @@ Model → MCP tool call → server → OpenReplay API
 
 ### Scripts
 
-- `npm run typecheck` — typecheck this app (ignores `../player`'s pre-existing errors)
-- `npm run build` — typecheck + build UI + build server bundle
-- `npm run serve` — run the server from source with `tsx`
-- `npm run dev` — build, then serve
+- `yarn typecheck` — typecheck this app (ignores `../player`'s pre-existing errors)
+- `yarn build` — typecheck + build UI + build server bundle
+- `yarn serve` — run the server from source with `tsx`
+- `yarn dev` — build, then serve
 - `./pack.sh` — build and produce the `.mcpb` desktop bundle
 
 ### Project structure
@@ -267,6 +279,6 @@ Verify the project has data in the requested range, and that filters resolved �
 
 ### MCP server not connecting
 1. Check the path in `claude_desktop_config.json` points at `dist-server/server.mjs`
-2. Make sure you ran `npm run build`
+2. Make sure you ran `yarn build`
 3. Restart Claude Desktop
 4. Check the logs: `~/Library/Logs/Claude/`
