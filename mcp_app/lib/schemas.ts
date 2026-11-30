@@ -27,7 +27,7 @@ export const FilterPropertySchema = z.object({
 
 export const FilterItemSchema = z.object({
     name: z.string().describe("A name from get_available_filters: attribute (userCountry, userId), event (LOCATION, CLICK), segment or feature"),
-    value: z.array(z.union([z.string(), z.number()])).optional().describe("Omit for events narrowed by properties, and for segments/features. duration takes [minSeconds, maxSeconds], 0 = no bound"),
+    value: z.array(z.union([z.string(), z.number()])).optional().describe("Omit for events narrowed by properties, and for segments/features. duration takes [minSeconds, maxSeconds], 0 = no bound; a single value with < or <= is a maximum"),
     operator: Operator,
     properties: z.array(FilterPropertySchema).optional().describe("Events only, e.g. LOCATION with [{name:'urlPath', value:['/signup'], operator:'contains'}]"),
 });
