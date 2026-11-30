@@ -137,6 +137,14 @@ func (u *UserRequest) SanitizeForHTML() {
 	sanitizer.EscapePropertyMap(u.Properties)
 }
 
+func (u *UserRequest) UnescapeHTML() {
+	if u == nil {
+		return
+	}
+	sanitizer.UnescapeStructStrings(u)
+	sanitizer.UnescapePropertyMap(u.Properties)
+}
+
 func (u *UserRequest) ConvertTimeFields() {
 	if !u.CreatedAtTime.IsZero() {
 		u.CreatedAt = filters.ConvertTimeToMillis(u.CreatedAtTime)

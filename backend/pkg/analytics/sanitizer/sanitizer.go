@@ -3,9 +3,20 @@ package sanitizer
 import (
 	"html"
 	"reflect"
+	"strings"
 )
 
+var htmlUnescaper = strings.NewReplacer("&amp;", "&", "&#39;", "'", "&#34;", `"`, "&lt;", "<", "&gt;", ">")
+
 func EscapeStructStrings(v interface{}) {
+	mapStructStrings(v, html.EscapeString)
+}
+
+func UnescapeStructStrings(v interface{}) {
+	mapStructStrings(v, htmlUnescaper.Replace)
+}
+
+func mapStructStrings(v interface{}, fn func(string) string) {
 	val := reflect.ValueOf(v)
 	if val.Kind() != reflect.Ptr || val.IsNil() {
 		return
@@ -19,16 +30,16 @@ func EscapeStructStrings(v interface{}) {
 		switch field.Kind() {
 		case reflect.String:
 			if field.CanSet() {
-				field.SetString(html.EscapeString(field.String()))
+				field.SetString(fn(field.String()))
 			}
 		case reflect.Ptr:
 			if !field.IsNil() && field.Elem().Kind() == reflect.String && field.Elem().CanSet() {
-				field.Elem().SetString(html.EscapeString(field.Elem().String()))
+				field.Elem().SetString(fn(field.Elem().String()))
 			}
 		case reflect.Slice:
 			if field.Type().Elem().Kind() == reflect.String {
 				for j := 0; j < field.Len(); j++ {
-					field.Index(j).SetString(html.EscapeString(field.Index(j).String()))
+					field.Index(j).SetString(fn(field.Index(j).String()))
 				}
 			}
 		}
@@ -36,29 +47,41 @@ func EscapeStructStrings(v interface{}) {
 }
 
 func EscapePropertyMap(props *map[string]interface{}) {
+	mapPropertyMap(props, html.EscapeString)
+}
+
+func UnescapePropertyMap(props *map[string]interface{}) {
+	mapPropertyMap(props, htmlUnescaper.Replace)
+}
+
+func mapPropertyMap(props *map[string]interface{}, fn func(string) string) {
 	if props == nil || *props == nil {
 		return
 	}
-	escaped := make(map[string]interface{}, len(*props))
+	mapped := make(map[string]interface{}, len(*props))
 	for k, val := range *props {
-		escaped[html.EscapeString(k)] = EscapePropertyValue(val)
+		mapped[fn(k)] = mapPropertyValue(val, fn)
 	}
-	*props = escaped
+	*props = mapped
 }
 
 func EscapePropertyValue(val interface{}) interface{} {
+	return mapPropertyValue(val, html.EscapeString)
+}
+
+func mapPropertyValue(val interface{}, fn func(string) string) interface{} {
 	switch v := val.(type) {
 	case string:
-		return html.EscapeString(v)
+		return fn(v)
 	case map[string]interface{}:
-		escaped := make(map[string]interface{}, len(v))
+		mapped := make(map[string]interface{}, len(v))
 		for k, vv := range v {
-			escaped[html.EscapeString(k)] = EscapePropertyValue(vv)
+			mapped[fn(k)] = mapPropertyValue(vv, fn)
 		}
-		return escaped
+		return mapped
 	case []interface{}:
 		for i, vv := range v {
-			v[i] = EscapePropertyValue(vv)
+			v[i] = mapPropertyValue(vv, fn)
 		}
 		return v
 	default:

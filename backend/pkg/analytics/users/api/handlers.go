@@ -216,6 +216,7 @@ func (h *handlersImpl) updateUser(ctx *api.RequestContext) (any, int, error) {
 		return nil, http.StatusBadRequest, err
 	}
 
+	user.UnescapeHTML()
 	user.UserID = userID
 
 	if err = filters.ValidateStruct(user); err != nil {
