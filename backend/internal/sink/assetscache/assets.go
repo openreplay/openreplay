@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cespare/xxhash/v2"
+
 	config "openreplay/backend/internal/config/assets"
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/messages"
@@ -19,6 +21,12 @@ import (
 )
 
 const cachedAssetOverhead = 128
+
+const (
+	queuedWindow    = time.Minute
+	maxQueuedKeys   = 100_000
+	maxQueuedPerCSS = 1000
+)
 
 type CachedAsset struct {
 	msg string
@@ -37,6 +45,8 @@ type AssetsCache struct {
 	producer  types.Producer
 	cache     map[string]*CachedAsset
 	cacheSize int64
+	queuedMu  sync.Mutex
+	queued    map[uint64]time.Time
 	blackList []string // use "example.com" to filter all domains or ".example.com" to filter only third-level domain
 	metrics   sinkMetrics.Sink
 }
@@ -48,6 +58,7 @@ func New(log logger.Logger, cfg *config.Cache, rewriter *assets.Rewriter, produc
 		rewriter:  rewriter,
 		producer:  producer,
 		cache:     make(map[string]*CachedAsset, 64),
+		queued:    make(map[uint64]time.Time),
 		blackList: make([]string, 0),
 		metrics:   metrics,
 	}
@@ -89,6 +100,35 @@ func (e *AssetsCache) clearCache() {
 		}
 	}
 	e.log.Info(context.Background(), "cache cleaner: deleted %d/%d assets", deleted, cacheSize)
+
+	e.queuedMu.Lock()
+	for key, until := range e.queued {
+		if !now.Before(until) {
+			delete(e.queued, key)
+		}
+	}
+	e.queuedMu.Unlock()
+}
+
+func (e *AssetsCache) claimQueued(key uint64) bool {
+	now := time.Now()
+	e.queuedMu.Lock()
+	defer e.queuedMu.Unlock()
+	if until, ok := e.queued[key]; ok && now.Before(until) {
+		return false
+	}
+	if len(e.queued) >= maxQueuedKeys {
+		for k, until := range e.queued {
+			if !now.Before(until) {
+				delete(e.queued, k)
+			}
+		}
+		if len(e.queued) >= maxQueuedKeys {
+			clear(e.queued)
+		}
+	}
+	e.queued[key] = now.Add(queuedWindow)
+	return true
 }
 
 func (e *AssetsCache) remove(id string, asset *CachedAsset) {
@@ -200,18 +240,21 @@ func (e *AssetsCache) ParseAssets(msg messages.Message) messages.Message {
 	return msg
 }
 
-func (e *AssetsCache) sendAssetForCache(sessionID uint64, baseURL string, relativeURL string) {
-	if fullURL, cacheable := assets.GetFullCachableURL(baseURL, relativeURL); cacheable {
-		assetMessage := &messages.AssetCache{URL: fullURL}
-		if err := e.producer.Produce(
-			e.cfg.TopicCache,
-			sessionID,
-			assetMessage.Encode(),
-		); err != nil {
-			ctx := context.WithValue(context.Background(), "sessionID", sessionID)
-			e.log.Error(ctx, "can't send asset to cache topic, sessID: %d, err: %s", sessionID, err)
-		}
+func (e *AssetsCache) sendAssetForCache(sessionID uint64, baseURL string, relativeURL string) bool {
+	fullURL, cacheable := assets.GetFullCachableURL(baseURL, relativeURL)
+	if !cacheable || !e.claimQueued(xxhash.Sum64String(e.rewriter.CachePathForAssets(sessionID, fullURL))) {
+		return false
 	}
+	assetMessage := &messages.AssetCache{URL: fullURL}
+	if err := e.producer.Produce(
+		e.cfg.TopicCache,
+		sessionID,
+		assetMessage.Encode(),
+	); err != nil {
+		ctx := context.WithValue(context.Background(), "sessionID", sessionID)
+		e.log.Error(ctx, "can't send asset to cache topic, sessID: %d, err: %s", sessionID, err)
+	}
+	return true
 }
 
 func (e *AssetsCache) rewriteCSS(sessionID uint64, baseURL string, css string) (string, []string) {
@@ -256,13 +299,20 @@ func (e *AssetsCache) handleCSS(sessionID uint64, baseURL string, css string) st
 	start := time.Now()
 	res, urls := e.rewriteCSS(sessionID, baseURL, css)
 	duration := time.Now().Sub(start).Milliseconds()
+	sent, capped := 0, false
 	for _, u := range urls {
-		e.sendAssetForCache(sessionID, baseURL, u)
+		if sent >= maxQueuedPerCSS {
+			capped = true
+			break
+		}
+		if e.sendAssetForCache(sessionID, baseURL, u) {
+			sent++
+		}
 	}
 	e.metrics.RecordAssetSize(float64(len(res)))
 	e.metrics.RecordProcessAssetDuration(float64(duration))
 	// Save asset to cache if we spent more than threshold
-	if duration > e.cfg.CacheThreshold {
+	if duration > e.cfg.CacheThreshold && !capped {
 		e.store(hash, &CachedAsset{
 			msg: res,
 			ts:  time.Now(),
