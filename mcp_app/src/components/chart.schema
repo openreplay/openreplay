@@ -310,8 +310,8 @@ Filter object used in series[0].filter.filters (and in session search):
 {
   "name": "<filter_name>",
   "value": ["<values>"],              // always strings
-  "operator": "is" | "isNot" | "contains" | "=" | "!=" | ">=" | "isTrue" | "on" | ...,
-  "dataType": "string" | "number" | "boolean" | "date",
+  "operator": "is" | "isNot" | "contains" | "=" | ">=" | ...,
+  "dataType": "string" | "number" | "boolean" | "integer",
   "propertyOrder": "and",
   "filters": [<sub_filters>],
   "isEvent": true | false,
@@ -320,12 +320,14 @@ Filter object used in series[0].filter.filters (and in session search):
   "source": "<display name>"          // metadata filters only
 }
 
-Operators by dataType (frontend default first): string is/isNot/isAny/contains/...,
-number =/!=/</>/<=/>=, boolean isTrue/isFalse, date on/notOn/before/after/...
+Operators the API validates (backend/pkg/analytics/model Filter.Operator; others are a 400):
+is isAny isNot isUndefined on onAny notOn contains notContains startsWith endsWith regex
+selector* = < > <= >= true false. Numbers use = (isNot becomes != on numeric columns);
+booleans match with is and value ["true"] or ["false"].
 
 Events (the catalog's `events` category) go out with value [] and match through
 property sub-filters. Special shapes:
-  duration  — { "name": "duration", "operator": "=", "value": ["<minMs>", "<maxMs>"] }, "0" = no bound
+  duration  — { "name": "duration", "operator": "=", "value": ["<minMs>", "<maxMs>"] }, "" = no bound ("0" is a real bound)
   segment   — { "isSegment": true, "searchId": <id>, "value": ["<id>"], "isEvent": true }
   feature   — { "name": "TAG_TRIGGER", "value": ["<tagId>"], "isEvent": true,
                 "filters": [{ "name": "tagId", "value": ["<tagId>"], "operator": "is" }] }

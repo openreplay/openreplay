@@ -130,7 +130,7 @@ Rules for every host:
 ### Claude Code
 
 ```bash
-claude mcp add openreplay --scope user -e OPENREPLAY_URL=<OPENREPLAY_URL> -- <NODE> <SERVER>
+claude mcp add openreplay --scope user -e OPENREPLAY_URL=<OPENREPLAY_URL> -- "<NODE>" "<SERVER>"
 claude mcp get openreplay
 ```
 
@@ -166,7 +166,7 @@ an extension bundle the user opens in Claude Desktop to install (it asks for the
 ### Codex (CLI, IDE extension, desktop app)
 
 ```bash
-codex mcp add openreplay --env OPENREPLAY_URL=<OPENREPLAY_URL> -- <NODE> <SERVER>
+codex mcp add openreplay --env OPENREPLAY_URL=<OPENREPLAY_URL> -- "<NODE>" "<SERVER>"
 codex mcp list
 ```
 

@@ -1620,7 +1620,7 @@ export function registerInternalTools(server: McpServer) {
       );
       // Signed recording URLs and the file decryption key stay out of the model's context.
       const replayInfo = Object.fromEntries(
-        Object.entries(replay ?? {}).filter(([k]) => k !== "fileKey" && !/url$/i.test(k)),
+        Object.entries(replay ?? {}).filter(([k]) => k !== "fileKey" && !/(url|frames)$/i.test(k)),
       );
 
       // Construct replay URL — use the UI URL directly. No JWT in the URL;
@@ -1734,9 +1734,11 @@ export function registerInternalTools(server: McpServer) {
           categoryName === "features" ? features :
           attributes;
         for (const filter of category.list) {
-          // Session search and cards only offer filters scoped to sessions (no scope = all).
+          // Session search and cards only offer filters scoped to sessions. Like the
+          // frontend, the category's scope wins over the entry's (none = all).
           // Event properties are picked per event, so their scope doesn't apply.
-          if (bucket !== eventProperties && Array.isArray(filter.scope) && !filter.scope.includes("sessions")) continue;
+          const scope = category.scope ?? filter.scope;
+          if (bucket !== eventProperties && Array.isArray(scope) && !scope.includes("sessions")) continue;
           bucket.push(buildEntry(filter, categoryDisplayName));
         }
       }

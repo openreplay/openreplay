@@ -156,24 +156,14 @@ function resolveValues(name: string, value: Array<string | number> | undefined):
     return value.map(String);
 }
 
-const NULLARY_OPERATORS = new Set(["isAny", "isUndefined", "isTrue", "isFalse", "isBlank", "isNotBlank", "isEmpty", "isNotEmpty"]);
+const NULLARY_OPERATORS = new Set(["isAny", "isUndefined"]);
 
-// The frontend defaults the operator by data type and never sends is/isNot for numbers.
-// Booleans are matched by operator, so a "false" value the model passes means isFalse.
-function resolveOperator(operator: string | undefined, dataType: string | undefined, value: string[] = []): string {
+// Numbers compare with "=" like the frontend; isNot stays, the backend turns it
+// into != for numeric columns. Booleans match on the value with "is".
+function resolveOperator(operator: string | undefined, dataType: string | undefined): string {
     const type = (dataType || "string").toLowerCase();
-    if (type === "number" || type === "integer" || type === "float") {
-        if (!operator || operator === "is") return "=";
-        if (operator === "isNot") return "!=";
-        return operator;
-    }
-    if (type === "boolean" && (!operator || operator === "is" || operator === "isNot")) {
-        const isFalse = value.some((v) => v.toLowerCase() === "false");
-        return isFalse !== (operator === "isNot") ? "isFalse" : "isTrue";
-    }
-    if (operator) return operator;
-    if (type === "date" || type === "datetime") return "on";
-    return "is";
+    if ((type === "number" || type === "integer") && (!operator || operator === "is")) return "=";
+    return operator || "is";
 }
 
 // LOCATION, CLICK and INPUT match through their default property. The frontend
@@ -223,10 +213,9 @@ export async function resolveFilters(
     const buildPropertyFilter = (sf: ModelPropertyFilter) => {
         const def = eventPropertyDefs[sf.name] || defsByName[sf.name]?.def;
         const dataType = def?.dataType || "string";
-        const value = resolveValues(sf.name, sf.value);
         return {
-            value,
-            operator: resolveOperator(sf.operator, dataType, value),
+            value: resolveValues(sf.name, sf.value),
+            operator: resolveOperator(sf.operator, dataType),
             dataType,
             propertyOrder: "and",
             filters: [],
@@ -277,13 +266,15 @@ export async function resolveFilters(
             };
         }
 
-        // The model gives seconds; the API takes [minMs, maxMs] with "=", 0 meaning no bound.
+        // The model gives seconds, 0 meaning no bound; the API takes [minMs, maxMs]
+        // with "=" and skips an empty bound ("0" would be a real one).
         // A single value is a minimum, or a maximum with "<" / "<=".
         if (mf.name === "duration" && !isEvent && (def?.autoCaptured ?? true)) {
             const secs = (mf.value || []).map((v) => Math.max(Number(v) || 0, 0));
             const [min = 0, max = 0] = secs.length === 1 && (mf.operator === "<" || mf.operator === "<=") ? [0, secs[0]] : secs;
+            const bound = (s: number) => (s > 0 ? String(s * 1000) : "");
             return {
-                value: [String(min * 1000), String(max * 1000)],
+                value: [bound(min), bound(max)],
                 operator: "=",
                 dataType: "number",
                 propertyOrder: "and",
@@ -308,7 +299,7 @@ export async function resolveFilters(
 
         return {
             value: topValue,
-            operator: isEvent && subFilters.length > 0 ? "is" : resolveOperator(mf.operator, dataType, topValue),
+            operator: isEvent && subFilters.length > 0 ? "is" : resolveOperator(mf.operator, dataType),
             dataType,
             propertyOrder: "and",
             filters: subFilters,

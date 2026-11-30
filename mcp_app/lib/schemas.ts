@@ -10,14 +10,9 @@ const ProjectName = z.string().optional().describe("Project name, resolved to it
 const StartDate = z.string().describe("ISO 8601 date, e.g. '2026-02-10'. Convert relative references ('last week') to dates.");
 const EndDate = z.string().describe("ISO 8601 date. A bare date includes that whole day; use today for 'until now'.");
 
-// The frontend's operators per data type (mstore/types/filterConstants.ts).
-const Operator = z.enum([
-    "is", "isNot", "isAny", "isUndefined", "contains", "notContains", "startsWith", "endsWith", "regex",
-    "=", "!=", "<", ">", "<=", ">=",
-    "isTrue", "isFalse", "isBlank", "isNotBlank",
-    "on", "notOn", "before", "after", "onOrBefore", "onOrAfter",
-    "hasAny", "hasAll", "isEmpty", "isNotEmpty",
-]).optional().describe("Defaults by dataType: is (string), = (number), isTrue (boolean), on (date)");
+// What backend/pkg/analytics/model Filter.Operator accepts; anything else is a 400.
+const Operator = z.enum(["is", "isNot", "isAny", "isUndefined", "contains", "notContains", "startsWith", "endsWith", "regex", "=", "<", ">", "<=", ">="])
+    .optional().describe("Defaults to is (= for numbers). Booleans: is with value ['true'] or ['false']");
 
 export const FilterPropertySchema = z.object({
     name: z.string().describe("Event property from get_available_filters 'eventProperties', e.g. urlPath, label, status"),
