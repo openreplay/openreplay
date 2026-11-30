@@ -70,9 +70,9 @@ func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, userID ui
 		escaped := likeEscaper.Replace(q)
 		qp.Set("prefix", escaped+"%")
 		qp.Set("contains", "%"+escaped+"%")
-		where += " AND av.AttributeValue LIKE @contains"
+		where += " AND av.AttributeValue ILIKE @contains"
 		// values starting with q come first, the others only fill what is left
-		order = "av.AttributeValue LIKE @prefix DESC, " + order
+		order = "av.AttributeValue ILIKE @prefix DESC, " + order
 	}
 	query := `
 		SELECT '', '', av.AttributeValue, sum(av.Count) AS Occurrences
