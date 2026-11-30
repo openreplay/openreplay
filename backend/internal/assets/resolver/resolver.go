@@ -8,6 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"openreplay/backend/pkg/logger"
+	"openreplay/backend/pkg/url/assets"
 )
 
 const (
@@ -72,6 +73,9 @@ func (r *Resolver) Lookup(fullURL string) (string, bool) {
 }
 
 func (r *Resolver) lookup(fullURL string) (string, string) {
+	if len(fullURL) >= assets.MaxCachePathLen {
+		return "", ResolveMiss
+	}
 	now := time.Now()
 	r.mu.RLock()
 	e, found := r.m[fullURL]

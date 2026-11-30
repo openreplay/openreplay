@@ -550,6 +550,13 @@ func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	} else {
 		cachePath = c.rewriter.CachePathForAssets(newTask.sessionID, newTask.requestURL)
 	}
+	if len(cachePath) > assets.MaxCachePathLen {
+		c.metrics.IncreaseTerminalFailures("url_too_long")
+		c.metrics.IncreaseTasks(metrics.TaskTerminal)
+		ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
+		c.log.Warn(ctx, "asset url is too long to cache: cache path of %d bytes, limit is %d", len(cachePath), assets.MaxCachePathLen)
+		return
+	}
 	if !c.timeoutMap.claim(cachePath) {
 		c.metrics.IncreaseTasks(metrics.TaskDedupSkip)
 		return
