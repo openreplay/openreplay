@@ -241,6 +241,24 @@ describe('RemoteControl', () => {
     )
   })
 
+  test('should set value and dispatch input event when calling input method with HTMLTextAreaElement', () => {
+    const id = 'agent1234'
+    const value = 'line one\nline two'
+    const element = document.createElement('textarea')
+    const dispatchSpy = jest.spyOn(element, 'dispatchEvent')
+    remoteControl.agentID = id
+    remoteControl.status = RCStatus.Enabled
+    remoteControl.mouse = true
+    remoteControl.focused = element
+
+    remoteControl.input(id, value)
+
+    expect(element.value).toBe(value)
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      new Event('input', { bubbles: true, })
+    )
+  })
+
   test('should update innerText when calling input method with content editable element', () => {
     const id = 'agent123'
     const value = 'test'

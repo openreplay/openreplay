@@ -10,10 +10,20 @@ export enum RCStatus {
 }
 
 
-let setInputValue = function(this: HTMLInputElement | HTMLTextAreaElement,  value: string) { this.value = value }
-const nativeInputValueDescriptor = typeof window !== 'undefined' && Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
-if (nativeInputValueDescriptor && nativeInputValueDescriptor.set) {
-  setInputValue = nativeInputValueDescriptor.set
+// Prototype setters skip React's per-instance value tracker; each one only
+// accepts its own element type (Illegal invocation otherwise).
+const valueSetter = (proto: HTMLInputElement | HTMLTextAreaElement) =>
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set
+const inputValueSetter = typeof window !== 'undefined' ? valueSetter(window.HTMLInputElement.prototype) : undefined
+const textareaValueSetter = typeof window !== 'undefined' ? valueSetter(window.HTMLTextAreaElement.prototype) : undefined
+
+function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const setter = el.tagName === 'TEXTAREA' ? textareaValueSetter : inputValueSetter
+  if (setter) {
+    setter.call(el, value)
+  } else {
+    el.value = value
+  }
 }
 
 
@@ -154,7 +164,7 @@ export default class RemoteControl {
       || this.focused instanceof HTMLInputElement
       || this.focused.tagName === 'INPUT'
       || this.focused.tagName === 'TEXTAREA') {
-      setInputValue.call(this.focused, value)
+      setNativeValue(this.focused as HTMLInputElement | HTMLTextAreaElement, value)
       const ev = new Event('input', { bubbles: true, composed: true })
       this.focused.dispatchEvent(ev)
       // @ts-ignore
