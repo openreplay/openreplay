@@ -74,8 +74,9 @@ const CaptureRateForm = observer(({ project, saved, save }: FormProps) => {
   const [conditionalCapture, setConditionalCapture] = useState(
     saved.conditionalCapture,
   );
+  const savedConditions = saved.conditions || [];
   const [conditions, setConditions] = useState<Conditions[]>(() =>
-    saved.conditions.map((c) => new Conditions(c, true, isMobile, siteId)),
+    savedConditions.map((c) => new Conditions(c, true, isMobile, siteId)),
   );
   const [changed, setChanged] = useState(false);
 
