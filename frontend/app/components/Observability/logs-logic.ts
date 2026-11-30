@@ -341,15 +341,16 @@ export const serviceLabel = (t: TFunction, value: string) =>
 export const valueLabel = (t: TFunction, key: string, value: string) =>
   key === 'service' ? serviceLabel(t, value) : value;
 
-/** the keys Choose facets offers */
+/** the keys Choose facets offers; a shown facet stays, so it can be unticked */
 export function facetChoices(
   t: TFunction,
   facets: OtelFacetsResponse | null,
   offered: ReadonlySet<string> | null,
+  shown: readonly string[] = [],
 ): { key: string; label: string }[] {
-  const keys = offered
-    ? [...offered]
-    : (['resource', 'log'] as const).flatMap((scope) =>
+  const keys = new Set(
+    offered ??
+      (['resource', 'log'] as const).flatMap((scope) =>
         (facets?.attributeKeys?.[scope] ?? [])
           .filter(
             (k) =>
@@ -357,10 +358,12 @@ export function facetChoices(
               !(scope === 'resource' && k.key === 'service.name'),
           )
           .map((k) => keyOf(scope, k.key)),
-      );
+      ),
+  );
+  for (const key of shown) if (key !== 'service') keys.add(key);
   return [
     { key: 'service', label: t('Service') },
-    ...keys.map((key) => ({ key, label: keyLabel(t, key) })),
+    ...[...keys].map((key) => ({ key, label: keyLabel(t, key) })),
   ];
 }
 

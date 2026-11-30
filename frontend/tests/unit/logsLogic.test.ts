@@ -389,6 +389,18 @@ describe('facet keys', () => {
       'attr.http.status_code',
     ]);
   });
+
+  test('a shown facet the list leaves out can still be unticked', () => {
+    const t = ((k: string) => k) as any;
+    const offered = new Set(['attr.http.route']);
+    expect(
+      facetChoices(t, null, offered, [
+        'service',
+        'res.k8s.pod.name',
+        'attr.http.route',
+      ]).map((c) => c.key),
+    ).toEqual(['service', 'attr.http.route', 'res.k8s.pod.name']);
+  });
 });
 
 test('sameRules ignores order, and case only for levels', () => {

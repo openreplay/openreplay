@@ -693,7 +693,7 @@ function LogsPage() {
         onHide={() => store.setRail(false)}
         facetKeys={facetKeys}
         onFacetKeys={store.setFacetKeys}
-        choices={facetChoices(t, store.facets, store.facetOffer)}
+        choices={facetChoices(t, store.facets, store.facetOffer, facetKeys)}
       />
     );
   const withRail = !phone && status !== 'first';
