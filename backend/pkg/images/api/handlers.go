@@ -32,9 +32,11 @@ type handlersImpl struct {
 	sessions   sessions.Sessions
 	producer   types.Producer
 	cleanupReg registry.Registry
+	unpacks    chan struct{}
 }
 
 func NewHandlers(cfg *config.Config, log logger.Logger, responser api.Responser, tokenizer *token.Tokenizer, sessions sessions.Sessions, producer types.Producer, cleanupReg registry.Registry) (api.Handlers, error) {
+	parallelUnpacks := max(cfg.ParallelUnpacks, 1)
 	return &handlersImpl{
 		log:        log,
 		cfg:        cfg,
@@ -43,6 +45,7 @@ func NewHandlers(cfg *config.Config, log logger.Logger, responser api.Responser,
 		sessions:   sessions,
 		producer:   producer,
 		cleanupReg: cleanupReg,
+		unpacks:    make(chan struct{}, parallelUnpacks),
 	}, nil
 }
 
@@ -89,6 +92,14 @@ func (e *handlersImpl) imagesUploaderHandlerMobile(w http.ResponseWriter, r *htt
 
 	if len(r.MultipartForm.File) > 0 {
 		e.cleanupReg.Register(sessionData.ID, true, sessionData.ExpTime+registry.DeadlineGraceMs)
+	}
+
+	select {
+	case e.unpacks <- struct{}{}:
+		defer func() { <-e.unpacks }()
+	case <-r.Context().Done():
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusServiceUnavailable, r.Context().Err(), startTime, r.URL.Path, 0)
+		return
 	}
 
 	for _, fileHeaderList := range r.MultipartForm.File {

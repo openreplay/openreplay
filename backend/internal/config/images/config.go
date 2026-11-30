@@ -22,6 +22,7 @@ type Config struct {
 	UseProfiler       bool   `env:"PROFILER_ENABLED,default=false"`
 	UnpackedSizeLimit int64  `env:"UNPACKED_SIZE_LIMIT,default=50000000"`   // 50mb
 	MaxFramesFileSize int64  `env:"MAX_FRAMES_FILE_SIZE,default=524288000"` // 500mb per session, 0 = no limit
+	ParallelUnpacks   int    `env:"PARALLEL_UNPACKS,default=4"`
 }
 
 func New(log logger.Logger) *Config {
