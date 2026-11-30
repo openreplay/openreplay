@@ -207,7 +207,8 @@ func (e *handlersImpl) getCardsPaginated(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Call the service
-	resp, err := e.cards.GetAllPaginated(projectID, filters, sort, limit, offset)
+	currentUser := r.Context().Value("userData").(*user.User)
+	resp, err := e.cards.GetAllPaginated(projectID, currentUser.ID, filters, sort, limit, offset)
 	if err != nil {
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, bodySize)
 		return

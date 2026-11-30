@@ -16,7 +16,7 @@ type CardBase struct {
 	WidgetId      *int64         `json:"widgetId,omitempty" validate:"omitempty" db:"-"`
 	MetricId      int64          `json:"metricId" validate:"omitempty" db:"-"`
 	Name          string         `json:"name" validate:"required" db:"name"`
-	IsPublic      bool           `json:"isPublic" validate:"omitempty" db:"is_public"`
+	IsPublic      *bool          `json:"isPublic" validate:"omitempty" db:"is_public"`
 	DefaultConfig map[string]any `json:"defaultConfig" db:"-"`
 	Config        map[string]any `json:"config" db:"-"`
 	Thumbnail     *string        `json:"thumbnail" validate:"omitempty,url" db:"thumbnail"`
