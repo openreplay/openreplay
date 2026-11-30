@@ -114,6 +114,15 @@ func (u *usersImpl) insertUserBatch(ctx context.Context, projID uint32, user *mo
 }
 
 func (u *usersImpl) GetByUserID(ctx context.Context, projID uint32, userId string) (*model.User, error) {
+	user, err := u.fetchUser(ctx, projID, userId)
+	if err != nil {
+		return nil, err
+	}
+	user.SanitizeForHTML()
+	return user.ToUser(), nil
+}
+
+func (u *usersImpl) fetchUser(ctx context.Context, projID uint32, userId string) (*model.UserRequest, error) {
 	query := `
 		WITH latest_user AS (
 			SELECT *
@@ -162,9 +171,7 @@ func (u *usersImpl) GetByUserID(ctx context.Context, projID uint32, userId strin
 		return nil, fmt.Errorf("failed to unmarshal properties: %w", err)
 	}
 
-	user.SanitizeForHTML()
-
-	return user.ToUser(), nil
+	return user, nil
 }
 
 func (u *usersImpl) SearchUsers(ctx context.Context, projID uint32, req *model.SearchUsersRequest) (*model.SearchUsersResponse, error) {
@@ -327,11 +334,12 @@ func (u *usersImpl) UpdateUser(ctx context.Context, projID uint32, user *model.U
 		return nil, errors.New("user_id is required")
 	}
 
-	existingUser, err := u.GetByUserID(ctx, projID, user.UserID)
+	existing, err := u.fetchUser(ctx, projID, user.UserID)
 	if err != nil {
 		u.log.Error(ctx, "user not found: %v", err)
 		return nil, fmt.Errorf("user not found: %w", err)
 	}
+	existingUser := existing.ToUser()
 
 	updatedUser := &model.User{
 		UserID:             existingUser.UserID,
@@ -433,13 +441,13 @@ func (u *usersImpl) DeleteUser(ctx context.Context, projID uint32, userID string
 		return errors.New("user_id is required")
 	}
 
-	existingUser, err := u.GetByUserID(ctx, projID, userID)
+	existingUser, err := u.fetchUser(ctx, projID, userID)
 	if err != nil {
 		u.log.Error(ctx, "user not found: %v", err)
 		return fmt.Errorf("user not found: %w", err)
 	}
 
-	err = u.insertUserBatch(ctx, projID, existingUser, true)
+	err = u.insertUserBatch(ctx, projID, existingUser.ToUser(), true)
 	if err != nil {
 		u.log.Error(ctx, "failed to delete user: %v", err)
 		return err
