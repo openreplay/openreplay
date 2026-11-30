@@ -15,6 +15,7 @@ import {
   NO_SERVICE,
   RELATED_SIDE,
   SearchChangedError,
+  facetKeySet,
   filtersParam,
   logFilter,
   rulesToFilter,
@@ -31,6 +32,7 @@ import {
   OTEL_LOGS_LIMITS,
   OtelAttributeFilter,
   OtelAttributeScope,
+  OtelFacetKey,
   OtelFacetValuesResponse,
   OtelFacetsResponse,
   OtelHistogramResponse,
@@ -153,6 +155,9 @@ export default class OtelLogsStore {
   views: LogView[] = [];
   viewId: string | null = null;
   viewSaving = false;
+  /** the project's keys with their value counts, for Choose facets and the
+      drilldown; null until it answers, or when it failed */
+  facetKeyList: OtelFacetKey[] | null = null;
   /** top values per rail key, for the applied filter */
   facetValueCache = observable.map<
     string,
@@ -175,6 +180,8 @@ export default class OtelLogsStore {
   private viewsSeq = 0;
   private viewsListing = false;
   private viewer: ViewsViewer | null = null;
+  private facetListSite: string | null = null;
+  private facetListSeq = 0;
   private generation = 0;
   private keysSeq = 0;
 
@@ -187,6 +194,8 @@ export default class OtelLogsStore {
       | 'viewsSite'
       | 'viewsSeq'
       | 'viewsListing'
+      | 'facetListSite'
+      | 'facetListSeq'
       | 'generation'
       | 'keysSeq'
       | 'exportJob'
@@ -198,6 +207,8 @@ export default class OtelLogsStore {
       viewsSite: false,
       viewsSeq: false,
       viewsListing: false,
+      facetListSite: false,
+      facetListSeq: false,
       generation: false,
       keysSeq: false,
       rules: observableRef,
@@ -541,6 +552,9 @@ export default class OtelLogsStore {
     this.viewsSite = null;
     this.viewsSeq += 1;
     this.viewsListing = false;
+    this.facetKeyList = null;
+    this.facetListSite = null;
+    this.facetListSeq += 1;
     this.facetKeys = null;
     this.facetValueCache.clear();
   };
@@ -1104,6 +1118,29 @@ export default class OtelLogsStore {
     }
     return found;
   };
+
+  /* ── the Logs page: facet keys ─────────────────────────────────────── */
+
+  /** asked on every visit; while it's out or failed, the window's keys stand in */
+  loadFacetKeys = async (siteId: string) => {
+    const seq = ++this.facetListSeq;
+    if (this.facetListSite !== siteId) {
+      this.facetListSite = siteId;
+      this.facetKeyList = null;
+    }
+    try {
+      const keys = await otelLogsService.facetKeys();
+      if (seq === this.facetListSeq)
+        runInAction(() => (this.facetKeyList = keys));
+    } catch {
+      /* the window's keys stand in */
+    }
+  };
+
+  /** keys Choose facets and the drilldown offer; null offers the window's */
+  get facetOffer(): Set<string> | null {
+    return facetKeySet(this.facetKeyList);
+  }
 
   /* ── the Logs page: views ──────────────────────────────────────────── */
 
