@@ -24,6 +24,8 @@ import (
 	"openreplay/backend/pkg/token"
 )
 
+const frameHeaderSize = 12
+
 type handlersImpl struct {
 	log        logger.Logger
 	cfg        *config.Config
@@ -163,6 +165,10 @@ func (e *handlersImpl) imagesUploaderHandlerMobile(w http.ResponseWriter, r *htt
 					}
 					if fileName == "" {
 						fileName = name
+					}
+					if header.Size > e.cfg.UnpackedSizeLimit-int64(framesBuf.Len())-frameHeaderSize {
+						e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusRequestEntityTooLarge, fmt.Errorf("can't unpack tar: %w", api.ErrBodyTooLarge), startTime, r.URL.Path, 0)
+						return
 					}
 					prevLen := framesBuf.Len()
 					if err := binary.Write(framesBuf, binary.LittleEndian, ts); err != nil {
