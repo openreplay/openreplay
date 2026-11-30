@@ -320,6 +320,8 @@ func trimString(str string, ln int) string {
 	return strings.Clone(str[:ln])
 }
 
+var errSessionEndSignal = errors.New("session end can't be sent by a tracker")
+
 func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
 	bodySize := 0
@@ -395,6 +397,10 @@ func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Req
 			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errors.New("split value is out of range"), startTime, r.URL.Path, bodySize)
 			return
 		}
+		if IsSessionEndSignal(bodyBytes[:split]) || IsSessionEndSignal(bodyBytes[split:]) {
+			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errSessionEndSignal, startTime, r.URL.Path, bodySize)
+			return
+		}
 
 		// split batches [player]split[assets] and send them to 2 different topics
 		errs := make([]error, 0)
@@ -414,6 +420,10 @@ func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Req
 			return
 		}
 	} else {
+		if IsSessionEndSignal(bodyBytes) {
+			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errSessionEndSignal, startTime, r.URL.Path, bodySize)
+			return
+		}
 		topic := e.cfg.TopicRawWeb
 		switch batchType {
 		case "assets":

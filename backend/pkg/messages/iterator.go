@@ -72,6 +72,9 @@ func (i *messageIteratorImpl) prepareVars(batchInfo *BatchInfo) {
 func (i *messageIteratorImpl) Iterate(batchData []byte, batchInfo *BatchInfo) {
 	ctx := context.WithValue(context.Background(), "sessionID", batchInfo.sessionID)
 
+	endSignal := IsSessionEndSignal(batchData)
+	endSkipped := false
+
 	i.reader.Reset(batchData)
 	if err := i.reader.Parse(i.filter); err != nil {
 		i.brokenStats.Inc(batchInfo.sessionID, err.Error())
@@ -84,6 +87,14 @@ func (i *messageIteratorImpl) Iterate(batchData []byte, batchInfo *BatchInfo) {
 	for i.reader.Next() {
 		msg := i.reader.Message()
 		msgType := msg.TypeID()
+
+		if !endSignal && (msgType == MsgSessionEnd || msgType == MsgMobileSessionEnd) {
+			if !endSkipped {
+				endSkipped = true
+				i.log.Warn(ctx, "session end inside a batch, skipped, info: %s", i.batchInfo.Info())
+			}
+			continue
+		}
 
 		// Preprocess "system" messages
 		if i.preFilter.Has(msgType) {
@@ -224,4 +235,16 @@ func decodeFailReason(msg Message) string {
 
 func MessageHasSize(msgType uint64) bool {
 	return msgType != 81
+}
+
+func IsSessionEndSignal(data []byte) bool {
+	reader := NewBytesReader(data)
+	msgType, err := reader.ReadUint()
+	if err != nil || (msgType != MsgSessionEnd && msgType != MsgMobileSessionEnd) {
+		return false
+	}
+	if _, err := ReadMessage(msgType, reader); err != nil {
+		return false
+	}
+	return int(reader.Pointer()) == len(data)
 }

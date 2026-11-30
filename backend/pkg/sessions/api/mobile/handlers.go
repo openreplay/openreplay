@@ -325,6 +325,10 @@ func (e *handlersImpl) pushMessages(w http.ResponseWriter, r *http.Request, sess
 		e.responser.ResponseWithError(e.log, r.Context(), w, code, err, start, r.URL.Path, 0)
 		return
 	}
+	if messages.IsSessionEndSignal(buf) {
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errors.New("session end can't be sent by a tracker"), start, r.URL.Path, 0)
+		return
+	}
 	if len(buf) > 0 {
 		e.cleanupReg.Register(sessionData.ID, true, sessionData.ExpTime+registry.DeadlineGraceMs)
 	}
