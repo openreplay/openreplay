@@ -18,7 +18,6 @@ Previous version preference:
 {{- if $existingConfigMap }}
   {{- $previousVersion = index $existingConfigMap.data "version" | default .Values.fromVersion }}
 {{- end }}
-{{- $isMigration := or .Release.IsUpgrade .Values.forceMigration }}
 {{- $versionChange := (or (not .Release.IsUpgrade) .Values.deployment.argo (and .Release.IsUpgrade (not (eq $previousVersion .Chart.AppVersion)))) }}
 {{- if or .Values.forceMigration (and (not .Values.skipMigration) $versionChange) }}
 ---
@@ -428,7 +427,7 @@ spec:
         command: 
         - /bin/bash
         - /opt/migrations/dbops.sh
-        - "{{ $isMigration }}"
+        - "{{ .Release.IsUpgrade }}"
         - "postgresql"
         volumeMounts:
         - name: shared
@@ -476,7 +475,7 @@ spec:
         command: 
         - /bin/bash
         - /opt/migrations/dbops.sh
-        - "{{ $isMigration }}"
+        - "{{ .Release.IsUpgrade }}"
         - minio
         volumeMounts:
         - name: shared
@@ -622,7 +621,7 @@ spec:
         command: 
         - /bin/bash
         - /opt/migrations/dbops.sh
-        - "{{ $isMigration }}"
+        - "{{ .Release.IsUpgrade }}"
         - kafka
         volumeMounts:
         - name: shared
@@ -673,7 +672,7 @@ spec:
         command: 
         - /bin/bash
         - /opt/migrations/dbops.sh
-        - "{{ $isMigration }}"
+        - "{{ .Release.IsUpgrade }}"
         - clickhouse
         volumeMounts:
         - name: shared
