@@ -162,7 +162,7 @@ func (h *handlersImpl) getNoteByID(w http.ResponseWriter, r *http.Request) {
 type UpdateNoteRequest struct {
 	Message   *string `json:"message"`
 	Tag       *string `json:"tag"`
-	IsPublic  *bool   `json:"is_public"`
+	IsPublic  *bool   `json:"isPublic"`
 	Timestamp *uint64 `json:"timestamp"`
 }
 
