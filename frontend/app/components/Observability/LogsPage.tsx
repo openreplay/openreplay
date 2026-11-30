@@ -151,6 +151,10 @@ function LogsPage() {
       });
   }, [siteId, userId, admin]);
 
+  useEffect(() => {
+    if (siteId) void store.loadFacetKeys(siteId);
+  }, [siteId]);
+
   // a first address naming no search keeps the one held
   const linked = linkParams(store.link).toString();
   const seen = useRef<string | null>(null);
@@ -689,7 +693,7 @@ function LogsPage() {
         onHide={() => store.setRail(false)}
         facetKeys={facetKeys}
         onFacetKeys={store.setFacetKeys}
-        choices={facetChoices(t, store.facets)}
+        choices={facetChoices(t, store.facets, store.facetOffer)}
       />
     );
   const withRail = !phone && status !== 'first';
@@ -878,7 +882,11 @@ function LogsPage() {
                 empty
               ) : store.display === 'drill' ? (
                 <LogDrilldown
-                  cards={drillCards(store.facets, store.total)}
+                  cards={drillCards(
+                    store.facets,
+                    store.total,
+                    store.facetOffer,
+                  )}
                   total={store.total}
                   valuesOf={store.facetValuesOf}
                   onShown={store.loadFacetValues}

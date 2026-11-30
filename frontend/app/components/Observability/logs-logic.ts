@@ -7,6 +7,7 @@ import {
   OTEL_LOGS_LIMITS,
   type OtelAttributeFilter,
   type OtelAttributeOp,
+  type OtelFacetKey,
   type OtelFacetsResponse,
   type OtelLog,
   otelLogTimeMs,
@@ -307,6 +308,31 @@ const ID_KEY = /(?:^|[._-])(?:id|Id|ID)$|[a-z\d](?:Id|ID)$/;
 export const isFacetKey = (name: string) =>
   !isInternal(name) && !NOT_FACETS.has(name) && !ID_KEY.test(name);
 
+/** a facet is a pick among a few values */
+export const FACET_VALUES = { min: 2, max: 24 } as const;
+
+/** the project's keys a facet can be made of; null until the list is in,
+    and then every key the window's facets name is offered */
+export function facetKeySet(
+  list: readonly OtelFacetKey[] | null,
+): Set<string> | null {
+  if (!list) return null;
+  const out = new Set<string>();
+  for (const scope of ['resource', 'log'] as const)
+    for (const k of list) {
+      if (
+        k.source !== scope ||
+        k.distinctValues < FACET_VALUES.min ||
+        k.distinctValues > FACET_VALUES.max ||
+        !isFacetKey(k.key) ||
+        (scope === 'resource' && k.key === 'service.name')
+      )
+        continue;
+      out.add(keyOf(scope, k.key));
+    }
+  return out;
+}
+
 /** a line naming no service, as rules and pickers hold it; the API has '' */
 export const NO_SERVICE = '(no service)';
 export const serviceLabel = (t: TFunction, value: string) =>
@@ -319,16 +345,19 @@ export const valueLabel = (t: TFunction, key: string, value: string) =>
 export function facetChoices(
   t: TFunction,
   facets: OtelFacetsResponse | null,
+  offered: ReadonlySet<string> | null,
 ): { key: string; label: string }[] {
-  const keys = (['resource', 'log'] as const).flatMap((scope) =>
-    (facets?.attributeKeys?.[scope] ?? [])
-      .filter(
-        (k) =>
-          isFacetKey(k.key) &&
-          !(scope === 'resource' && k.key === 'service.name'),
-      )
-      .map((k) => keyOf(scope, k.key)),
-  );
+  const keys = offered
+    ? [...offered]
+    : (['resource', 'log'] as const).flatMap((scope) =>
+        (facets?.attributeKeys?.[scope] ?? [])
+          .filter(
+            (k) =>
+              isFacetKey(k.key) &&
+              !(scope === 'resource' && k.key === 'service.name'),
+          )
+          .map((k) => keyOf(scope, k.key)),
+      );
   return [
     { key: 'service', label: t('Service') },
     ...keys.map((key) => ({ key, label: keyLabel(t, key) })),
@@ -991,6 +1020,7 @@ export interface DrillCard {
 export function drillCards(
   facets: OtelFacetsResponse | null,
   total: number,
+  offered: ReadonlySet<string> | null,
 ): DrillCard[] {
   if (!facets || total === 0) return [];
   const cards: DrillCard[] = [
@@ -999,10 +1029,11 @@ export function drillCards(
   ];
   for (const scope of ['resource', 'log'] as const)
     for (const k of facets.attributeKeys?.[scope] ?? []) {
-      if (!isFacetKey(k.key)) continue;
+      const key = keyOf(scope, k.key);
+      if (offered ? !offered.has(key) : !isFacetKey(k.key)) continue;
       if (scope === 'resource' && k.key === 'service.name') continue;
       cards.push({
-        key: keyOf(scope, k.key),
+        key,
         name: k.key,
         carried: Math.min(k.count, total),
       });

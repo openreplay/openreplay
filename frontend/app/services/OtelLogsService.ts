@@ -131,6 +131,13 @@ export function otelSeverityLevel(severityNumber: number): OtelSeverityLevel {
 export const otelLogTimeMs = (log: Pick<OtelLog, 'timestamp'>) =>
   Number(log.timestamp.slice(0, -6) || 0);
 
+/** a key the project's lines carry, with how many values it has had */
+export interface OtelFacetKey {
+  source: 'log_global' | 'resource' | 'scope' | 'log';
+  key: string;
+  distinctValues: number;
+}
+
 /** A saved Logs view; `data` is the page's own payload, kept as is. */
 export interface OtelLogViewRecord {
   searchId: string;
@@ -152,6 +159,13 @@ export interface OtelLogViewBody {
 const VIEWS_PAGE = 200;
 
 export default class OtelLogsService extends BaseService {
+  /** The keys Choose facets can offer, with their value counts. */
+  facetKeys = async (): Promise<OtelFacetKey[]> => {
+    const r = await this.client.get('/PROJECT_ID/logs/facets');
+    const { data } = await r.json();
+    return Array.isArray(data) ? data : [];
+  };
+
   /** Every view of the project the caller can see, oldest first. */
   listViews = async (): Promise<OtelLogViewRecord[]> => {
     const views: OtelLogViewRecord[] = [];

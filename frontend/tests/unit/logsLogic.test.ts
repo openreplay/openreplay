@@ -19,6 +19,7 @@ import {
   exportFileName,
   exportLines,
   facetChoices,
+  facetKeySet,
   isFacetKey,
   keepsValue,
   levelOf,
@@ -57,6 +58,7 @@ jest.mock('App/services', () => ({
     histogram: jest.fn(),
     facets: jest.fn(),
     facetValues: jest.fn(),
+    facetKeys: jest.fn(),
     listViews: jest.fn(),
     createView: jest.fn(),
     updateView: jest.fn(),
@@ -328,27 +330,63 @@ describe('facet keys', () => {
   test('Choose facets offers the service, then the keys that make one', () => {
     const t = ((k: string) => k) as any;
     expect(
-      facetChoices(t, {
-        services: [],
-        severities: [],
-        attributeKeys: {
-          log: [
-            { key: 'request.id', count: 9 },
-            { key: 'msg', count: 9 },
-            { key: 'http.route', count: 9 },
-          ],
-          resource: [
-            { key: 'service.name', count: 9 },
-            { key: 'service.instance.id', count: 9 },
-            { key: 'k8s.pod.name', count: 9 },
-          ],
+      facetChoices(
+        t,
+        {
+          services: [],
+          severities: [],
+          attributeKeys: {
+            log: [
+              { key: 'request.id', count: 9 },
+              { key: 'msg', count: 9 },
+              { key: 'http.route', count: 9 },
+            ],
+            resource: [
+              { key: 'service.name', count: 9 },
+              { key: 'service.instance.id', count: 9 },
+              { key: 'k8s.pod.name', count: 9 },
+            ],
+          },
+          sampled: false,
         },
-        sampled: false,
-      }),
+        null,
+      ),
     ).toEqual([
       { key: 'service', label: 'Service' },
       { key: 'res.k8s.pod.name', label: 'Pod' },
       { key: 'attr.http.route', label: 'Route' },
+    ]);
+  });
+
+  test('the project key list offers keys with 2 to 24 values, never ids', () => {
+    const offered = facetKeySet([
+      { source: 'resource', key: 'service.name', distinctValues: 6 },
+      {
+        source: 'resource',
+        key: 'deployment.environment.name',
+        distinctValues: 3,
+      },
+      { source: 'resource', key: 'service.instance.id', distinctValues: 6 },
+      { source: 'log', key: 'http.route', distinctValues: 24 },
+      { source: 'log', key: 'http.status_code', distinctValues: 7 },
+      { source: 'log', key: 'user.name', distinctValues: 25 },
+      { source: 'log', key: 'smoke.client', distinctValues: 1 },
+      { source: 'log', key: 'level', distinctValues: 4 },
+      { source: 'log_global', key: 'ServiceName', distinctValues: 6 },
+      { source: 'scope', key: 'library', distinctValues: 3 },
+    ]);
+    expect(offered && [...offered]).toEqual([
+      'res.deployment.environment.name',
+      'attr.http.route',
+      'attr.http.status_code',
+    ]);
+    expect(facetKeySet(null)).toBeNull();
+    const t = ((k: string) => k) as any;
+    expect(facetChoices(t, null, offered).map((c) => c.key)).toEqual([
+      'service',
+      'res.deployment.environment.name',
+      'attr.http.route',
+      'attr.http.status_code',
     ]);
   });
 });
@@ -409,9 +447,34 @@ test('drillCards: service and level first, non-facet keys out, by presence', () 
       sampled: false,
     },
     100,
+    null,
   );
   expect(cards.map((c) => c.key)).toEqual([
     'res.k8s.pod.name',
+    'service',
+    'level',
+    'attr.http.route',
+  ]);
+});
+
+test('drillCards keeps to the offered keys once the project list is in', () => {
+  const cards = drillCards(
+    {
+      services: [],
+      severities: [],
+      attributeKeys: {
+        log: [
+          { key: 'http.route', count: 40 },
+          { key: 'user.name', count: 60 },
+        ],
+        resource: [{ key: 'k8s.pod.name', count: 100 }],
+      },
+      sampled: false,
+    },
+    100,
+    new Set(['attr.http.route', 'attr.cart.size']),
+  );
+  expect(cards.map((c) => c.key)).toEqual([
     'service',
     'level',
     'attr.http.route',
@@ -1124,5 +1187,40 @@ describe('OtelLogsStore page model', () => {
     expect(new OtelLogsStore().chartOpen).toBe(false);
     store.setChartOpen(true);
     expect(new OtelLogsStore().chartOpen).toBe(true);
+  });
+});
+
+describe('the project key list', () => {
+  const key = (k: string, n: number) => ({
+    source: 'log',
+    key: k,
+    distinctValues: n,
+  });
+
+  test('offers its 2–24 keys; a failed list leaves the window keys', async () => {
+    const store = new OtelLogsStore();
+    expect(store.facetOffer).toBeNull();
+    svc.facetKeys.mockResolvedValueOnce([key('http.route', 5), key('id', 3)]);
+    await store.loadFacetKeys('7');
+    expect(store.facetOffer && [...store.facetOffer]).toEqual([
+      'attr.http.route',
+    ]);
+    svc.facetKeys.mockRejectedValueOnce(new Error('nope'));
+    await store.loadFacetKeys('8');
+    expect(store.facetOffer).toBeNull();
+  });
+
+  test('a list asked for another project is dropped', async () => {
+    const store = new OtelLogsStore();
+    let answer!: (v: unknown) => void;
+    svc.facetKeys.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const first = store.loadFacetKeys('7');
+    svc.facetKeys.mockResolvedValueOnce([key('http.method', 4)]);
+    await store.loadFacetKeys('8');
+    answer([key('http.route', 5)]);
+    await first;
+    expect(store.facetOffer && [...store.facetOffer]).toEqual([
+      'attr.http.method',
+    ]);
   });
 });
