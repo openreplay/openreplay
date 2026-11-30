@@ -35,9 +35,11 @@ var autocompleteSources = map[string]string{
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// Autocomplete suggests the most frequent values of one property that start
-// with q. An empty source targets the native columns (ServiceName, ScopeName,
-// ...); log / resource / scope target the attribute with that key.
+// Autocomplete suggests the most frequent values of one property matching q:
+// first the values starting with q, then, if those do not fill
+// autocompleteLimit, the values merely containing it. An empty source targets
+// the native columns (ServiceName, ScopeName, ...); log / resource / scope
+// target the attribute with that key.
 //
 // With neither source nor propertyName, it searches q across the saved views
 // of the user and the keys and values of every attribute instead, see
@@ -62,17 +64,22 @@ func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, userID ui
 	qp.Set("source", src)
 	qp.Set("key", propertyName)
 	qp.Set("limit", autocompleteLimit)
-	where := "ProjectId = @projectId AND Source = @source AND AttributeKey = @key"
+	where := "av.ProjectId = @projectId AND av.Source = @source AND av.AttributeKey = @key"
+	order := "Occurrences DESC"
 	if q != "" {
-		qp.Set("q", likeEscaper.Replace(q)+"%")
-		where += " AND AttributeValue LIKE @q"
+		escaped := likeEscaper.Replace(q)
+		qp.Set("prefix", escaped+"%")
+		qp.Set("contains", "%"+escaped+"%")
+		where += " AND av.AttributeValue LIKE @contains"
+		// values starting with q come first, the others only fill what is left
+		order = "av.AttributeValue LIKE @prefix DESC, " + order
 	}
 	query := `
-		SELECT '' AS Source, '' AS AttributeKey, AttributeValue, sum(Count) AS Occurrences
-		FROM otel.logs_attribute_values
+		SELECT '', '', av.AttributeValue, sum(av.Count) AS Occurrences
+		FROM otel.logs_attribute_values AS av
 		WHERE ` + where + `
-		GROUP BY AttributeValue
-		ORDER BY Occurrences DESC
+		GROUP BY av.AttributeValue
+		ORDER BY ` + order + `
 		LIMIT @limit`
 	return l.autocompleteRows(ctx, query, qp)
 }
@@ -129,29 +136,29 @@ func (l *logsImpl) searchAttributes(ctx context.Context, projectID uint32, words
 	qp := filters.NewParams()
 	qp.Set("projectId", projectID)
 	qp.Set("limit", autocompleteLimit)
-	keyWhere, valueWhere := "ProjectId = @projectId", "ProjectId = @projectId"
+	keyWhere, valueWhere := "av.ProjectId = @projectId", "av.ProjectId = @projectId"
 	for i, w := range words {
 		name := fmt.Sprintf("w%d", i)
 		qp.Set(name, "%"+likeEscaper.Replace(w)+"%")
-		keyWhere += fmt.Sprintf(" AND AttributeKey ILIKE @%s", name)
-		valueWhere += fmt.Sprintf(" AND AttributeValue ILIKE @%s", name)
+		keyWhere += fmt.Sprintf(" AND av.AttributeKey ILIKE @%s", name)
+		valueWhere += fmt.Sprintf(" AND av.AttributeValue ILIKE @%s", name)
 	}
 
 	keys, err := l.autocompleteRows(ctx, `
-		SELECT toString(Source), toString(AttributeKey), '' AS AttributeValue, sum(Count) AS Occurrences
-		FROM otel.logs_attribute_values
+		SELECT toString(av.Source), toString(av.AttributeKey), '', sum(av.Count) AS Occurrences
+		FROM otel.logs_attribute_values AS av
 		WHERE `+keyWhere+`
-		GROUP BY Source, AttributeKey
+		GROUP BY av.Source, av.AttributeKey
 		ORDER BY Occurrences DESC
 		LIMIT @limit`, qp)
 	if err != nil {
 		return nil, err
 	}
 	values, err := l.autocompleteRows(ctx, `
-		SELECT toString(Source), toString(AttributeKey), AttributeValue, sum(Count) AS Occurrences
-		FROM otel.logs_attribute_values
+		SELECT toString(av.Source), toString(av.AttributeKey), av.AttributeValue, sum(av.Count) AS Occurrences
+		FROM otel.logs_attribute_values AS av
 		WHERE `+valueWhere+`
-		GROUP BY Source, AttributeKey, AttributeValue
+		GROUP BY av.Source, av.AttributeKey, av.AttributeValue
 		ORDER BY Occurrences DESC
 		LIMIT @limit`, qp)
 	if err != nil {
@@ -196,12 +203,12 @@ func (l *logsImpl) FacetsList(ctx context.Context, projectID uint32) ([]Facet, e
 	qp.Set("maxDistinct", facetMaxDistinctValues)
 	qp.Set("maxkeys", facetMaxkeys)
 	query := `
-		SELECT toString(Source),
-		       toString(AttributeKey),
-		       uniq(AttributeValue) AS DistinctValues
-		FROM otel.logs_attribute_values
-		WHERE ProjectId = @projectId
-		GROUP BY Source, AttributeKey
+		SELECT toString(av.Source),
+		       toString(av.AttributeKey),
+		       uniq(av.AttributeValue) AS DistinctValues
+		FROM otel.logs_attribute_values AS av
+		WHERE av.ProjectId = @projectId
+		GROUP BY av.Source, av.AttributeKey
 		HAVING DistinctValues < @maxDistinct
 		ORDER BY DistinctValues DESC
 		LIMIT @maxkeys`
