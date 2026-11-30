@@ -9,6 +9,8 @@ export const OTEL_LOGS_LIMITS = {
   maxKeyLength: 256,
   defaultPageSize: 100,
   maxPageSize: 500,
+  /** words of a typed search the autocomplete reads */
+  maxSuggestWords: 8,
 } as const;
 
 /** `openreplay.*` attribute keys are internal and rejected by the API. */
@@ -138,6 +140,15 @@ export interface OtelFacetKey {
   distinctValues: number;
 }
 
+/** A row matching typed text: a saved view (key = id, value = name), a key
+    (no value) or a value under its key. */
+export interface OtelSuggestion {
+  source: 'view' | 'log_global' | 'resource' | 'scope' | 'log';
+  key: string;
+  value?: string;
+  count?: number;
+}
+
 /** A saved Logs view; `data` is the page's own payload, kept as is. */
 export interface OtelLogViewRecord {
   searchId: string;
@@ -162,6 +173,40 @@ export default class OtelLogsService extends BaseService {
   /** The keys Choose facets can offer, with their value counts. */
   facetKeys = async (): Promise<OtelFacetKey[]> => {
     const r = await this.client.get('/PROJECT_ID/logs/facets');
+    const { data } = await r.json();
+    return Array.isArray(data) ? data : [];
+  };
+
+  /** Views, keys and values holding every word of `q`, across the project. */
+  suggest = async (
+    q: string,
+    signal?: AbortSignal,
+  ): Promise<OtelSuggestion[]> => {
+    const r = await this.client.get(
+      '/PROJECT_ID/logs/autocomplete',
+      { q },
+      undefined,
+      undefined,
+      signal,
+    );
+    const { data } = await r.json();
+    return Array.isArray(data) ? data : [];
+  };
+
+  /** Values of one key containing `q`, those starting with it first. */
+  suggestValues = async (
+    source: 'log_global' | 'resource' | 'log',
+    propertyName: string,
+    q: string,
+    signal?: AbortSignal,
+  ): Promise<OtelValueCount[]> => {
+    const r = await this.client.get(
+      '/PROJECT_ID/logs/autocomplete',
+      { q, source, propertyName },
+      undefined,
+      undefined,
+      signal,
+    );
     const { data } = await r.json();
     return Array.isArray(data) ? data : [];
   };

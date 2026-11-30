@@ -3201,5 +3201,7 @@
   "Format JSON": "格式化 JSON",
   "Save as new": "另存为新视图",
   "Couldn't save the view": "无法保存视图",
-  "Couldn't delete the view": "无法删除视图"
+  "Couldn't delete the view": "无法删除视图",
+  "{{key}} is {{value}}": "{{key}} 是 {{value}}",
+  "Values": "值"
 }

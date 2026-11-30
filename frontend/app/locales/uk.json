@@ -3428,5 +3428,7 @@
   "Format JSON": "Форматувати JSON",
   "Save as new": "Зберегти як нове",
   "Couldn't save the view": "Не вдалося зберегти подання",
-  "Couldn't delete the view": "Не вдалося видалити подання"
+  "Couldn't delete the view": "Не вдалося видалити подання",
+  "{{key}} is {{value}}": "{{key}}: {{value}}",
+  "Values": "Значення"
 }

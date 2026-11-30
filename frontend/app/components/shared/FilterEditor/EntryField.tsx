@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { FilterPanel } from './FilterPanel';
-import type { FreeTextOffer } from './FilterPicker';
+import type { FoundSource, FreeTextOffer } from './FilterPicker';
 import { TorchRing } from './TorchRing';
 import './filter-bar.css';
 import type { CatalogueEntry } from './types';
@@ -31,6 +31,7 @@ export interface EntryFieldProps {
       drawer, where the rules are edited */
   opens?: { onOpen: () => void; summary?: ReactNode; count?: number };
   freeText?: FreeTextOffer;
+  found?: FoundSource;
 }
 
 /** The search field under a page title; typing opens the catalogue. */
@@ -44,6 +45,7 @@ export function EntryField({
   after,
   opens,
   freeText,
+  found,
 }: EntryFieldProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -170,6 +172,7 @@ export function EntryField({
           hideSearch
           commitRef={commitRef}
           freeText={freeText}
+          found={found}
           onClose={close}
           onPick={(e) => {
             onPick(e);

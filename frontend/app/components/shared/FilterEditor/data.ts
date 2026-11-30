@@ -28,6 +28,12 @@ export interface ValueSource {
     query: string,
     signal: AbortSignal,
   ) => Promise<ValueOption[]>;
+  /** values the first list misses, found by the typed text */
+  search?: (
+    filter: SearchFilter,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<ValueOption[]>;
   shareLabel?: (pct: number) => string;
   /** the most values one rule holds */
   limit?: number;
@@ -103,6 +109,10 @@ export function useValueOptions(
   const { entry } = filter;
   const [found, setFound] = useState<ValueOption[] | null>(null);
   const [own, setOwn] = useState<ValueOption[] | null>(null);
+  const [searched, setSearched] = useState<{
+    q: string;
+    list: ValueOption[];
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const q = query.trim();
 
@@ -124,6 +134,20 @@ export function useValueOptions(
       .finally(() => !ctl.signal.aborted && setLoading(false));
     return () => ctl.abort();
   }, [open, entry.id, source]);
+
+  useEffect(() => {
+    if (!open || entry.options || !q || !source?.search) return undefined;
+    const ctl = new AbortController();
+    const handle = setTimeout(() => {
+      source.search!(filter, q, ctl.signal)
+        .then((list) => !ctl.signal.aborted && setSearched({ q, list }))
+        .catch(() => !ctl.signal.aborted && setSearched({ q, list: [] }));
+    }, 300);
+    return () => {
+      clearTimeout(handle);
+      ctl.abort();
+    };
+  }, [open, q, entry.id, source]);
 
   useEffect(() => {
     if (!open || entry.options || !q || source) {
@@ -171,15 +195,17 @@ export function useValueOptions(
   }
   if (source) {
     const lower = q.toLowerCase();
-    return {
-      options: (own ?? []).filter(
-        (o) =>
-          !lower ||
-          o.label.toLowerCase().includes(lower) ||
-          o.value.toLowerCase().includes(lower),
-      ),
-      loading,
-    };
+    const mine = (own ?? []).filter(
+      (o) =>
+        !lower ||
+        o.label.toLowerCase().includes(lower) ||
+        o.value.toLowerCase().includes(lower),
+    );
+    const more =
+      q && searched?.q === q
+        ? searched.list.filter((o) => !mine.some((m) => m.value === o.value))
+        : [];
+    return { options: [...mine, ...more], loading };
   }
   if (hints?.length) {
     const lower = q.toLowerCase();

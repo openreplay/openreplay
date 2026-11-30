@@ -12,6 +12,7 @@ import { Settings } from 'luxon';
 import {
   DEFAULT_LOG_PRESET,
   NO_SERVICE,
+  VALUE_CATEGORY,
   bodyOf,
   clockLabel,
   describeText,
@@ -37,6 +38,9 @@ import {
   rulesToFilter,
   sameLogDay,
   sameRules,
+  suggestQuery,
+  suggestionEntries,
+  suggestionSource,
   textSearchLimit,
   textTerms,
   valueLabel,
@@ -1157,6 +1161,17 @@ describe('OtelLogsStore page model', () => {
     expect(store.ruleList).toHaveLength(2);
   });
 
+  test('a value picked in the search joins its key', () => {
+    store.setTerm('service', 'web', 'isNot', true);
+    store.addTerm('service', 'api');
+    store.addTerm('service', 'web');
+    store.addTerm('service', 'web');
+    expect(store.ruleList).toEqual([
+      { name: 'service', operator: 'is', value: ['api', 'web'] },
+    ]);
+    expect(store.restCollapsed).toBe(false);
+  });
+
   test('a link opens its line, asked for at its time when not held', async () => {
     svc.search.mockClear();
     const line = { id: 'x1', timestamp: '1700000000123456789' };
@@ -1234,5 +1249,56 @@ describe('the project key list', () => {
     expect(store.facetOffer && [...store.facetOffer]).toEqual([
       'attr.http.method',
     ]);
+  });
+});
+
+describe('autocomplete', () => {
+  const t = ((k: string, o?: Record<string, string>) =>
+    k.replace(/{{(\w+)}}/g, (_, n) => o?.[n] ?? '')) as any;
+
+  test('rows become the keys and values the page filters on', () => {
+    const entries = suggestionEntries(t, [
+      { source: 'view', key: 'v1', value: 'Checkout errors' },
+      { source: 'log_global', key: 'ServiceName', count: 9 },
+      { source: 'resource', key: 'service.name', count: 9 },
+      { source: 'log_global', key: 'ScopeName', count: 9 },
+      { source: 'scope', key: 'lib', count: 3 },
+      { source: 'log', key: 'openreplay.session.id', count: 3 },
+      { source: 'resource', key: 'k8s.pod.name', count: 2 },
+      { source: 'log_global', key: 'ServiceName', value: 'checkout', count: 5 },
+      { source: 'resource', key: 'service.name', value: 'checkout', count: 5 },
+      { source: 'log', key: 'host', value: 'checkout-1', count: 1 },
+    ]);
+    expect(entries.map((e) => [e.id, e.displayName, e.category])).toEqual([
+      ['log.service', 'Service', 'log'],
+      ['log.res.k8s.pod.name', 'Pod', 'log'],
+      ['logvalue.service=checkout', 'Service is checkout', VALUE_CATEGORY],
+      ['logvalue.attr.host=checkout-1', 'host is checkout-1', VALUE_CATEGORY],
+    ]);
+    expect(entries[3].name).toBe('attr.host');
+    expect(entries[3].source.value).toEqual(['checkout-1']);
+  });
+
+  test('a key asks for its values where the API keeps them', () => {
+    expect(suggestionSource('service')).toEqual({
+      source: 'log_global',
+      name: 'ServiceName',
+    });
+    expect(suggestionSource('res.k8s.pod.name')).toEqual({
+      source: 'resource',
+      name: 'k8s.pod.name',
+    });
+    expect(suggestionSource('attr.host')).toEqual({
+      source: 'log',
+      name: 'host',
+    });
+    expect(suggestionSource('message')).toBeNull();
+  });
+
+  test('typed text goes as up to 8 words, without quotes', () => {
+    expect(suggestQuery('  "gateway timeout"  ')).toBe('gateway timeout');
+    expect(suggestQuery('a b c d e f g h i j')).toBe('a b c d e f g h');
+    expect(suggestQuery(' " ')).toBeNull();
+    expect(suggestQuery('x'.repeat(501))).toBeNull();
   });
 });

@@ -3350,5 +3350,7 @@
   "Format JSON": "Formater le JSON",
   "Save as new": "Enregistrer comme nouvelle",
   "Couldn't save the view": "Impossible d'enregistrer la vue",
-  "Couldn't delete the view": "Impossible de supprimer la vue"
+  "Couldn't delete the view": "Impossible de supprimer la vue",
+  "{{key}} is {{value}}": "{{key}} est {{value}}",
+  "Values": "Valeurs"
 }
