@@ -85,13 +85,16 @@ func (h *handlersImpl) facetsList(ctx *api.RequestContext) (any, int, error) {
 // @Description Suggests the most frequent values of a native column (empty
 //
 //	source) or of an attribute (source = log / resource / scope) starting
-//	with the optional `q` prefix.
+//	with the optional `q` prefix. Without source and propertyName, searches
+//	the words of `q` across every attribute and returns the matching
+//	attribute keys (source / key) followed by the matching values
+//	(source / key / value).
 //
 // @Tags Logs
 // @Param project path uint true "Project ID"
-// @Param propertyName query string true "Column name or attribute key"
+// @Param propertyName query string false "Column name or attribute key, empty to search across attributes"
 // @Param source query string false "Attribute source (log/resource/scope), empty for native columns"
-// @Param q query string false "Value prefix"
+// @Param q query string false "Value prefix, or search words when propertyName is empty"
 // @Router /{project}/logs/autocomplete [get]
 func (h *handlersImpl) autocomplete(ctx *api.RequestContext) (any, int, error) {
 	projectID, err := ctx.GetProjectID()

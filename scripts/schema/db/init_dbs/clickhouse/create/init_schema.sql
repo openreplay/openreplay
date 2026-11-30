@@ -1118,7 +1118,7 @@ FROM otel.logs
         arrayMap((k, v) -> ('scope', toString(k), v), mapKeys(ScopeAttributes), mapValues(ScopeAttributes)),
         arrayMap((k, v) -> ('log', toString(k), v), mapKeys(LogAttributes), mapValues(LogAttributes))
                     ) AS Attr
-WHERE notEmpty(Attr.3)
+WHERE notEmpty(Attr.3) AND NOT startsWith(AttributeKey, 'openreplay.')
 GROUP BY Day, ProjectId, Source, AttributeKey, ValueType, AttributeValue;
 
 CREATE OR REPLACE FUNCTION openreplay_migration_state AS() ->

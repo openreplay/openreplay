@@ -24,7 +24,7 @@ type Logs interface {
 	Histogram(ctx context.Context, projectID uint32, req *HistogramRequest) (*HistogramResponse, error)
 	Facets(ctx context.Context, projectID uint32, req *FacetsRequest) (any, error)
 	FacetsList(ctx context.Context, projectID uint32) ([]Facet, error)
-	Autocomplete(ctx context.Context, projectID uint32, propertyName, source, q string) ([]ValueCount, error)
+	Autocomplete(ctx context.Context, projectID uint32, propertyName, source, q string) ([]AutocompleteRow, error)
 }
 
 type logsImpl struct {

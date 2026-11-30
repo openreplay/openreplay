@@ -67,6 +67,16 @@ type HistogramResponse struct {
 	Buckets []Bucket `json:"buckets"`
 }
 
+// AutocompleteRow is one suggestion. Source and Key are only set by the
+// cross-attribute search, where each row may come from a different attribute;
+// its key suggestions have no Value.
+type AutocompleteRow struct {
+	Source string `json:"source,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Value  string `json:"value,omitempty"`
+	Count  uint64 `json:"count"`
+}
+
 type ValueCount struct {
 	Value string `json:"value"`
 	Count uint64 `json:"count"`
