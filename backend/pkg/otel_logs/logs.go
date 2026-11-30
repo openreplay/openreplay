@@ -10,6 +10,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	"openreplay/backend/pkg/analytics/filters"
+	"openreplay/backend/pkg/analytics/saved_searches"
 	"openreplay/backend/pkg/logger"
 )
 
@@ -24,16 +25,17 @@ type Logs interface {
 	Histogram(ctx context.Context, projectID uint32, req *HistogramRequest) (*HistogramResponse, error)
 	Facets(ctx context.Context, projectID uint32, req *FacetsRequest) (any, error)
 	FacetsList(ctx context.Context, projectID uint32) ([]Facet, error)
-	Autocomplete(ctx context.Context, projectID uint32, propertyName, source, q string) ([]AutocompleteRow, error)
+	Autocomplete(ctx context.Context, projectID uint32, userID uint64, propertyName, source, q string) ([]AutocompleteRow, error)
 }
 
 type logsImpl struct {
-	log  logger.Logger
-	conn driver.Conn
+	log   logger.Logger
+	conn  driver.Conn
+	views saved_searches.LogsViews
 }
 
-func New(log logger.Logger, conn driver.Conn) Logs {
-	return &logsImpl{log: log, conn: conn}
+func New(log logger.Logger, conn driver.Conn, views saved_searches.LogsViews) Logs {
+	return &logsImpl{log: log, conn: conn, views: views}
 }
 
 func readContext(ctx context.Context) context.Context {

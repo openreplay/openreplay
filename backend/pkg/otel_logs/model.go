@@ -69,12 +69,13 @@ type HistogramResponse struct {
 
 // AutocompleteRow is one suggestion. Source and Key are only set by the
 // cross-attribute search, where each row may come from a different attribute;
-// its key suggestions have no Value.
+// its key suggestions have no Value. Rows of source "view" are saved views:
+// Key is the view id, Value its name, and they have no Count.
 type AutocompleteRow struct {
 	Source string `json:"source,omitempty"`
 	Key    string `json:"key,omitempty"`
 	Value  string `json:"value,omitempty"`
-	Count  uint64 `json:"count"`
+	Count  uint64 `json:"count,omitempty"`
 }
 
 type ValueCount struct {

@@ -191,7 +191,8 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
-	logsViewsHandlers, err := saved_searches.NewLogsViewsHandlers(log, cfg, responser, saved_searches.NewLogsViews(log, pgconn), reqValidator)
+	logsViewsService := saved_searches.NewLogsViews(log, pgconn)
+	logsViewsHandlers, err := saved_searches.NewLogsViewsHandlers(log, cfg, responser, logsViewsService, reqValidator)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +338,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
-	otelLogsHandlers, err := otelLogsAPI.NewHandlers(log, requestHandler, otel_logs.New(log, chconn))
+	otelLogsHandlers, err := otelLogsAPI.NewHandlers(log, requestHandler, otel_logs.New(log, chconn, logsViewsService))
 	if err != nil {
 		return nil, err
 	}

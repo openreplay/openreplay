@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,7 +62,12 @@ type SavedSearches interface {
 
 // LogsViews are the saved searches of the logs scope. Their payload is the
 // logs UI state, stored as an opaque JSON object.
-type LogsViews = Store[json.RawMessage]
+type LogsViews interface {
+	Store[json.RawMessage]
+	// SearchByName returns the views visible to the user whose name contains
+	// every one of the words, case-insensitively.
+	SearchByName(ctx context.Context, projectID int, userID uint64, words []string, limit int) ([]SegmentsListItem, error)
+}
 
 type storeImpl[D any] struct {
 	log    logger.Logger
@@ -464,6 +470,43 @@ func (s *storeImpl[D]) Delete(projectID int, userID uint64, isAdmin bool, search
 	}
 
 	return nil
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func (s *storeImpl[D]) SearchByName(ctx context.Context, projectID int, userID uint64, words []string, limit int) ([]SegmentsListItem, error) {
+	args := pgx.NamedArgs{"projectId": projectID, "userId": userID, "scope": s.scope, "limit": limit}
+	q := `
+		SELECT search_id, name, is_public
+		FROM public.saved_searches
+		WHERE project_id = @projectId
+		  AND scope = @scope
+		  AND deleted_at IS NULL
+		  AND is_share = FALSE
+		  AND (user_id = @userId OR is_public)`
+	for i, w := range words {
+		name := fmt.Sprintf("w%d", i)
+		args[name] = "%" + likeEscaper.Replace(w) + "%"
+		q += fmt.Sprintf("\n\t\t  AND name ILIKE @%s", name)
+	}
+	q += `
+		ORDER BY name
+		LIMIT @limit`
+	rows, err := s.pgconn.Query(q, args)
+	if err != nil {
+		s.log.Error(ctx, "search saved searches by name: %v", err)
+		return nil, fmt.Errorf("search saved searches: %w", err)
+	}
+	defer rows.Close()
+	var out []SegmentsListItem
+	for rows.Next() {
+		var item SegmentsListItem
+		if err := rows.Scan(&item.SearchID, &item.Name, &item.IsPublic); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 
 func (s *savedSearchesImpl) ListForFilters(projectID, userID int) ([]SegmentsListItem, error) {

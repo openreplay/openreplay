@@ -86,9 +86,9 @@ func (h *handlersImpl) facetsList(ctx *api.RequestContext) (any, int, error) {
 //
 //	source) or of an attribute (source = log / resource / scope) starting
 //	with the optional `q` prefix. Without source and propertyName, searches
-//	the words of `q` across every attribute and returns the matching
-//	attribute keys (source / key) followed by the matching values
-//	(source / key / value).
+//	the words of `q` and returns the matching saved views (source = view,
+//	key = view id, value = view name), followed by the matching attribute
+//	keys (source / key) and the matching values (source / key / value).
 //
 // @Tags Logs
 // @Param project path uint true "Project ID"
@@ -102,7 +102,8 @@ func (h *handlersImpl) autocomplete(ctx *api.RequestContext) (any, int, error) {
 		return nil, http.StatusBadRequest, err
 	}
 	qv := ctx.Request.URL.Query()
-	resp, err := h.logs.Autocomplete(ctx.Request.Context(), projectID, qv.Get("propertyName"), qv.Get("source"), qv.Get("q"))
+	userID := api.GetUser(ctx.Request).ID
+	resp, err := h.logs.Autocomplete(ctx.Request.Context(), projectID, userID, qv.Get("propertyName"), qv.Get("source"), qv.Get("q"))
 	return h.respond(ctx, resp, err)
 }
 
