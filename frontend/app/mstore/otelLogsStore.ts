@@ -644,10 +644,22 @@ export default class OtelLogsStore {
     ]);
   };
 
-  /** a value picked in the search joins its key's `is` rule */
-  addTerm = (key: string, value: string) => {
+  /** a value picked in the search joins its key's `is` rule; past a limit
+      nothing changes and the limit is returned */
+  addTerm = (key: string, value: string): 'values' | 'rules' | null => {
+    const before = this.rules;
+    const collapsed = this.restCollapsed;
     this.setTerm(key, value, 'is', true);
-    this.restCollapsed = false;
+    const over =
+      this.rules.length > OTEL_LOGS_LIMITS.maxAttributes
+        ? 'rules'
+        : (this.ruleFor(key)?.value?.length ?? 0) >
+            OTEL_LOGS_LIMITS.maxListValues
+          ? 'values'
+          : null;
+    if (over) this.setRules(before, collapsed);
+    else this.restCollapsed = false;
+    return over;
   };
 
   setWindow = (w: LogWindow) => {

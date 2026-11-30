@@ -76,6 +76,7 @@ import {
   type LogsLink,
   VALUE_CATEGORY,
   VIEW_CATEGORY,
+  byteSize,
   catalogue,
   clampWindow,
   clockLabel,
@@ -323,9 +324,21 @@ function LogsPage() {
   );
   const pickEntry = (e: CatalogueEntry) => {
     if (e.category === VIEW_CATEGORY) store.applyView(e.name);
-    else if (e.category === VALUE_CATEGORY)
-      store.addTerm(e.name, String(e.source.value?.[0] ?? ''));
-    else editor.onAdd(entries.find((x) => x.id === e.id) ?? e);
+    else if (e.category === VALUE_CATEGORY) {
+      const over = store.addTerm(e.name, String(e.source.value?.[0] ?? ''));
+      if (over === 'values')
+        toast.info(
+          t('A filter holds up to {{n}} values. Remove one to add another.', {
+            n: OTEL_LOGS_LIMITS.maxListValues,
+          }),
+        );
+      else if (over === 'rules')
+        toast.info(
+          t('A search holds up to {{n}} filters', {
+            n: OTEL_LOGS_LIMITS.maxAttributes,
+          }),
+        );
+    } else editor.onAdd(entries.find((x) => x.id === e.id) ?? e);
   };
   const sentence = (props = editor.properties) =>
     describeRules(t, [], props, 'and');
@@ -361,7 +374,7 @@ function LogsPage() {
       ) => {
         const key = filter.entry.name;
         const at = suggestionSource(key);
-        if (!at) return [];
+        if (!at || byteSize(q) > OTEL_LOGS_LIMITS.maxQueryLength) return [];
         const values = await store.suggestValues(at.source, at.name, q, signal);
         return values.map((v) => ({
           value: v.value,

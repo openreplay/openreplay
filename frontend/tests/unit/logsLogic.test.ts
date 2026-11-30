@@ -1172,6 +1172,19 @@ describe('OtelLogsStore page model', () => {
     expect(store.restCollapsed).toBe(false);
   });
 
+  test('a picked value past a limit changes nothing and says which', () => {
+    const many = Array.from({ length: 50 }, (_, i) => `s${i}`);
+    store.setValues('service', many);
+    expect(store.addTerm('service', 'one more')).toBe('values');
+    expect(store.valuesOn('service')).toEqual(many);
+    store.clearRules();
+    for (let i = 0; i < 20; i++) store.addTerm(`attr.k${i}`, 'v');
+    expect(store.ruleList).toHaveLength(20);
+    expect(store.addTerm('attr.k20', 'v')).toBe('rules');
+    expect(store.ruleList).toHaveLength(20);
+    expect(store.addTerm('attr.k3', 'w')).toBeNull();
+  });
+
   test('a link opens its line, asked for at its time when not held', async () => {
     svc.search.mockClear();
     const line = { id: 'x1', timestamp: '1700000000123456789' };
@@ -1262,6 +1275,8 @@ describe('autocomplete', () => {
       { source: 'log_global', key: 'ServiceName', count: 9 },
       { source: 'resource', key: 'service.name', count: 9 },
       { source: 'log_global', key: 'ScopeName', count: 9 },
+      { source: 'log_global', key: 'SeverityText', value: 'ERROR', count: 4 },
+      { source: 'log', key: '', value: 'x', count: 1 } as any,
       { source: 'scope', key: 'lib', count: 3 },
       { source: 'log', key: 'openreplay.session.id', count: 3 },
       { source: 'resource', key: 'k8s.pod.name', count: 2 },
@@ -1272,8 +1287,12 @@ describe('autocomplete', () => {
     expect(entries.map((e) => [e.id, e.displayName, e.category])).toEqual([
       ['log.service', 'Service', 'log'],
       ['log.res.k8s.pod.name', 'Pod', 'log'],
-      ['logvalue.service=checkout', 'Service is checkout', VALUE_CATEGORY],
-      ['logvalue.attr.host=checkout-1', 'host is checkout-1', VALUE_CATEGORY],
+      ['logvalue.service\u0000checkout', 'Service is checkout', VALUE_CATEGORY],
+      [
+        'logvalue.attr.host\u0000checkout-1',
+        'host is checkout-1',
+        VALUE_CATEGORY,
+      ],
     ]);
     expect(entries[3].name).toBe('attr.host');
     expect(entries[3].source.value).toEqual(['checkout-1']);

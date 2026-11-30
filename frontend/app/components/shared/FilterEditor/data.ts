@@ -110,6 +110,7 @@ export function useValueOptions(
   const [found, setFound] = useState<ValueOption[] | null>(null);
   const [own, setOwn] = useState<ValueOption[] | null>(null);
   const [searched, setSearched] = useState<{
+    id: string;
     q: string;
     list: ValueOption[];
   } | null>(null);
@@ -139,9 +140,10 @@ export function useValueOptions(
     if (!open || entry.options || !q || !source?.search) return undefined;
     const ctl = new AbortController();
     const handle = setTimeout(() => {
+      const id = entry.id;
       source.search!(filter, q, ctl.signal)
-        .then((list) => !ctl.signal.aborted && setSearched({ q, list }))
-        .catch(() => !ctl.signal.aborted && setSearched({ q, list: [] }));
+        .then((list) => !ctl.signal.aborted && setSearched({ id, q, list }))
+        .catch(() => !ctl.signal.aborted && setSearched({ id, q, list: [] }));
     }, 300);
     return () => {
       clearTimeout(handle);
@@ -202,7 +204,7 @@ export function useValueOptions(
         o.value.toLowerCase().includes(lower),
     );
     const more =
-      q && searched?.q === q
+      q && searched?.q === q && searched.id === entry.id
         ? searched.list.filter((o) => !mine.some((m) => m.value === o.value))
         : [];
     return { options: [...mine, ...more], loading };

@@ -513,12 +513,8 @@ export function suggestionKey(
   source: OtelSuggestion['source'],
   name: string,
 ): string | null {
-  if (source === 'log_global')
-    return name === 'ServiceName'
-      ? 'service'
-      : name === 'SeverityText'
-        ? 'level'
-        : null;
+  if (!name) return null;
+  if (source === 'log_global') return name === 'ServiceName' ? 'service' : null;
   if ((source !== 'resource' && source !== 'log') || isInternal(name))
     return null;
   if (source === 'resource' && name === 'service.name') return 'service';
@@ -566,7 +562,7 @@ export function suggestionEntries(
               value: valueLabel(t, key, r.value),
             }),
             {
-              id: `logvalue.${key}=${r.value}`,
+              id: `logvalue.${key}\u0000${r.value}`,
               category: VALUE_CATEGORY,
               value: [r.value],
             },

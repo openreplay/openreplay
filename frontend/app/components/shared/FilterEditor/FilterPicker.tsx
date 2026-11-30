@@ -172,27 +172,39 @@ export function PickerBody({
 
   const groups = useMemo(() => groupCatalogue(entries), [entries]);
   const q = query.trim();
+  const local = useMemo(
+    () => searchCatalogue(query, entries),
+    [query, entries],
+  );
   const found = useFound(q, findMore);
   const matches = useMemo(() => {
-    const local = searchCatalogue(query, entries);
     if (!found.length) return local;
     const ids = new Set(local.map((e) => e.id));
     return [...local, ...found.filter((e) => !ids.has(e.id))];
-  }, [query, entries, found]);
+  }, [local, found]);
   const freeQ = freeText ? q : '';
-  const isExact = (e: CatalogueEntry) =>
-    e.displayName.toLowerCase() === freeQ.toLowerCase();
-  const exact = !!freeQ && matches.some(isExact);
+  // only the page's own entries can name the text: a found row arriving
+  // later must not change what Enter does
+  const named = useMemo(
+    () =>
+      freeQ
+        ? local.filter(
+            (e) => e.displayName.toLowerCase() === freeQ.toLowerCase(),
+          )
+        : [],
+    [local, freeQ],
+  );
+  const exact = named.length > 0;
   const shown = useMemo(
     () =>
       q
         ? exact
-          ? [...matches.filter(isExact), ...matches.filter((e) => !isExact(e))]
+          ? [...named, ...matches.filter((e) => !named.includes(e))]
           : matches
         : cat === ALL
           ? [...entries]
           : entries.filter((e) => e.category === cat),
-    [q, matches, cat, entries, exact],
+    [q, matches, cat, entries, exact, named],
   );
   const freeBlocked = freeQ ? (freeText?.blocked?.(freeQ) ?? null) : null;
   const freeFirst = !!freeQ && !exact;
