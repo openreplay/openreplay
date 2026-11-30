@@ -2,6 +2,7 @@ package projectsapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 
 	"github.com/go-playground/validator/v10"
 )
+
+var errRoleRequired = errors.New("You need a different role to access this resource")
 
 type handlersImpl struct {
 	log           logger.Logger
@@ -58,6 +61,11 @@ func (e *handlersImpl) getConditions(w http.ResponseWriter, r *http.Request) {
 func (e *handlersImpl) postConditions(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
 	bodySize := 0
+
+	if !api.GetUser(r).IsAdmin() {
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusUnauthorized, errRoleRequired, startTime, r.URL.Path, bodySize)
+		return
+	}
 
 	bodyBytes, err := api.ReadBody(e.log, w, r, e.jsonSizeLimit)
 	if err != nil {
