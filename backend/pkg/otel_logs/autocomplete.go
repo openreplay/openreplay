@@ -2,6 +2,7 @@ package otel_logs
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"openreplay/backend/pkg/analytics/filters"
@@ -12,6 +13,8 @@ const (
 	// attributes with more distinct values than this are not offered as facets
 	facetMaxDistinctValues = 500
 	facetMaxkeys           = 100
+	// words of q taken into account by the cross-attribute search
+	autocompleteMaxWords = 8
 )
 
 // autocompleteSources maps the request source to the Source enum of
@@ -30,19 +33,22 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 // Autocomplete suggests the most frequent values of one property that start
 // with q. An empty source targets the native columns (ServiceName, ScopeName,
 // ...); log / resource / scope target the attribute with that key.
-func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, propertyName, source, q string) ([]ValueCount, error) {
+//
+// With neither source nor propertyName, it searches q across the keys and
+// values of every attribute instead, see searchAttributes.
+func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, propertyName, source, q string) ([]AutocompleteRow, error) {
+	if len(q) > maxQueryLength {
+		return nil, invalid("q must not exceed %d characters", maxQueryLength)
+	}
+	if source == "" && propertyName == "" {
+		return l.searchAttributes(ctx, projectID, q)
+	}
 	src, ok := autocompleteSources[source]
 	if !ok {
 		return nil, invalid("unknown source %q", source)
 	}
 	if propertyName == "" || len(propertyName) > maxKeyLength {
 		return nil, invalid("propertyName must be 1..%d characters", maxKeyLength)
-	}
-	if src != "log_global" && strings.HasPrefix(propertyName, internalKeyPrefix) {
-		return nil, invalid("attribute key %q is reserved", propertyName)
-	}
-	if len(q) > maxQueryLength {
-		return nil, invalid("q must not exceed %d characters", maxQueryLength)
 	}
 
 	qp := filters.NewParams()
@@ -56,13 +62,94 @@ func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, propertyN
 		where += " AND AttributeValue LIKE @q"
 	}
 	query := `
-		SELECT AttributeValue, sum(Count) AS Occurrences
+		SELECT '' AS Source, '' AS AttributeKey, AttributeValue, sum(Count) AS Occurrences
 		FROM otel.logs_attribute_values
 		WHERE ` + where + `
 		GROUP BY AttributeValue
 		ORDER BY Occurrences DESC
 		LIMIT @limit`
-	return l.valueCounts(facetContext(ctx), query, qp)
+	return l.autocompleteRows(ctx, query, qp)
+}
+
+// searchAttributes searches q across every attribute of the project and
+// returns two sections, each ordered by occurrences and together capped at
+// autocompleteLimit. Each section gets half of the limit; when one has fewer
+// matches than its half, the other takes the unused room.
+//
+//  1. the attribute keys containing every word of q (rows without value);
+//  2. the (source, key, value) triples whose value contains every word of q,
+//     whatever the key.
+//
+// Matching is case-insensitive.
+func (l *logsImpl) searchAttributes(ctx context.Context, projectID uint32, q string) ([]AutocompleteRow, error) {
+	words := strings.Fields(q)
+	if len(words) == 0 {
+		return nil, invalid("q is required when propertyName is empty")
+	}
+	if len(words) > autocompleteMaxWords {
+		return nil, invalid("q must not exceed %d words", autocompleteMaxWords)
+	}
+
+	qp := filters.NewParams()
+	qp.Set("projectId", projectID)
+	qp.Set("limit", autocompleteLimit)
+	keyWhere, valueWhere := "ProjectId = @projectId", "ProjectId = @projectId"
+	for i, w := range words {
+		name := fmt.Sprintf("w%d", i)
+		qp.Set(name, "%"+likeEscaper.Replace(w)+"%")
+		keyWhere += fmt.Sprintf(" AND AttributeKey ILIKE @%s", name)
+		valueWhere += fmt.Sprintf(" AND AttributeValue ILIKE @%s", name)
+	}
+
+	keys, err := l.autocompleteRows(ctx, `
+		SELECT toString(Source), toString(AttributeKey), '' AS AttributeValue, sum(Count) AS Occurrences
+		FROM otel.logs_attribute_values
+		WHERE `+keyWhere+`
+		GROUP BY Source, AttributeKey
+		ORDER BY Occurrences DESC
+		LIMIT @limit`, qp)
+	if err != nil {
+		return nil, err
+	}
+	values, err := l.autocompleteRows(ctx, `
+		SELECT toString(Source), toString(AttributeKey), AttributeValue, sum(Count) AS Occurrences
+		FROM otel.logs_attribute_values
+		WHERE `+valueWhere+`
+		GROUP BY Source, AttributeKey, AttributeValue
+		ORDER BY Occurrences DESC
+		LIMIT @limit`, qp)
+	if err != nil {
+		return nil, err
+	}
+	keys, values = splitLimit(keys, values, autocompleteLimit)
+	return append(keys, values...), nil
+}
+
+// splitLimit trims a and b so that together they hold at most limit items:
+// half each, unless one is shorter than its half, in which case the other
+// keeps the room left over.
+func splitLimit[T any](a, b []T, limit int) ([]T, []T) {
+	half := limit / 2
+	maxA := max(limit-half, limit-len(b))
+	maxB := max(half, limit-len(a))
+	return a[:min(len(a), maxA)], b[:min(len(b), maxB)]
+}
+
+func (l *logsImpl) autocompleteRows(ctx context.Context, query string, qp *filters.Params) ([]AutocompleteRow, error) {
+	rows, err := l.conn.Query(facetContext(ctx), query, qp.Args()...)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	defer rows.Close()
+	out := make([]AutocompleteRow, 0)
+	for rows.Next() {
+		var r AutocompleteRow
+		if err := rows.Scan(&r.Source, &r.Key, &r.Value, &r.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, wrapErr(rows.Err())
 }
 
 // FacetsList returns the attributes of a project that have few enough distinct
@@ -70,7 +157,6 @@ func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, propertyN
 func (l *logsImpl) FacetsList(ctx context.Context, projectID uint32) ([]Facet, error) {
 	qp := filters.NewParams()
 	qp.Set("projectId", projectID)
-	qp.Set("internalKeyPrefix", internalKeyPrefix)
 	qp.Set("maxDistinct", facetMaxDistinctValues)
 	qp.Set("maxkeys", facetMaxkeys)
 	query := `
@@ -79,7 +165,6 @@ func (l *logsImpl) FacetsList(ctx context.Context, projectID uint32) ([]Facet, e
 		       uniq(AttributeValue) AS DistinctValues
 		FROM otel.logs_attribute_values
 		WHERE ProjectId = @projectId
-		  AND NOT startsWith(AttributeKey, @internalKeyPrefix)
 		GROUP BY Source, AttributeKey
 		HAVING DistinctValues < @maxDistinct
 		ORDER BY DistinctValues DESC
