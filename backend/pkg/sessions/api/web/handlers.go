@@ -22,6 +22,7 @@ import (
 	"openreplay/backend/pkg/conditions"
 	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/flakeid"
+	"openreplay/backend/pkg/frames"
 	"openreplay/backend/pkg/logger"
 	. "openreplay/backend/pkg/messages"
 	"openreplay/backend/pkg/projects"
@@ -408,6 +409,10 @@ func (e *handlersImpl) imagesUploaderHandlerWeb(w http.ResponseWriter, r *http.R
 	// Iterate over uploaded files
 	for _, fileHeaderList := range r.MultipartForm.File {
 		for _, fileHeader := range fileHeaderList {
+			if !frames.IsValidName(fileHeader.Filename) {
+				e.log.Error(r.Context(), "invalid canvas file name: %d bytes", len(fileHeader.Filename))
+				continue
+			}
 			file, err := fileHeader.Open()
 			if err != nil {
 				e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, 0)
