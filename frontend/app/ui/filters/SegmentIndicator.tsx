@@ -99,7 +99,7 @@ export function SegmentIndicator({
             </Button>
           )}
           {edited && !onSaveChanges && onSaveAsNew && (
-            <Button variant="primary" onClick={onSaveAsNew}>
+            <Button variant="primary" loading={saving} onClick={onSaveAsNew}>
               {t('Save as new')}
             </Button>
           )}

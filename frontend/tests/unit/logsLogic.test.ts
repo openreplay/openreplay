@@ -1036,6 +1036,39 @@ describe('OtelLogsStore page model', () => {
     expect(store.views.map((v) => v.id)).toEqual(['b']);
   });
 
+  test('a list asked before a change is asked again, not applied', async () => {
+    svc.listViews.mockResolvedValueOnce([record('a', 1, webRule)]);
+    await store.loadViews('7', me);
+    let answer!: (v: unknown) => void;
+    svc.listViews.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const stale = store.loadViews('7', me);
+    store.applyView('a');
+    svc.deleteView.mockResolvedValueOnce(undefined);
+    svc.listViews.mockResolvedValueOnce([record('b', 2, webRule)]);
+    await store.deleteView();
+    answer([record('a', 1, webRule)]);
+    await stale;
+    await Promise.resolve();
+    expect(store.views.map((v) => v.id)).toEqual(['b']);
+    expect(store.view).toBeNull();
+  });
+
+  test('a second save while one is out is ignored', async () => {
+    svc.listViews.mockResolvedValueOnce([]);
+    await store.loadViews('7', me);
+    store.toggleValue('service', 'web');
+    svc.createView.mockClear();
+    let answer!: (v: unknown) => void;
+    svc.createView.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const first = store.saveView('Web');
+    expect(store.viewSaving).toBe(true);
+    await store.saveView('Web');
+    answer({ searchId: 'n1', name: 'Web' });
+    await first;
+    expect(svc.createView).toHaveBeenCalledTimes(1);
+    expect(store.views.map((v) => v.id)).toEqual(['n1']);
+  });
+
   test('each typed search is a message rule of its own', () => {
     store.searchText('  payment ');
     store.searchText('"gateway timeout"');

@@ -173,6 +173,7 @@ export default class OtelLogsStore {
   private counting = false;
   private viewsSite: string | null = null;
   private viewsSeq = 0;
+  private viewsListing = false;
   private viewer: ViewsViewer | null = null;
   private generation = 0;
   private keysSeq = 0;
@@ -185,6 +186,7 @@ export default class OtelLogsStore {
       | 'counting'
       | 'viewsSite'
       | 'viewsSeq'
+      | 'viewsListing'
       | 'generation'
       | 'keysSeq'
       | 'exportJob'
@@ -195,6 +197,7 @@ export default class OtelLogsStore {
       counting: false,
       viewsSite: false,
       viewsSeq: false,
+      viewsListing: false,
       generation: false,
       keysSeq: false,
       rules: observableRef,
@@ -537,6 +540,7 @@ export default class OtelLogsStore {
     this.views = [];
     this.viewsSite = null;
     this.viewsSeq += 1;
+    this.viewsListing = false;
     this.facetKeys = null;
     this.facetValueCache.clear();
   };
@@ -1106,6 +1110,7 @@ export default class OtelLogsStore {
   /** the project's views, the whole team's; asked again on every visit */
   loadViews = async (siteId: string, viewer: ViewsViewer) => {
     const seq = ++this.viewsSeq;
+    this.viewsListing = true;
     this.viewer = viewer;
     if (this.viewsSite !== siteId) {
       this.viewsSite = siteId;
@@ -1121,7 +1126,15 @@ export default class OtelLogsStore {
       });
     } catch {
       /* no views to offer; the search works without them */
+    } finally {
+      if (seq === this.viewsSeq) this.viewsListing = false;
     }
+  };
+
+  /** a list asked before a change would undo it: ask again */
+  private afterViewChange = () => {
+    if (this.viewsListing && this.viewsSite && this.viewer)
+      void this.loadViews(this.viewsSite, this.viewer);
   };
 
   get view(): LogView | null {
@@ -1155,6 +1168,7 @@ export default class OtelLogsStore {
   };
 
   saveView = async (name: string) => {
+    if (this.viewSaving) return;
     const rules = this.ruleList;
     const site = this.viewsSite;
     this.viewSaving = true;
@@ -1169,6 +1183,7 @@ export default class OtelLogsStore {
         ];
         this.viewId = r.searchId;
       });
+      this.afterViewChange();
     } finally {
       runInAction(() => (this.viewSaving = false));
     }
@@ -1189,6 +1204,7 @@ export default class OtelLogsStore {
           x.id === v.id ? { ...x, rules } : x,
         );
       });
+      this.afterViewChange();
     } finally {
       runInAction(() => (this.viewSaving = false));
     }
@@ -1202,6 +1218,7 @@ export default class OtelLogsStore {
       this.views = this.views.filter((v) => v.id !== id);
       if (this.viewId === id) this.viewId = null;
     });
+    this.afterViewChange();
   };
 
   /* ── ingest keys ───────────────────────────────────────────────────── */

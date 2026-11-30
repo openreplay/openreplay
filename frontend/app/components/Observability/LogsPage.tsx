@@ -498,7 +498,11 @@ function LogsPage() {
             )}
           >
             <span>
-              <Button className="m-fbar__save" onClick={() => setNaming(true)}>
+              <Button
+                className="m-fbar__save"
+                loading={store.viewSaving}
+                onClick={() => setNaming(true)}
+              >
                 {t('Save as view')}
               </Button>
             </span>
