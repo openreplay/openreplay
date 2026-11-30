@@ -829,7 +829,7 @@ func (c *connectorImpl) InsertWebPageEvent(session *sessions.Session, msg *messa
 	}
 	if len(msg.WebVitals) > 0 {
 		webVitals := map[string]interface{}{}
-		if err := json.Unmarshal([]byte(msg.WebVitals), &webVitals); err == nil {
+		if err := json.Unmarshal([]byte(msg.WebVitals), &webVitals); err == nil && jsonFitsClickHouse(webVitals) {
 			for key, value := range webVitals {
 				payload[strings.ToLower(key)] = value
 			}
@@ -1210,7 +1210,7 @@ func (c *connectorImpl) InsertCustom(session *sessions.Session, msg *messages.Cu
 		return fmt.Errorf("can't marshal custom event: %s", err)
 	}
 	customPayload := make(map[string]interface{})
-	if err := json.Unmarshal([]byte(msg.Payload), &customPayload); err != nil {
+	if err := json.Unmarshal([]byte(msg.Payload), &customPayload); err != nil || !jsonFitsClickHouse(customPayload) {
 		customPayload = map[string]interface{}{
 			"payload": msg.Payload,
 		}
@@ -1225,7 +1225,7 @@ func (c *connectorImpl) InsertCustom(session *sessions.Session, msg *messages.Cu
 		session.SessionID,
 		uint16(session.ProjectID),
 		getUUID(msg),
-		msg.Name,
+		cropString(msg.Name),
 		eventTime,
 		eventTime.Unix(),
 		getDistinctID(session),
@@ -1769,9 +1769,14 @@ func cropStringPtr(s *string) *string {
 var noDeleteTime = time.Unix(0, 0)
 
 func UserRow(u *sdkmodel.User) []interface{} {
+	properties := u.PropertiesString()
+	if !jsonFitsClickHouse(u.Properties) {
+		raw, _ := json.Marshal(map[string]string{"payload": properties})
+		properties = string(raw)
+	}
 	return []interface{}{
 		u.ProjectID, u.UserID, u.Email, u.Name, u.FirstName, u.LastName, u.Phone, u.Avatar,
-		u.PropertiesString(), u.GroupID1, u.GroupID2, u.GroupID3, u.GroupID4, u.GroupID5, u.GroupID6,
+		properties, u.GroupID1, u.GroupID2, u.GroupID3, u.GroupID4, u.GroupID5, u.GroupID6,
 		u.SdkEdition, u.SdkVersion, u.CurrentUrl, u.InitialRef, u.RefDomain,
 		u.UtmSource, u.UtmMedium, u.UtmCampaign, u.Country, u.State, u.City, u.OrApiEndpoint,
 		u.CreatedAt, u.FirstEventAt, u.LastSeen, noDeleteTime, uint8(0),
