@@ -47,11 +47,16 @@ func (m *messageReaderImpl) Reset(data []byte) {
 	m.err = nil
 }
 
+func (m *messageReaderImpl) resetMessages() {
+	clear(m.messages)
+	m.messages = m.messages[:0]
+}
+
 func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 	m.listPtr = 0
 	m.index = 0
 	m.count = 0
-	m.messages = m.messages[:0]
+	m.resetMessages()
 	m.broken = false
 	for {
 		// Try to read and decode message type, message size and check range in
@@ -129,7 +134,7 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 				}
 				if m.version < 1 || m.version > 5 {
 					// Unsupported tracker version, reset reader
-					m.messages = m.messages[:0]
+					m.resetMessages()
 					m.reader.SetPointer(0)
 					m.count = 0
 					return nil
