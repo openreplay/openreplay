@@ -1,4 +1,5 @@
 import React from 'react';
+import { observer } from 'mobx-react-lite';
 import { Icon } from 'UI';
 import { Button } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -48,4 +49,4 @@ function BottomButtons({
   );
 }
 
-export default BottomButtons;
+export default observer(BottomButtons);
