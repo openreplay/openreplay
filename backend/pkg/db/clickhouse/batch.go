@@ -81,6 +81,7 @@ func (b *batchImpl) Append(args ...interface{}) error {
 	if b.key != nil {
 		k := b.key(args)
 		if i, ok := b.index[k]; ok {
+			b.bytes += argsLen(args) - argsLen(b.values[i])
 			b.values[i] = args
 			return nil
 		}
@@ -88,9 +89,7 @@ func (b *batchImpl) Append(args ...interface{}) error {
 	}
 	b.values = append(b.values, args)
 	b.counter++
-	for _, v := range args {
-		b.bytes += argLen(v)
-	}
+	b.bytes += argsLen(args)
 	if b.isWebEvents() {
 		now := time.Now()
 		if b.counter == 1 {
@@ -172,12 +171,25 @@ func (b *batchImpl) Send() error {
 	return nil
 }
 
+func argsLen(args []interface{}) int {
+	n := 0
+	for _, v := range args {
+		n += argLen(v)
+	}
+	return n
+}
+
 func argLen(v interface{}) int {
 	switch x := v.(type) {
 	case string:
 		return len(x)
 	case []byte:
 		return len(x)
+	case *string:
+		if x != nil {
+			return len(*x)
+		}
+		return 0
 	default:
 		return 0
 	}

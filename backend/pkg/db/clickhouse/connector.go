@@ -89,6 +89,7 @@ type connectorImpl struct {
 	conn            driver.Conn
 	metrics         database.Database
 	mu              sync.Mutex
+	flushMu         sync.Mutex
 	batchSizeLimit  int
 	batchBytesLimit int
 	batches         map[string]Batch
@@ -108,8 +109,21 @@ type connectorImpl struct {
 
 func (c *connectorImpl) appendTo(name string, args ...interface{}) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.batches[name].Append(args...)
+	b := c.batches[name]
+	err := b.Append(args...)
+	full := c.isFull(b)
+	if full {
+		c.needToFlush = true
+	}
+	c.mu.Unlock()
+	if full {
+		c.flush()
+	}
+	return err
+}
+
+func (c *connectorImpl) isFull(b Batch) bool {
+	return b.Len() >= c.batchSizeLimit || (c.batchBytesLimit > 0 && b.Bytes() >= c.batchBytesLimit)
 }
 
 func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database, batchSizeLimit, batchBytesLimit, workerQueueDepth, sendWorkers int) (Connector, error) {
@@ -236,7 +250,7 @@ func (c *connectorImpl) OnBatchEnd(topic string, partition int32, offset int64) 
 	c.needToFlush = true
 	full := false
 	for _, b := range c.batches {
-		if b.Len() >= c.batchSizeLimit || b.Bytes() >= c.batchBytesLimit {
+		if c.isFull(b) {
 			full = true
 			break
 		}
@@ -253,6 +267,8 @@ func (c *connectorImpl) Commit() error {
 }
 
 func (c *connectorImpl) flush() {
+	c.flushMu.Lock()
+	defer c.flushMu.Unlock()
 	c.mu.Lock()
 	if !c.needToFlush {
 		c.mu.Unlock()
