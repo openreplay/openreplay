@@ -87,3 +87,7 @@
   justify-content: flex-end;
   gap: var(--m-space-3);
 }
+
+.m-viewshare {
+  margin-top: var(--m-space-5);
+}

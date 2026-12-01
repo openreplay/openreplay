@@ -1067,12 +1067,18 @@ describe('OtelLogsStore page model', () => {
     await store.loadViews('7', me);
     store.toggleValue('service', 'web');
     svc.createView.mockResolvedValueOnce({ searchId: 'n1', name: 'Web' });
-    await store.saveView('Web');
+    await store.saveView('Web', false);
     expect(svc.createView).toHaveBeenLastCalledWith({
       name: 'Web',
+      isPublic: false,
       data: { rules: webRule },
     });
-    expect(store.view).toMatchObject({ id: 'n1', name: 'Web', userId: '1' });
+    expect(store.view).toMatchObject({
+      id: 'n1',
+      name: 'Web',
+      userId: '1',
+      isPublic: false,
+    });
     expect(store.viewEdited).toBe(false);
 
     store.toggleValue('service', 'auth');
@@ -1081,6 +1087,7 @@ describe('OtelLogsStore page model', () => {
     await store.updateView();
     expect(svc.updateView).toHaveBeenLastCalledWith('n1', {
       name: 'Web',
+      isPublic: false,
       data: { rules: store.ruleList },
     });
     expect(store.viewEdited).toBe(false);
@@ -1099,6 +1106,10 @@ describe('OtelLogsStore page model', () => {
     store.toggleValue('service', 'auth');
     svc.updateView.mockRejectedValueOnce(new Error('nope'));
     await expect(store.updateView()).rejects.toThrow('nope');
+    expect(svc.updateView).toHaveBeenLastCalledWith(
+      'a',
+      expect.objectContaining({ isPublic: true }),
+    );
     expect(store.view?.rules).toEqual(webRule);
     expect(store.viewEdited).toBe(true);
     expect(store.viewSaving).toBe(false);
@@ -1139,9 +1150,9 @@ describe('OtelLogsStore page model', () => {
     svc.createView.mockClear();
     let answer!: (v: unknown) => void;
     svc.createView.mockReturnValueOnce(new Promise((r) => (answer = r)));
-    const first = store.saveView('Web');
+    const first = store.saveView('Web', true);
     expect(store.viewSaving).toBe(true);
-    await store.saveView('Web');
+    await store.saveView('Web', true);
     answer({ searchId: 'n1', name: 'Web' });
     await first;
     expect(svc.createView).toHaveBeenCalledTimes(1);

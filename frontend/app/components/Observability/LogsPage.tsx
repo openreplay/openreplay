@@ -1033,10 +1033,10 @@ function LogsPage() {
       <SaveViewDialog
         open={naming}
         onCancel={() => setNaming(false)}
-        onSave={(name) => {
+        onSave={(name, shared) => {
           setNaming(false);
           store
-            .saveView(name)
+            .saveView(name, shared)
             .catch(() => toast.error(t("Couldn't save the view")));
         }}
       />
