@@ -10,10 +10,13 @@ export type ImpactLevel = 'High' | 'Medium' | 'Low';
 export interface Issue {
   id: string;
   head: string;
+  /** resolved for the caller: own verdict, else a matched definition, else the
+      legacy "critical" label */
   critical: boolean;
-  /** critical-definitions the server says flagged this issue, with each rule's
-      author; empty until the backend persists the model's verdict */
+  /** critical-definitions the model matched, with each rule's author */
   criticalBy: { definitionId: number; userId: number | null }[];
+  /** carries the legacy "critical" issue label (flags it for everyone) */
+  criticalLabel: boolean;
   /** server-persisted hidden flag (surfaced when viewing hidden/all) */
   hidden: boolean;
   /** server soft-delete flag + timestamp (surfaced when viewing deleted/all) */

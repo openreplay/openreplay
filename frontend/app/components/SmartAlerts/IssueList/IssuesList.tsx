@@ -264,11 +264,7 @@ function IssuesList() {
       render: (r) => (
         <div className="m-issues__title-cell">
           <CriticalToggle
-            state={
-              issuesStore.notCritical[r.id] != null
-                ? 'dismissed'
-                : issuesStore.critState(r.id)
-            }
+            state={issuesStore.critState(r.id)}
             matchedBy={
               issuesStore.matchedRules(r.id).find((x) => !x.mine)?.createdBy
             }
@@ -378,7 +374,7 @@ function IssuesList() {
                     label: t('Rename'),
                     onClick: () => setRenameTarget(r),
                   },
-                  ...(issuesStore.notCritical[r.id] != null
+                  ...(issuesStore.critState(r.id) === 'dismissed'
                     ? [
                         {
                           key: 'restoreCritical',

@@ -66,8 +66,7 @@ function IssueActions({
     (int: any) => int.name === 'linear',
   );
   const ticket = issuesStore.tickets[issue.id];
-  const muted = issuesStore.notCritical[issue.id] != null;
-  const state = muted ? 'dismissed' : issuesStore.critState(issue.id);
+  const state = issuesStore.critState(issue.id);
   const matchedBy = issuesStore
     .matchedRules(issue.id)
     .find((r) => !r.mine)?.createdBy;
