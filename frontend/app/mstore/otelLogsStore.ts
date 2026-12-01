@@ -515,6 +515,18 @@ export default class OtelLogsStore {
       signal,
     );
 
+  /** typed text across the project's views, keys and values */
+  suggest = (q: string, signal?: AbortSignal) =>
+    otelLogsService.suggest(q, signal);
+
+  /** values of one key across the project, for typing in its value list */
+  suggestValues = (
+    source: 'log_global' | 'resource' | 'log',
+    name: string,
+    q: string,
+    signal?: AbortSignal,
+  ) => otelLogsService.suggestValues(source, name, q, signal);
+
   /** Drops results and filters, e.g. on project switch. */
   reset = () => {
     this.controller?.abort();
@@ -630,6 +642,24 @@ export default class OtelLogsStore {
       ...this.rules,
       { ...logFilter('message', this.labelOf('message')), value: [value] },
     ]);
+  };
+
+  /** a value picked in the search joins its key's `is` rule; past a limit
+      nothing changes and the limit is returned */
+  addTerm = (key: string, value: string): 'values' | 'rules' | null => {
+    const before = this.rules;
+    const collapsed = this.restCollapsed;
+    this.setTerm(key, value, 'is', true);
+    const over =
+      this.rules.length > OTEL_LOGS_LIMITS.maxAttributes
+        ? 'rules'
+        : (this.ruleFor(key)?.value?.length ?? 0) >
+            OTEL_LOGS_LIMITS.maxListValues
+          ? 'values'
+          : null;
+    if (over) this.setRules(before, collapsed);
+    else this.restCollapsed = false;
+    return over;
   };
 
   setWindow = (w: LogWindow) => {

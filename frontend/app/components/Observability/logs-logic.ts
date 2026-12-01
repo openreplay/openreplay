@@ -10,6 +10,7 @@ import {
   type OtelFacetKey,
   type OtelFacetsResponse,
   type OtelLog,
+  type OtelSuggestion,
   otelLogTimeMs,
   otelSeverityLevel,
 } from 'App/services/OtelLogsService';
@@ -447,6 +448,7 @@ const VALUE_OPS = [
 export const LOG_CATEGORY = 'log';
 export const ATTR_CATEGORY = 'log_attrs';
 export const VIEW_CATEGORY = 'log_views';
+export const VALUE_CATEGORY = 'log_values';
 
 export function logFilter(
   key: string,
@@ -502,6 +504,76 @@ export function catalogue(
     ...keys('log').map((k) => logFilter(`attr.${k}`, keyLabel(t, `attr.${k}`))),
   ];
   return filters.map(entryFromFilter);
+}
+
+/* ── autocomplete ───────────────────────────────────────────────────────── */
+
+/** the page's key for an autocomplete row; null where the page has no filter */
+export function suggestionKey(
+  source: OtelSuggestion['source'],
+  name: string,
+): string | null {
+  if (!name) return null;
+  if (source === 'log_global') return name === 'ServiceName' ? 'service' : null;
+  if ((source !== 'resource' && source !== 'log') || isInternal(name))
+    return null;
+  if (source === 'resource' && name === 'service.name') return 'service';
+  return keyOf(source, name);
+}
+
+/** where the autocomplete finds a key's values */
+export function suggestionSource(
+  key: string,
+): { source: 'log_global' | 'resource' | 'log'; name: string } | null {
+  if (key === 'service') return { source: 'log_global', name: 'ServiceName' };
+  const scope = scopeOfKey(key);
+  return scope ? { source: scope, name: nameOfKey(key) } : null;
+}
+
+/** typed text as the autocomplete takes it: up to 8 words, no quotes */
+export function suggestQuery(text: string): string | null {
+  const q = text
+    .replace(/"/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, OTEL_LOGS_LIMITS.maxSuggestWords)
+    .join(' ');
+  return q && byteSize(q) <= OTEL_LOGS_LIMITS.maxQueryLength ? q : null;
+}
+
+/** Autocomplete rows as picker entries, in the API's order: keys, then
+    values as `Service is checkout`. Views are matched on the page. */
+export function suggestionEntries(
+  t: TFunction,
+  rows: readonly OtelSuggestion[],
+): CatalogueEntry[] {
+  const seen = new Set<string>();
+  const out: CatalogueEntry[] = [];
+  for (const r of rows) {
+    const key = r.source === 'view' ? null : suggestionKey(r.source, r.key);
+    if (!key) continue;
+    const label = keyLabel(t, key);
+    const entry = entryFromFilter(
+      r.value
+        ? logFilter(
+            key,
+            t('{{key}} is {{value}}', {
+              key: label,
+              value: valueLabel(t, key, r.value),
+            }),
+            {
+              id: `logvalue.${key}\u0000${r.value}`,
+              category: VALUE_CATEGORY,
+              value: [r.value],
+            },
+          )
+        : logFilter(key, label),
+    );
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    out.push(entry);
+  }
+  return out;
 }
 
 /* ── rules → the API filter ─────────────────────────────────────────────── */

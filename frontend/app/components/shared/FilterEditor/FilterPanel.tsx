@@ -11,7 +11,11 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-import { type FreeTextOffer, PickerBody } from './FilterPicker';
+import {
+  type FoundSource,
+  type FreeTextOffer,
+  PickerBody,
+} from './FilterPicker';
 import './filter-panel.css';
 import type { CatalogueEntry } from './types';
 
@@ -27,6 +31,7 @@ export interface FilterPanelProps {
   hideSearch?: boolean;
   commitRef?: MutableRefObject<(() => void) | null>;
   freeText?: FreeTextOffer;
+  found?: FoundSource;
   anchorRef?: RefObject<HTMLElement | null>;
   placeholder?: string;
   kind?: 'all' | 'event' | 'group';
@@ -46,6 +51,7 @@ export function FilterPanel({
   hideSearch,
   commitRef,
   freeText,
+  found,
   anchorRef,
   placeholder,
   kind = 'all',
@@ -175,6 +181,7 @@ export function FilterPanel({
         hideSearch={hideSearch}
         commitRef={commitRef}
         freeText={freeText}
+        found={found}
         placeholder={placeholder ?? t('Search filters and group properties')}
       />
     </div>

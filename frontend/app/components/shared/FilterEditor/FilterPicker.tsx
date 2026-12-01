@@ -92,6 +92,35 @@ export interface FreeTextOffer {
   blocked?: (text: string) => string | null;
 }
 
+/** entries a page finds for typed text itself, drawn after the local matches */
+export type FoundSource = (
+  text: string,
+  signal: AbortSignal,
+) => Promise<CatalogueEntry[]>;
+
+const NONE: CatalogueEntry[] = [];
+
+function useFound(q: string, search?: FoundSource): CatalogueEntry[] {
+  const [found, setFound] = useState<{
+    q: string;
+    entries: CatalogueEntry[];
+  } | null>(null);
+  useEffect(() => {
+    if (!search || !q) return undefined;
+    const ctl = new AbortController();
+    const handle = window.setTimeout(() => {
+      search(q, ctl.signal)
+        .then((entries) => !ctl.signal.aborted && setFound({ q, entries }))
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      window.clearTimeout(handle);
+      ctl.abort();
+    };
+  }, [q, search]);
+  return found?.q === q ? found.entries : NONE;
+}
+
 export interface FilterPickerProps {
   entries: readonly CatalogueEntry[];
   taken?: readonly string[];
@@ -113,6 +142,7 @@ export interface PickerBodyProps extends Omit<FilterPickerProps, 'children'> {
   hideSearch?: boolean;
   commitRef?: MutableRefObject<(() => void) | null>;
   freeText?: FreeTextOffer;
+  found?: FoundSource;
 }
 
 export function PickerBody({
@@ -132,6 +162,7 @@ export function PickerBody({
   hideSearch = false,
   commitRef,
   freeText,
+  found: findMore,
 }: PickerBodyProps) {
   const { t } = useTranslation();
   const [ownQuery, setOwnQuery] = useState(seed ?? '');
@@ -140,25 +171,40 @@ export function PickerBody({
   const [cat, setCat] = useState<string>(initialCategory ?? ALL);
 
   const groups = useMemo(() => groupCatalogue(entries), [entries]);
-  const matches = useMemo(
+  const q = query.trim();
+  const local = useMemo(
     () => searchCatalogue(query, entries),
     [query, entries],
   );
-  const q = query.trim();
+  const found = useFound(q, findMore);
+  const matches = useMemo(() => {
+    if (!found.length) return local;
+    const ids = new Set(local.map((e) => e.id));
+    return [...local, ...found.filter((e) => !ids.has(e.id))];
+  }, [local, found]);
   const freeQ = freeText ? q : '';
-  const isExact = (e: CatalogueEntry) =>
-    e.displayName.toLowerCase() === freeQ.toLowerCase();
-  const exact = !!freeQ && matches.some(isExact);
+  // only the page's own entries can name the text: a found row arriving
+  // later must not change what Enter does
+  const named = useMemo(
+    () =>
+      freeQ
+        ? local.filter(
+            (e) => e.displayName.toLowerCase() === freeQ.toLowerCase(),
+          )
+        : [],
+    [local, freeQ],
+  );
+  const exact = named.length > 0;
   const shown = useMemo(
     () =>
       q
         ? exact
-          ? [...matches.filter(isExact), ...matches.filter((e) => !isExact(e))]
+          ? [...named, ...matches.filter((e) => !named.includes(e))]
           : matches
         : cat === ALL
           ? [...entries]
           : entries.filter((e) => e.category === cat),
-    [q, matches, cat, entries, exact],
+    [q, matches, cat, entries, exact, named],
   );
   const freeBlocked = freeQ ? (freeText?.blocked?.(freeQ) ?? null) : null;
   const freeFirst = !!freeQ && !exact;

@@ -3201,5 +3201,7 @@
   "Format JSON": "JSON 서식 지정",
   "Save as new": "새로 저장",
   "Couldn't save the view": "뷰를 저장하지 못했습니다",
-  "Couldn't delete the view": "뷰를 삭제하지 못했습니다"
+  "Couldn't delete the view": "뷰를 삭제하지 못했습니다",
+  "{{key}} is {{value}}": "{{key}}: {{value}}",
+  "Values": "값"
 }

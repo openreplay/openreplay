@@ -25,6 +25,7 @@ import { Bookmark, ChartColumn, PanelLeftOpen, Undo2 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import {
   type CSSProperties,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -73,7 +74,9 @@ import {
   LOG_PRESETS,
   type LogLevel,
   type LogsLink,
+  VALUE_CATEGORY,
   VIEW_CATEGORY,
+  byteSize,
   catalogue,
   clampWindow,
   clockLabel,
@@ -97,6 +100,9 @@ import {
   sameLogDay,
   scopeOfKey,
   sessionOf,
+  suggestQuery,
+  suggestionEntries,
+  suggestionSource,
   textSearchLimit,
   toBuckets,
   valueLabel,
@@ -309,6 +315,31 @@ function LogsPage() {
           : null;
     },
   };
+  const findMore = useCallback(
+    async (text: string, signal: AbortSignal) => {
+      const q = suggestQuery(text);
+      return q ? suggestionEntries(t, await store.suggest(q, signal)) : [];
+    },
+    [store, t],
+  );
+  const pickEntry = (e: CatalogueEntry) => {
+    if (e.category === VIEW_CATEGORY) store.applyView(e.name);
+    else if (e.category === VALUE_CATEGORY) {
+      const over = store.addTerm(e.name, String(e.source.value?.[0] ?? ''));
+      if (over === 'values')
+        toast.info(
+          t('A filter holds up to {{n}} values. Remove one to add another.', {
+            n: OTEL_LOGS_LIMITS.maxListValues,
+          }),
+        );
+      else if (over === 'rules')
+        toast.info(
+          t('A search holds up to {{n}} filters', {
+            n: OTEL_LOGS_LIMITS.maxAttributes,
+          }),
+        );
+    } else editor.onAdd(entries.find((x) => x.id === e.id) ?? e);
+  };
   const sentence = (props = editor.properties) =>
     describeRules(t, [], props, 'and');
 
@@ -334,6 +365,20 @@ function LogsPage() {
           value: v.value,
           label: valueLabel(t, key, v.value),
           share: top ? v.count / top : undefined,
+        }));
+      },
+      search: async (
+        filter: { entry: CatalogueEntry },
+        q: string,
+        signal: AbortSignal,
+      ) => {
+        const key = filter.entry.name;
+        const at = suggestionSource(key);
+        if (!at || byteSize(q) > OTEL_LOGS_LIMITS.maxQueryLength) return [];
+        const values = await store.suggestValues(at.source, at.name, q, signal);
+        return values.map((v) => ({
+          value: v.value,
+          label: valueLabel(t, key, v.value),
         }));
       },
       shareLabel: (pct: number) => t('{{pct}}% of the top value', { pct }),
@@ -704,15 +749,12 @@ function LogsPage() {
         {!phone && (
           <EntryField
             taken={[]}
-            onPick={(e) =>
-              e.category === VIEW_CATEGORY
-                ? store.applyView(e.name)
-                : editor.onAdd(e)
-            }
+            onPick={pickEntry}
             hasRules={ruleCount > 0}
             entries={[...viewEntries, ...entries]}
             placeholder={t('Search logs')}
             freeText={textSearch}
+            found={findMore}
           />
         )}
 

@@ -1572,5 +1572,7 @@
   "You": "Siz",
   "Save as new": "Yeni olarak kaydet",
   "Couldn't save the view": "Görünüm kaydedilemedi",
-  "Couldn't delete the view": "Görünüm silinemedi"
+  "Couldn't delete the view": "Görünüm silinemedi",
+  "{{key}} is {{value}}": "{{key}}: {{value}}",
+  "Values": "Değerler"
 }

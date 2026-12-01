@@ -3428,5 +3428,7 @@
   "Format JSON": "Форматировать JSON",
   "Save as new": "Сохранить как новое",
   "Couldn't save the view": "Не удалось сохранить представление",
-  "Couldn't delete the view": "Не удалось удалить представление"
+  "Couldn't delete the view": "Не удалось удалить представление",
+  "{{key}} is {{value}}": "{{key}}: {{value}}",
+  "Values": "Значения"
 }

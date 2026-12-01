@@ -3274,5 +3274,7 @@
   "Format JSON": "Format JSON",
   "Save as new": "Save as new",
   "Couldn't save the view": "Couldn't save the view",
-  "Couldn't delete the view": "Couldn't delete the view"
+  "Couldn't delete the view": "Couldn't delete the view",
+  "{{key}} is {{value}}": "{{key}} is {{value}}",
+  "Values": "Values"
 }

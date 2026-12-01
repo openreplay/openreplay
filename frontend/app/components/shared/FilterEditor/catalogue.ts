@@ -129,6 +129,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   log: 'Log',
   log_attrs: 'Attributes',
   log_views: 'Views',
+  log_values: 'Values',
 };
 
 export const categoryLabel = (key: string): string =>
