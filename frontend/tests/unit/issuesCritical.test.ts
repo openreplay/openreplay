@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import type { RawIssue } from '../../app/components/SmartAlerts/api';
+import { makeIssue } from '../../app/components/SmartAlerts/factories';
+import IssuesStore from '../../app/mstore/issuesStore';
+
+const mockSetIssueCritical = jest.fn<any>(() => Promise.resolve());
+
+jest.mock('../../app/components/SmartAlerts/api', () => ({
+  setIssueCritical: (...args: any[]) => mockSetIssueCritical(...args),
+}));
+jest.mock('../../app/components/DataManagement/Segments/api', () => ({}));
+jest.mock('../../app/components/SmartAlerts/segments/segmentUtils', () => ({
+  summarize: () => '',
+}));
+jest.mock('@/ui/overlays/toast', () => ({
+  toast: { error: jest.fn(), success: jest.fn() },
+}));
+jest.mock('../../app/mstore', () => ({
+  filterStore: { filters: {} },
+  searchStore: {},
+  userStore: { account: { id: 7, name: 'Me' } },
+}));
+
+const ME = 7;
+const TEAMMATE = 9;
+
+const raw = (id: string, over: Partial<RawIssue>): RawIssue => ({
+  issueId: id,
+  issueName: id,
+  impact: 10,
+  critical: false,
+  hidden: false,
+  impactedSessions: 1,
+  count: 1,
+  firstSeen: 0,
+  lastSeen: 0,
+  issueLabels: [],
+  journeyLabels: [],
+  segmentIds: [],
+  ...over,
+});
+
+describe('issuesStore critical state (server resolves `critical` per caller)', () => {
+  let store: IssuesStore;
+
+  beforeEach(() => {
+    mockSetIssueCritical.mockClear();
+    store = new IssuesStore();
+    store.projectId = '1';
+    store.criticalRules = [
+      { id: 1, description: 'checkout fails', createdBy: 'Taha', mine: false },
+      { id: 2, description: 'login fails', createdBy: 'Me', mine: true },
+    ];
+    store.issues = [
+      // my own verdict: nothing else flags it, yet it is critical for me
+      raw('own', { critical: true }),
+      raw('myRule', {
+        critical: true,
+        criticalBy: [{ definitionId: 2, userId: ME }],
+      }),
+      raw('team', {
+        critical: true,
+        criticalBy: [{ definitionId: 1, userId: TEAMMATE }],
+      }),
+      // a teammate's rule flags it, but I said not critical
+      raw('mutedTeam', {
+        critical: false,
+        criticalBy: [{ definitionId: 1, userId: TEAMMATE }],
+      }),
+      raw('mutedLabel', {
+        critical: false,
+        issueLabels: [{ name: 'Critical', ratio: 100 }],
+      }),
+      raw('agent', {
+        critical: true,
+        issueLabels: [{ name: 'Critical', ratio: 100 }],
+      }),
+      raw('plain', {}),
+    ].map(makeIssue);
+  });
+
+  it('reads my own mark as mine after a reload', () => {
+    expect(store.critState('own')).toBe('mine');
+    expect(store.matchedRules('own').map((r) => r.mine)).toEqual([true]);
+  });
+
+  it('reads a match of my description as mine', () => {
+    expect(store.critState('myRule')).toBe('mine');
+  });
+
+  it("reads a teammate's or the agent's flag as team", () => {
+    expect(store.critState('team')).toBe('team');
+    expect(store.critState('agent')).toBe('team');
+    expect(store.matchedRules('team')[0].createdBy).toBe('Taha');
+  });
+
+  it('keeps a muted flag as dismissed after a reload', () => {
+    expect(store.critState('mutedTeam')).toBe('dismissed');
+    expect(store.critState('mutedLabel')).toBe('dismissed');
+    expect(store.matchedRules('mutedTeam')).toEqual([]);
+    expect(store.rulesFor('mutedTeam')[0].createdBy).toBe('Taha');
+  });
+
+  it('leaves an unflagged issue as none', () => {
+    expect(store.critState('plain')).toBe('none');
+  });
+
+  it('mutes and restores a team flag the same way a reload would show it', () => {
+    store.setNotCriticalForMe('team', [], 'not for me');
+    expect(store.critState('team')).toBe('dismissed');
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'team',
+      false,
+      [],
+      'not for me',
+    );
+
+    store.restoreCritical('team');
+    expect(store.critState('team')).toBe('team');
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'team',
+      true,
+      [],
+      '',
+    );
+  });
+
+  it('drops my own mark to none when muted, since nothing else flags it', () => {
+    store.setNotCriticalForMe('own');
+    expect(store.critState('own')).toBe('none');
+  });
+});
