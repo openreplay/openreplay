@@ -210,16 +210,24 @@ func (s *cardsImpl) GetAllPaginated(projectID int, userID uint64, filters CardLi
 		}
 	}
 	joinClause := "JOIN public.users u ON m.user_id = u.user_id"
+	params["userId"] = userID
 	if ids := filters.GetDashboardIDs(); len(ids) > 0 {
 		conds = append(conds, dashboardFilterCond)
 		params["dashboardIds"] = ids
-		params["userId"] = userID
-	}
-	if filters.IsMine() {
-		conds = append(conds, "m.user_id = @userId")
-		params["userId"] = userID
 	}
 	conds = append(conds, "m.deleted_at IS NULL")
+
+	var counts CardListCounts
+	countsQuery := buildCountsQuery(joinClause, "WHERE "+strings.Join(conds, " AND "))
+	if err := s.pgconn.QueryRow(countsQuery, params).Scan(&counts.All, &counts.Mine); err != nil {
+		return nil, fmt.Errorf("count cards: %w", err)
+	}
+	total := counts.All
+	if filters.IsMine() {
+		conds = append(conds, "m.user_id = @userId")
+		total = counts.Mine
+	}
+
 	where := "WHERE " + strings.Join(conds, " AND ")
 	order := fmt.Sprintf("ORDER BY %s %s", sort.GetSQLField(), sort.GetSQLOrder())
 	params["limit"] = limit
@@ -230,29 +238,14 @@ func (s *cardsImpl) GetAllPaginated(projectID int, userID uint64, filters CardLi
 	if err != nil {
 		return nil, fmt.Errorf("get paginated: %w", err)
 	}
-	// Columns are mapped to struct fields by name via the db tags.
-	scanned, err := pgx.CollectRows(rows, pgx.RowToStructByName[cardListRow])
+	cards, err := pgx.CollectRows(rows, pgx.RowToStructByName[CardListItem])
 	if err != nil {
 		return nil, fmt.Errorf("scan paginated cards: %w", err)
 	}
-	cards := make([]CardListItem, 0, len(scanned))
-	var total int
-	for _, r := range scanned {
-		cards = append(cards, r.CardListItem)
-		total = r.TotalCount
+	if cards == nil {
+		cards = []CardListItem{}
 	}
-
-	// The window count is only present when at least one row matched; when
-	// paging past the end, fall back to a plain COUNT so total stays correct.
-	// NamedArgs only binds the placeholders present in the query, so the
-	// unused limit/offset entries are simply ignored here.
-	if len(cards) == 0 && offset > 0 {
-		countQuery := fmt.Sprintf("SELECT COUNT(*) FROM public.metrics m %s %s", joinClause, where)
-		if err := s.pgconn.QueryRow(countQuery, params).Scan(&total); err != nil {
-			return nil, fmt.Errorf("count cards: %w", err)
-		}
-	}
-	return &GetCardsResponsePaginated{Cards: cards, Total: total}, nil
+	return &GetCardsResponsePaginated{Cards: cards, Total: total, Counts: counts}, nil
 }
 
 const dashboardFilterCond = `EXISTS (SELECT 1
@@ -266,6 +259,16 @@ const dashboardFilterCond = `EXISTS (SELECT 1
 
 func buildNamePattern(name string) string {
 	return "%" + postgres.EscapeILIKE(name) + "%"
+}
+
+func buildCountsQuery(joinClause, where string) string {
+	return fmt.Sprintf(
+		`SELECT COUNT(*), COUNT(*) FILTER (WHERE m.user_id = @userId)
+		 FROM public.metrics m
+		 %s
+		 %s`,
+		joinClause, where,
+	)
 }
 
 func buildListQuery(joinClause, where, order string) string {
@@ -285,8 +288,7 @@ func buildListQuery(joinClause, where, order string) string {
 			m.is_public,
 			m.created_at,
 			m.edited_at,
-			m.deleted_at,
-			COUNT(*) OVER() AS total_count
+			m.deleted_at
 		 FROM public.metrics m
 		 %s
 		 %s
