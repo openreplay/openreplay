@@ -8,7 +8,7 @@ import { type Column, DataTable, type TableSort } from '@/ui/data/table';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { ActiveFilters } from '@/ui/filters/ActiveFilters';
-import { DisplayShell } from '@/ui/filters/DisplayMenu';
+import { DisplayShell, SortControl } from '@/ui/filters/DisplayMenu';
 import { type FilterDimension, FilterMenu } from '@/ui/filters/FilterMenu';
 import { FilterStrip, type FilterStripProps } from '@/ui/filters/FilterStrip';
 import { PhoneFilters } from '@/ui/filters/PhoneFilters';
@@ -68,7 +68,7 @@ import {
   lastSeenExact,
   lastSeenLabel,
 } from '../shared';
-import type { MatchMode } from '../shared/model';
+import type { MatchMode, SortMode } from '../shared/model';
 import './issues-page.css';
 
 type FilterKey = 'tags' | 'origins';
@@ -234,22 +234,53 @@ function IssuesList() {
   ];
 
   /* ── sort ── */
-  const tableSort: TableSort | null = issuesStore.sortTouched
-    ? issuesStore.sort === 'impact'
-      ? { key: 'impact', desc: issuesStore.sortDir === 'desc' }
-      : issuesStore.sort === 'recency'
-        ? { key: 'seen', desc: issuesStore.sortDir === 'desc' }
-        : null
-    : null;
+  const sortChoices: { value: SortMode; label: string }[] = [
+    { value: 'severity', label: t('Severity') },
+    { value: 'impact', label: t('Impact') },
+    { value: 'recency', label: t('Last seen') },
+  ];
+  const sortColumn: Partial<Record<SortMode, string>> = {
+    severity: 'severity',
+    impact: 'impact',
+    recency: 'seen',
+  };
+  const sortKey = sortColumn[issuesStore.sort];
+  const tableSort: TableSort | null =
+    issuesStore.sortTouched && sortKey
+      ? { key: sortKey, desc: issuesStore.sortDir === 'desc' }
+      : null;
   const onSort = (key: string | null, desc: boolean) =>
     key
       ? issuesStore.setSortState(
-          key === 'seen' ? 'recency' : 'impact',
+          key === 'seen' ? 'recency' : (key as SortMode),
           desc ? 'desc' : 'asc',
         )
-      : issuesStore.setSortState('impact', 'desc');
+      : issuesStore.setSortState('severity', 'desc');
+  const sortChanged =
+    issuesStore.sort !== 'severity' || issuesStore.sortDir !== 'desc';
 
   const columns: Column<Issue>[] = [
+    {
+      title: t('Severity'),
+      key: 'severity',
+      width: 108,
+      priority: 2,
+      sortable: true,
+      render: (r) => (
+        <CriticalToggle
+          state={
+            issuesStore.notCritical[r.id] != null
+              ? 'dismissed'
+              : issuesStore.critState(r.id)
+          }
+          matchedBy={
+            issuesStore.matchedRules(r.id).find((x) => !x.mine)?.createdBy
+          }
+          onOpen={() => setCritTarget(r)}
+          stopPropagation
+        />
+      ),
+    },
     {
       title: t('Impact'),
       key: 'impact',
@@ -263,18 +294,6 @@ function IssuesList() {
       key: 'head',
       render: (r) => (
         <div className="m-issues__title-cell">
-          <CriticalToggle
-            state={
-              issuesStore.notCritical[r.id] != null
-                ? 'dismissed'
-                : issuesStore.critState(r.id)
-            }
-            matchedBy={
-              issuesStore.matchedRules(r.id).find((x) => !x.mine)?.createdBy
-            }
-            onOpen={() => setCritTarget(r)}
-            stopPropagation
-          />
           <span className="m-issues__title m-truncate">{r.head}</span>
           {r.hidden && (
             <Chip kind="status" tone="neutral">
@@ -427,6 +446,7 @@ function IssuesList() {
   ];
 
   const displayChanges =
+    (sortChanged ? 1 : 0) +
     (issuesStore.critOnly ? 1 : 0) +
     (showHidden ? 1 : 0) +
     (showDeleted ? 1 : 0) +
@@ -575,11 +595,33 @@ function IssuesList() {
               <DisplayShell
                 changeCount={displayChanges}
                 onReset={() => {
+                  if (sortChanged) issuesStore.setSortState('severity', 'desc');
                   issuesStore.setCritOnly(false);
                   issuesStore.setRelevantToMe(false);
                   applyVisibility(false, false);
                 }}
                 rows={[
+                  {
+                    id: 'iss-sort',
+                    label: t('Sort'),
+                    control: (
+                      <SortControl<SortMode>
+                        id="iss-sort"
+                        value={issuesStore.sort}
+                        desc={issuesStore.sortDir === 'desc'}
+                        choices={sortChoices}
+                        onValue={(s) =>
+                          issuesStore.setSortState(s, issuesStore.sortDir)
+                        }
+                        onDesc={(d) =>
+                          issuesStore.setSortState(
+                            issuesStore.sort,
+                            d ? 'desc' : 'asc',
+                          )
+                        }
+                      />
+                    ),
+                  },
                   toggleRow(
                     'iss-crit',
                     t('Critical only'),
@@ -641,7 +683,7 @@ function IssuesList() {
         noun={(count, n) => t('{{n}} issues', { count, n })}
       />
       {issuesStore.loading && issuesStore.list.length === 0 ? (
-        <SkeletonRows rows={6} columns={[10, 50, 25, 10, 5]} />
+        <SkeletonRows rows={6} columns={[6, 10, 44, 25, 10, 5]} />
       ) : issuesStore.list.length === 0 ? (
         empty
       ) : (

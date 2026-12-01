@@ -2181,6 +2181,7 @@
   "Suggested fix": "Suggested fix",
   "Category": "Category",
   "Impact": "Impact",
+  "Severity": "Severity",
   "Found in": "Found in",
   "Watch the session of {{who}}": "Watch the session of {{who}}",
   "Link copied": "Link copied",

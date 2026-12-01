@@ -189,7 +189,7 @@ export default class IssuesStore {
   cats: CategoryName[] = [];
   labels: string[] = []; // journey labels
   match: MatchMode = 'all';
-  sort: SortMode = 'impact';
+  sort: SortMode = 'severity';
   sortDir: SortDir = 'desc';
   // default sort is applied silently; a column header only lights up once the
   // user explicitly sorts
@@ -323,7 +323,7 @@ export default class IssuesStore {
     this.cats = [];
     this.labels = [];
     this.match = 'all';
-    this.sort = 'impact';
+    this.sort = 'severity';
     this.sortDir = 'desc';
     this.sortTouched = false;
     this.critOnly = false;
