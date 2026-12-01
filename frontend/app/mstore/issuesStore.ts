@@ -66,15 +66,12 @@ import type { EventsOrder } from 'App/components/shared/FilterEditor/types';
 import { filterStore, searchStore, userStore } from 'App/mstore';
 import type FilterItem from 'App/mstore/types/filterItem';
 
-/* Critical is a DESCRIBED RULE, not a per-issue flag: the customer describes
-   what "critical" means, the agent flags matching issues, so criticality in the
-   UI is always DERIVED (matchedRules).
-
-   The rule catalogue is server-backed (`/critical-definitions`). Per-issue
-   attribution comes from the issue's `criticalBy`, but the backend discards the
-   model's verdict before storage (a known limitation), so it is empty in
-   practice; the local `criticalBy`/`notCritical` maps give in-session feedback
-   over the real, persisted per-user `critical` boolean (`PUT` + `{critical}`). */
+/* Critical is a DESCRIBED RULE: the customer describes what "critical" means
+   (`/critical-definitions`), the agent flags matching issues (`criticalBy`).
+   On top of that each user keeps their own verdict (`PUT` + `{critical}`), which
+   only changes their own view. The server resolves `critical` per caller (own
+   verdict > matched definition > legacy label) but doesn't return the verdict,
+   so `verdict()` derives it from what else flags the issue. */
 export type CriticalRule = {
   id: number;
   description: string;
@@ -92,13 +89,19 @@ export type JourneyTag = {
   source: 'predefined' | 'custom';
 };
 
-/* The agent's own flag (server `critical`) shown as a rule when no user
-   description is attached yet — so a server-flagged issue still reads critical. */
+/* Stand-ins for the dialog when no definition is attached: the legacy label,
+   and the caller's own verdict. */
 const AGENT_RULE: CriticalRule = {
   id: 0,
   description: 'Detected by the agent',
   createdBy: 'the agent',
   mine: false,
+};
+const OWN_MARK: CriticalRule = {
+  id: -1,
+  description: 'Marked as critical',
+  createdBy: 'You',
+  mine: true,
 };
 
 /* Store behind the AI Issues surface. Issues + example sessions come from the
@@ -201,16 +204,17 @@ export default class IssuesStore {
 
   /* ---- critical definitions + traffic segments ----
      `criticalRules` = the customer's descriptions (server `/critical-definitions`);
-     `criticalBy` = ruleIds that flagged each issue in-session (server attribution
-     is discarded before storage, so this holds only what the user authors here);
-     `notCritical` = per-user suppression + reason. `segments`/`captureMode`/
-     `origins` are the traffic-segment layer (mode + flag backed; per-segment
+     `criticalBy` = ruleIds attached in-session (the model only matches new
+     definitions on later sightings); `notCritical` = my not-critical verdicts
+     given in-session (+ reason). `segments`/`captureMode`/`origins` are the
+     traffic-segment layer (mode + flag backed; per-segment
      instructions still stubbed). */
   criticalRules: CriticalRule[] = [];
   criticalBy: Record<string, number[]> = {};
   notCritical: Record<string, string> = {};
-  /** issues I marked critical this session: the server keeps no attribution */
-  markedByMe: Record<string, true> = {};
+  /** `project:issue:save` marks waiting for their description to save; a
+      later verdict cancels them. Not reset on a project switch. */
+  private pendingMarks = new Set<string>();
   relevantToMe = false;
   segments: SavedSegment[] = [];
   captureMode: CaptureMode = 'full';
@@ -333,7 +337,6 @@ export default class IssuesStore {
     this.criticalRules = [];
     this.criticalBy = {};
     this.notCritical = {};
-    this.markedByMe = {};
     this.journeyTags = [];
     this.categoryCounts = null;
     this.relevantToMe = false;
@@ -818,14 +821,28 @@ export default class IssuesStore {
     return this.categoryCounts != null;
   }
 
-  // ---- critical (derived from descriptions) ----
-  /** the server/agent flag on the raw issue (its own anonymous "rule") */
-  private serverCritical(id: string): boolean {
-    return Boolean(this.byId(id)?.critical);
+  // ---- critical (derived from descriptions + my verdict) ----
+  /** flagged regardless of my verdict: a matched definition or the legacy label */
+  private ruled(id: string): boolean {
+    const issue = this.byId(id);
+    return Boolean(issue && (issue.criticalBy.length || issue.criticalLabel));
   }
-  /** the descriptions IGNORING my suppression — the definitions the server says
-      flagged it (issue `criticalBy`) unioned with what the user attached this
-      session, plus the agent's own flag as a synthetic rule when nothing matched */
+  /** My own verdict. Only a verdict can make `critical` disagree with the rules,
+      so a disagreement reveals it; null when they agree (no verdict, or one
+      that matches what the rules say). */
+  private verdict(id: string): boolean | null {
+    if (this.notCritical[id] != null) return false;
+    const issue = this.byId(id);
+    if (!issue) return null;
+    const ruled = this.ruled(id);
+    if (issue.critical && !ruled) return true;
+    if (!issue.critical && ruled) return false;
+    return null;
+  }
+  /** the descriptions IGNORING my suppression: matched definitions + what I
+      attached this session, the agent's flag when none of them resolves, and my
+      own mark when I set (or muted, this session) one without a description of
+      mine matching */
   rulesFor(id: string): CriticalRule[] {
     const serverIds = (this.byId(id)?.criticalBy ?? []).map(
       (m) => m.definitionId,
@@ -833,38 +850,38 @@ export default class IssuesStore {
     const ruleIds = Array.from(
       new Set([...serverIds, ...(this.criticalBy[id] ?? [])]),
     );
-    const attached = ruleIds
+    const rules = ruleIds
       .map((ruleId) => this.criticalRules.find((r) => r.id === ruleId))
       .filter(Boolean) as CriticalRule[];
-    if (attached.length) return attached;
-    return this.serverCritical(id) ? [AGENT_RULE] : [];
+    if (!rules.length && this.ruled(id)) rules.push(AGENT_RULE);
+    const ownMark =
+      this.verdict(id) === true ||
+      (this.notCritical[id] != null && !rules.length);
+    if (ownMark && !rules.some((r) => r.mine)) rules.unshift(OWN_MARK);
+    return rules;
   }
   /** the descriptions that made this issue critical; empty once I've marked it
       not-critical for me. */
   matchedRules(id: string): CriticalRule[] {
-    if (this.notCritical[id] != null) return [];
+    if (this.verdict(id) === false) return [];
     return this.rulesFor(id);
   }
-  /** triangle state, resolved per caller. `critical` is the gate — is it critical
-      for ME (false once I've muted it). When it is, `criticalBy` attributes it:
-      one of my own definitions matched (a match whose `userId` is mine) reads as
-      MINE (red fill); only teammates'/agent's definitions read as TEAM (red
-      outline, attributed by name in the dialog). */
-  critState(id: string): 'none' | 'team' | 'mine' {
+  /** Flag state for me: MINE (red fill) when my mark or one of my definitions
+      flags it, TEAM when only teammates'/agent's do, DISMISSED when I muted it
+      (after a reload only while the rules still raise it: an issue nothing
+      else flags is just not critical). */
+  critState(id: string): 'none' | 'team' | 'mine' | 'dismissed' {
     const issue = this.byId(id);
-    if (!issue || !issue.critical) return 'none';
+    if (!issue) return 'none';
+    if (this.verdict(id) === false) return 'dismissed';
+    if (!issue.critical) return 'none';
     const me = String(userStore.account.id);
-    const mineHere =
-      this.markedByMe[id] ||
-      (this.criticalBy[id] ?? []).some(
-        (rid) => this.criticalRules.find((r) => r.id === rid)?.mine,
-      );
-    return mineHere ||
-      (issue.criticalBy ?? []).some((m) => String(m.userId) === me)
+    return this.rulesFor(id).some((r) => r.mine) ||
+      issue.criticalBy.some((m) => String(m.userId) === me)
       ? 'mine'
       : 'team';
   }
-  /** count next to "Critical to me" — issues my own descriptions flagged */
+  /** count next to "Critical to me" — loaded issues flagged for me */
   get relevantCount(): number {
     return this.issues.filter((i) => this.critState(i.id) === 'mine').length;
   }
@@ -873,7 +890,8 @@ export default class IssuesStore {
   /** Author a description. When authored from an issue, that issue is flagged
       for the caller straight away (optimistic attach + persisted `critical`). */
   addCriticalRule = (description: string, forIssueId?: string) => {
-    if (!this.projectId) return;
+    const projectId = this.projectId;
+    if (!projectId) return;
     // temp negative id until the refetch replaces it with the server's
     const tempId = -Date.now();
     this.criticalRules = [
@@ -885,9 +903,10 @@ export default class IssuesStore {
         mine: true,
       },
     ];
-    // what the rollback restores: the shared flag only goes back to false if
-    // this call raised it, and a muted-for-me state comes back with its note
-    const wasCritical = forIssueId != null && this.serverCritical(forIssueId);
+    // what the rollback restores locally: a muted-for-me state comes back with
+    // its note
+    const wasCritical =
+      forIssueId != null && Boolean(this.byId(forIssueId)?.critical);
     const prevNot =
       forIssueId != null ? this.notCritical[forIssueId] : undefined;
     if (forIssueId != null) {
@@ -897,21 +916,34 @@ export default class IssuesStore {
         ...this.criticalBy,
         [forIssueId]: [...(this.criticalBy[forIssueId] ?? []), tempId],
       };
-      // server attribution isn't stored, but the per-user `critical` flag +
-      // reasoning are — persist so the issue still reads critical after reload
-      this.persistCritical(forIssueId, true, [], description);
+      this.afterMutation(forIssueId, { critical: true });
+      this.pendingMarks.add(`${projectId}:${forIssueId}:${tempId}`);
     }
-    void createCriticalDefinition(this.projectId, description)
+    void createCriticalDefinition(projectId, description)
       .then((created) => {
-        // swap the temp id for the real one in the in-session attachment
-        if (created && forIssueId != null) {
+        if (forIssueId != null) {
           runInAction(() => {
-            this.criticalBy = {
-              ...this.criticalBy,
-              [forIssueId]: (this.criticalBy[forIssueId] ?? []).map((r) =>
-                r === tempId ? created.id : r,
-              ),
-            };
+            const here = this.projectId === projectId;
+            // the model matches the new description only on later sightings,
+            // so my verdict is what keeps the issue critical after a reload.
+            // Sent only now: a verdict can't be cleared if the create fails.
+            if (
+              this.pendingMarks.delete(`${projectId}:${forIssueId}:${tempId}`)
+            )
+              this.persistCritical(
+                forIssueId,
+                true,
+                [],
+                description,
+                projectId,
+              );
+            if (here && created)
+              this.criticalBy = {
+                ...this.criticalBy,
+                [forIssueId]: (this.criticalBy[forIssueId] ?? []).map((r) =>
+                  r === tempId ? created.id : r,
+                ),
+              };
           });
         }
         return this.fetchCriticalDefinitions();
@@ -921,6 +953,14 @@ export default class IssuesStore {
         // undo the optimistic rule: the issue must not read critical on the
         // strength of a rule that doesn't exist
         runInAction(() => {
+          // a later verdict or save for this issue owns its state now
+          const superseded =
+            forIssueId != null &&
+            (!this.pendingMarks.delete(
+              `${projectId}:${forIssueId}:${tempId}`,
+            ) ||
+              this.pendingFor(projectId, forIssueId).length > 0);
+          if (this.projectId !== projectId) return;
           this.criticalRules = this.criticalRules.filter(
             (r) => r.id !== tempId,
           );
@@ -929,10 +969,11 @@ export default class IssuesStore {
               (r) => r !== tempId,
             );
             this.criticalBy = { ...this.criticalBy, [forIssueId]: left };
+            if (superseded) return;
             if (prevNot != null)
               this.notCritical = { ...this.notCritical, [forIssueId]: prevNot };
-            if (!left.length && !wasCritical)
-              this.persistCritical(forIssueId, false, [], prevNot ?? '');
+            if (!left.length)
+              this.afterMutation(forIssueId, { critical: wasCritical });
           }
         });
         toast.error('Could not save the critical rule');
@@ -967,19 +1008,30 @@ export default class IssuesStore {
       return ids.includes(id) && ids.length === 1;
     }).length;
   }
-  /* Write the criticality decision + feedback to the server (`PUT` + `{critical}`
-     with reason enum + note). Per-user scoping is still client-side, so this is
-     the shared flag that makes the decision + reasons outlive a reload. */
+  private pendingFor(projectId: string, id: string): string[] {
+    const prefix = `${projectId}:${id}:`;
+    return Array.from(this.pendingMarks).filter((k) => k.startsWith(prefix));
+  }
+  /** a new verdict replaces whatever a pending description save would send */
+  private cancelPendingMarks(id: string) {
+    this.pendingFor(this.projectId, id).forEach((k) =>
+      this.pendingMarks.delete(k),
+    );
+  }
+  /* Write my criticality verdict + feedback to the server (`PUT` + `{critical}`
+     with reason enum + note). It only changes my view, not teammates'. */
   private persistCritical = (
     id: string,
     critical: boolean,
     reasons: string[],
     note: string,
+    projectId = this.projectId,
   ) => {
-    if (!this.projectId) return;
-    void setIssueCritical(this.projectId, id, critical, reasons, note).catch(
-      (e) => console.error('Failed to persist criticality', e),
+    if (!projectId) return;
+    void setIssueCritical(projectId, id, critical, reasons, note).catch((e) =>
+      console.error('Failed to persist criticality', e),
     );
+    if (projectId !== this.projectId) return;
     // keep the row + cache in step so the UI doesn't wait on the round-trip
     this.afterMutation(id, { critical });
   };
@@ -987,8 +1039,7 @@ export default class IssuesStore {
   /** Suppress the flag for me only; the reasons + note are sent with the flag.
       Replace, never mutate a key (MobX tracks the object identity). */
   setNotCriticalForMe = (id: string, reasons: string[] = [], note = '') => {
-    const { [id]: _mine, ...others } = this.markedByMe;
-    this.markedByMe = others;
+    this.cancelPendingMarks(id);
     this.notCritical = {
       ...this.notCritical,
       [id]: [...reasons, note.trim()].filter(Boolean).join(' · '),
@@ -996,9 +1047,9 @@ export default class IssuesStore {
     this.persistCritical(id, false, reasons, note.trim());
   };
   restoreCritical = (id: string) => {
+    this.cancelPendingMarks(id);
     const { [id]: _dropped, ...rest } = this.notCritical;
     this.notCritical = rest;
-    this.markedByMe = { ...this.markedByMe, [id]: true };
     this.persistCritical(id, true, [], '');
   };
 

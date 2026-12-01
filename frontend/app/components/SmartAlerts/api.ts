@@ -96,8 +96,7 @@ export interface RawIssue {
   lastSeen: number;
   /** representative description — only returned by GET …/issue */
   issueDescription?: string;
-  /** which critical-definitions flagged this issue + who wrote each; empty until
-      the backend persists the model's verdict (a known limitation) */
+  /** which critical-definitions the model matched + who wrote each */
   criticalBy?: RawCriticalMatch[];
   /** vision-model severity ("low"|"medium"|"high"|"critical"|"") */
   level?: string;

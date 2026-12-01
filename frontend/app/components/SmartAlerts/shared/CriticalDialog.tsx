@@ -57,7 +57,7 @@ export default observer(function CriticalDialog({
   const [desc, setDesc] = React.useState('');
 
   const open = issueId != null;
-  const muted = open && issuesStore.notCritical[issueId] != null;
+  const muted = open && issuesStore.critState(issueId) === 'dismissed';
   const matched = open ? issuesStore.matchedRules(issueId) : [];
   const hasMine = matched.some((r) => r.mine);
   const underlying = open ? issuesStore.rulesFor(issueId) : [];

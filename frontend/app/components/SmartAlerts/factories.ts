@@ -43,10 +43,12 @@ export function makeIssue(d: RawIssue): Issue {
     id: d.issueId,
     head: d.issueName,
     impact: d.impact ?? 0,
-    // critical is the server's own flag — not inferred from labels
     critical: Boolean(d.critical),
-    // which critical-definitions the server says flagged this issue
     criticalBy: d.criticalBy ?? [],
+    // exact match, as the server's own check
+    criticalLabel: (d.issueLabels ?? []).some(
+      (l) => l.name.toLowerCase() === 'critical',
+    ),
     hidden: Boolean(d.hidden),
     deleted: Boolean(d.deleted),
     deletedAt: d.deletedAt ?? null,
