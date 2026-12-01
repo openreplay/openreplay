@@ -1574,5 +1574,9 @@
   "Couldn't save the view": "Görünüm kaydedilemedi",
   "Couldn't delete the view": "Görünüm silinemedi",
   "{{key}} is {{value}}": "{{key}}: {{value}}",
-  "Values": "Değerler"
+  "Values": "Değerler",
+  "You have no cards yet": "Henüz kartınız yok",
+  "Cards you make show up here.": "Oluşturduğunuz kartlar burada görünür.",
+  "Mine": "Benim",
+  "Filter by owner": "Sahibine göre filtrele"
 }

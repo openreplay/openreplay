@@ -10,6 +10,8 @@ import { type Column, DataTable, type TableSort } from '@/ui/data/table';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { FilterStrip } from '@/ui/filters/FilterStrip';
+import { PhoneFilters } from '@/ui/filters/PhoneFilters';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { ListFooter } from '@/ui/layout/ListFooter';
 import { PageCard } from '@/ui/layout/PageCard';
@@ -79,7 +81,12 @@ function MetricsView({ siteId }: { siteId: string }) {
   );
 
   const type = filter.type || 'all';
-  const filtered = !!filter.query || type !== 'all';
+  const scope: 'all' | 'mine' = filter.scope ?? 'all';
+  const filtered = !!filter.query || type !== 'all' || scope !== 'all';
+  const setFilter = (patch: Record<string, string>) => {
+    metricStore.updateKey('page', 1);
+    metricStore.updateKey('filter', { ...metricStore.filter, ...patch });
+  };
   const noneAtAll = loaded && !isLoading && cards.length === 0 && !filtered;
 
   const sortKey = Object.keys(SORT_FIELDS).find(
@@ -246,23 +253,43 @@ function MetricsView({ siteId }: { siteId: string }) {
       }
       toolbar={
         noneAtAll ? undefined : (
-          <FilterStrip
-            label={t('Filter by type')}
-            items={[
-              { key: 'all', label: t('All types') },
-              ...[TIMESERIES, HEATMAP, FUNNEL, USER_PATH].map((key) => ({
-                key,
-                label: typeNames[key],
-              })),
-              { key: CATEGORIES.monitors, label: t('Monitors') },
-              { key: CATEGORIES.web_analytics, label: t('Web Analytics') },
-            ]}
-            selected={[type]}
-            onSelect={(key) => {
-              metricStore.updateKey('page', 1);
-              metricStore.updateKey('filter', { ...filter, type: key });
-            }}
-          />
+          <div className="m-pa__strips">
+            <PhoneFilters
+              onReset={() => setFilter({ type: 'all', scope: 'all' })}
+            >
+              <FilterStrip
+                label={t('Filter by type')}
+                items={[
+                  { key: 'all', label: t('All types') },
+                  ...[TIMESERIES, HEATMAP, FUNNEL, USER_PATH].map((key) => ({
+                    key,
+                    label: typeNames[key],
+                  })),
+                  { key: CATEGORIES.monitors, label: t('Monitors') },
+                  { key: CATEGORIES.web_analytics, label: t('Web Analytics') },
+                ]}
+                selected={[type]}
+                onSelect={(key) => setFilter({ type: key })}
+              />
+              <FilterStrip
+                label={t('Filter by owner')}
+                sheetTitle={t('Owner')}
+                items={(
+                  [
+                    ['all', t('All')],
+                    ['mine', t('Mine')],
+                  ] as const
+                ).map(([key, label]) => ({
+                  key,
+                  label,
+                  icon: OWNER_ICON[key],
+                  count: metricStore.counts?.[key],
+                }))}
+                selected={[scope]}
+                onSelect={(key) => setFilter({ scope: key })}
+              />
+            </PhoneFilters>
+          </div>
         )
       }
     >
@@ -280,19 +307,30 @@ function MetricsView({ siteId }: { siteId: string }) {
       ) : cards.length === 0 ? (
         <EmptyState
           art="search"
-          state={filter.query ? undefined : 'cards-category'}
+          state={
+            filter.query
+              ? undefined
+              : type !== 'all'
+                ? 'cards-category'
+                : 'cards-none'
+          }
           title={
             filter.query
               ? t('No cards match your search')
-              : t('No cards of this type')
+              : type !== 'all'
+                ? t('No cards of this type')
+                : t('You have no cards yet')
           }
-          hint={t('Clear the search, or pick another type.')}
+          hint={
+            filter.query || type !== 'all'
+              ? t('Clear the search, or pick another type.')
+              : t('Cards you make show up here.')
+          }
           action={
             <Button
               onClick={() => {
                 setQuery('');
-                metricStore.updateKey('page', 1);
-                metricStore.updateKey('filter', { type: 'all', query: '' });
+                setFilter({ type: 'all', query: '', scope: 'all' });
               }}
             >
               {t('Show all cards')}

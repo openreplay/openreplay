@@ -3430,5 +3430,7 @@
   "Couldn't save the view": "Не удалось сохранить представление",
   "Couldn't delete the view": "Не удалось удалить представление",
   "{{key}} is {{value}}": "{{key}}: {{value}}",
-  "Values": "Значения"
+  "Values": "Значения",
+  "You have no cards yet": "У вас пока нет карточек",
+  "Cards you make show up here.": "Здесь появятся созданные вами карточки."
 }

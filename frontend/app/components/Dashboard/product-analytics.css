@@ -940,3 +940,18 @@
   min-width: 0;
   max-width: none;
 }
+
+/* Cards' toolbar: the type strip on the left, the owner strip on the right */
+.m-pa__strips {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--m-space-5);
+  min-width: 0;
+  width: 100%;
+  flex-wrap: wrap;
+}
+/* at phone both strips are one Filters button, seated like any other */
+:root[data-viewport='phone'] .m-pa__strips {
+  display: contents;
+}
