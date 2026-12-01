@@ -51,7 +51,8 @@ export default class MetricStore {
   total: number = 0;
   metricsSearch: string = '';
   sort: any = { columnKey: '', field: '', order: false };
-  filter: any = { type: '', query: '' };
+  filter: any = { type: '', query: '', scope: 'all' };
+  counts: { all: number; mine: number } | null = null;
   sessionsPage: number = 1;
   sessionsPageSize: number = 10;
   includeClickRage: boolean = false;
@@ -368,12 +369,14 @@ export default class MetricStore {
     if (this.filter.type !== 'all') {
       params.metricType = this.filter.type;
     }
+    if (this.filter.scope === 'mine') params.mine = true;
 
     try {
       const resp = await metricService.getMetricsPaginated(params);
       if (seq !== this.listSeq) return;
       runInAction(() => {
         this.total = resp.total;
+        this.counts = resp.counts ?? null;
       });
       this.setMetrics(
         resp.list ? resp.list.map((m) => new Widget().fromJson(m)) : [],

@@ -33,6 +33,8 @@ export interface FilterStripProps {
   onSelect: (key: string) => void;
 
   label: string;
+  /** its section's heading in the phone drawer, for a second strip there */
+  sheetTitle?: string;
   /** at phone: `menu` when the page's Filters or Display menu draws the
       choices, else the strip is its own Filters drawer */
   folds?: 'menu';
@@ -85,7 +87,10 @@ export function FilterStrip(props: FilterStripProps) {
   );
   if (inSheet)
     return props.folds === 'menu' ? null : (
-      <SheetSection title={t('Show')} first>
+      <SheetSection
+        title={props.sheetTitle ?? t('Show')}
+        first={!props.sheetTitle}
+      >
         <StripChoices {...props} />
       </SheetSection>
     );

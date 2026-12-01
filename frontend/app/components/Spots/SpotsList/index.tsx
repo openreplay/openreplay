@@ -227,8 +227,18 @@ function SpotsList() {
   const ownerStrip: FilterStripProps = {
     label: t('Filter by owner'),
     items: [
-      { key: 'all', label: t('All'), icon: OWNER_ICON.all },
-      { key: 'own', label: t('Mine'), icon: OWNER_ICON.mine },
+      {
+        key: 'all',
+        label: t('All'),
+        icon: OWNER_ICON.all,
+        count: spotStore.counts?.all,
+      },
+      {
+        key: 'own',
+        label: t('Mine'),
+        icon: OWNER_ICON.mine,
+        count: spotStore.counts?.mine,
+      },
     ],
     selected: [spotStore.filter],
     onSelect: (key) => {
