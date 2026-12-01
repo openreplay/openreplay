@@ -47,9 +47,14 @@ done
 # B3: chart wires global.kafka.segmentTime into the kafka migration container.
 # Prints the kafka container's SEGMENT_TIME (empty if absent). Fails the run
 # if the container itself is missing, so a broken render can't pass as "unset".
+# The chart refuses an untemplated vars.yaml, so fill the randAlphaNum
+# placeholders first.
+VARS="$(mktemp)"
+trap 'rm -f "$VARS"' EXIT
+sed -E 's/\{\{ *randAlphaNum[^}]*\}\}/testsecret/g' "${HERE}/vars.yaml" >"$VARS"
 render_env() { # extra helm args...
   local env
-  env="$(helm template t "$CHART" -f "${HERE}/vars.yaml" --set forceKafkaMigration=true "$@" 2>/dev/null |
+  env="$(helm template t "$CHART" -f "$VARS" --set forceKafkaMigration=true "$@" 2>/dev/null |
     yq 'select(.kind == "Job") | .spec.template.spec.containers[] | select(.name == "kafka") | .env[] | .name + "=" + .value')"
   grep -q '^RETENTION_TIME=' <<<"$env" || { echo "NO_KAFKA_CONTAINER"; return; }
   sed -n 's/^SEGMENT_TIME=//p' <<<"$env"
