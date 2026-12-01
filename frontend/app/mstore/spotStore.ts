@@ -20,6 +20,8 @@ export default class SpotStore {
 
   total: number = 0;
 
+  counts: { all: number; mine: number } | null = null;
+
   limit: number = 12;
 
   accessKey: string | undefined = undefined;
@@ -89,6 +91,10 @@ export default class SpotStore {
     this.total = total;
   }
 
+  setCounts(counts: { all: number; mine: number } | null) {
+    this.counts = counts;
+  }
+
   private fetchSeq = 0;
 
   /** Search, tabs, sort and pager can overlap: only the latest response applies. */
@@ -102,12 +108,13 @@ export default class SpotStore {
       limit: this.limit,
     } as const;
 
-    const { spots, tenantHasSpots, total } = await this.withLoader(() =>
+    const { spots, tenantHasSpots, total, counts } = await this.withLoader(() =>
       spotService.fetchSpots(filters),
     );
     if (seq !== this.fetchSeq) return;
     this.setSpots(spots.map((spot: any) => new Spot(spot)));
     this.setTotal(total);
+    this.setCounts(counts ?? null);
     this.setTenantHasSpots(tenantHasSpots);
   };
 
