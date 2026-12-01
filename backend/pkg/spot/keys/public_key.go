@@ -24,6 +24,8 @@ type Key struct {
 	ExpiredAt  time.Time `json:"-"`
 }
 
+const PublicKeyAuth = "public-key"
+
 var ErrSpotNotFound = errors.New("spot not found")
 
 type Keys interface {
@@ -152,7 +154,7 @@ func (k *keysImpl) IsValid(key string, spotID uint64) (*user.User, error) {
 		return nil, fmt.Errorf("key is expired")
 	}
 	// Get user info by userID
-	user := &user.User{ID: userID, AuthMethod: "public-key"}
+	user := &user.User{ID: userID, AuthMethod: PublicKeyAuth}
 	// We don't need tenantID here
 	if err := k.conn.QueryRow(getUserSQL, userID).Scan(&user.TenantID, &user.Name, &user.Email); err != nil {
 		k.log.Error(context.Background(), "failed to get user: %v", err)

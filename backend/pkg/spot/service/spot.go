@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"openreplay/backend/pkg/server/user"
+	"strings"
 	"time"
 
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/flakeid"
 	"openreplay/backend/pkg/logger"
+	"openreplay/backend/pkg/spot/keys"
 )
 
 const MaxNameLength = 64
@@ -330,10 +332,18 @@ func (s *spotsImpl) AddComment(user *user.User, spotID uint64, comment *Comment)
 		return nil, fmt.Errorf("spot id is required")
 	case comment == nil:
 		return nil, fmt.Errorf("comment is required")
-	case comment.UserName == "":
-		return nil, fmt.Errorf("user name is required")
 	case comment.Text == "":
 		return nil, fmt.Errorf("comment text is required")
+	}
+	if user.AuthMethod == keys.PublicKeyAuth {
+		if comment.UserName == "" {
+			return nil, fmt.Errorf("user name is required")
+		}
+		if len(comment.UserName) > MaxNameLength {
+			comment.UserName = strings.ToValidUTF8(comment.UserName[:MaxNameLength], "")
+		}
+	} else {
+		comment.UserName = user.Name
 	}
 	if len(comment.Text) > MaxCommentLength {
 		comment.Text = comment.Text[:MaxCommentLength]
