@@ -331,6 +331,11 @@ func (e *handlersImpl) getSpots(w http.ResponseWriter, r *http.Request) {
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, bodySize)
 		return
 	}
+	counts, err := e.spots.Count(user, req.Query)
+	if err != nil {
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, bodySize)
+		return
+	}
 	res := make([]ShortInfo, 0, len(spots))
 	for _, spot := range spots {
 		previewUrl, err := e.getPreviewURL(spot.ID)
@@ -346,7 +351,7 @@ func (e *handlersImpl) getSpots(w http.ResponseWriter, r *http.Request) {
 			PreviewURL: previewUrl,
 		})
 	}
-	e.responser.ResponseWithJSON(e.log, r.Context(), w, &GetSpotsResponse{Spots: res, Total: total, TenantHasSpots: tenantHasSpots}, startTime, r.URL.Path, bodySize)
+	e.responser.ResponseWithJSON(e.log, r.Context(), w, &GetSpotsResponse{Spots: res, Total: total, Counts: *counts, TenantHasSpots: tenantHasSpots}, startTime, r.URL.Path, bodySize)
 }
 
 func (e *handlersImpl) deleteSpots(w http.ResponseWriter, r *http.Request) {
