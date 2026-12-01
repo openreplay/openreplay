@@ -11701,18 +11701,21 @@ __metadata:
   linkType: hard
 
 "react-router@npm:^7.18.2":
-  version: 7.18.2
-  resolution: "react-router@npm:7.18.2"
+  version: 7.18.7
+  resolution: "react-router@npm:7.18.7"
   dependencies:
     cookie: "npm:^1.0.1"
     set-cookie-parser: "npm:^2.6.0"
   peerDependencies:
+    "@types/react": ">=18"
     react: ">=18"
     react-dom: ">=18"
   peerDependenciesMeta:
+    "@types/react":
+      optional: true
     react-dom:
       optional: true
-  checksum: 10c1/3ac6f1ad2546debc8f78f785742b7fd1dc35fedfe6672da1017fbeb9ea116cc080953de172d97bbd0d1035bb9cad90fa523d6e52979394c00e416a4116e1f839
+  checksum: 10c1/35d58356fffb4ce01ede49388b6db2b69a0bcc6c2aba5f577519a62e4399c73309653119257083ae733558a4f9ac897f7fd14b6ae9ace205747ea2eaa2f08866
   languageName: node
   linkType: hard
 
