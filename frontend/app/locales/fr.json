@@ -3352,5 +3352,7 @@
   "Couldn't save the view": "Impossible d'enregistrer la vue",
   "Couldn't delete the view": "Impossible de supprimer la vue",
   "{{key}} is {{value}}": "{{key}} est {{value}}",
-  "Values": "Valeurs"
+  "Values": "Valeurs",
+  "You have no cards yet": "Vous n'avez pas encore de cartes",
+  "Cards you make show up here.": "Les cartes que vous créez apparaissent ici."
 }

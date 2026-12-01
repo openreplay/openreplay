@@ -3276,5 +3276,7 @@
   "Couldn't save the view": "Couldn't save the view",
   "Couldn't delete the view": "Couldn't delete the view",
   "{{key}} is {{value}}": "{{key}} is {{value}}",
-  "Values": "Values"
+  "Values": "Values",
+  "You have no cards yet": "You have no cards yet",
+  "Cards you make show up here.": "Cards you make show up here."
 }

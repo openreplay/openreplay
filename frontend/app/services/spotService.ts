@@ -33,6 +33,8 @@ interface AddCommentRequest {
 interface GetSpotsResponse {
   spots: SpotInfo[];
   total: number;
+  /** every spot and the viewer's own, for the search; tab-independent */
+  counts?: { all: number; mine: number };
   tenantHasSpots: boolean;
 }
 

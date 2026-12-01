@@ -3352,5 +3352,7 @@
   "Couldn't save the view": "No se pudo guardar la vista",
   "Couldn't delete the view": "No se pudo eliminar la vista",
   "{{key}} is {{value}}": "{{key}} es {{value}}",
-  "Values": "Valores"
+  "Values": "Valores",
+  "You have no cards yet": "Aún no tienes tarjetas",
+  "Cards you make show up here.": "Las tarjetas que crees aparecerán aquí."
 }
