@@ -5,6 +5,7 @@ import { EmptyState } from '@/ui/feedback/EmptyState';
 import { DisplayShell, MenuSelect } from '@/ui/filters/DisplayMenu';
 import { FilterStrip, type FilterStripProps } from '@/ui/filters/FilterStrip';
 import { PhoneFilters } from '@/ui/filters/PhoneFilters';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { Checkbox } from '@/ui/inputs/checkbox';
 import { CardGrid } from '@/ui/layout/CardGrid';
@@ -219,8 +220,8 @@ function SpotsList() {
   const ownerStrip: FilterStripProps = {
     label: t('Filter by owner'),
     items: [
-      { key: 'all', label: t('All Spots') },
-      { key: 'own', label: t('My Spots') },
+      { key: 'all', label: t('All'), icon: OWNER_ICON.all },
+      { key: 'own', label: t('Mine'), icon: OWNER_ICON.mine },
     ],
     selected: [spotStore.filter],
     onSelect: (key) => {
