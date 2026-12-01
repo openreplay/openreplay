@@ -181,6 +181,24 @@ describe('issuesStore critical state (server resolves `critical` per caller)', (
     );
   });
 
+  it('does not undo a mute made while the description was saving', async () => {
+    mockCreateDefinition.mockResolvedValueOnce({ id: 5 });
+    store.addCriticalRule('payment fails', 'plain');
+    store.setNotCriticalForMe('plain');
+    store.projectId = '2';
+    store.notCritical = {};
+
+    await flush();
+    expect(mockSetIssueCritical).toHaveBeenCalledTimes(1);
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'plain',
+      false,
+      [],
+      '',
+    );
+  });
+
   it('sends nothing when the description fails to save', async () => {
     mockCreateDefinition.mockRejectedValueOnce(new Error('500'));
     store.addCriticalRule('payment fails', 'plain');

@@ -212,6 +212,9 @@ export default class IssuesStore {
   criticalRules: CriticalRule[] = [];
   criticalBy: Record<string, number[]> = {};
   notCritical: Record<string, string> = {};
+  /** `project:issue` marks waiting for their description to save; a later
+      mute cancels them. Not reset on a project switch. */
+  private pendingMarks = new Set<string>();
   relevantToMe = false;
   segments: SavedSegment[] = [];
   captureMode: CaptureMode = 'full';
@@ -914,6 +917,7 @@ export default class IssuesStore {
         [forIssueId]: [...(this.criticalBy[forIssueId] ?? []), tempId],
       };
       this.afterMutation(forIssueId, { critical: true });
+      this.pendingMarks.add(`${projectId}:${forIssueId}`);
     }
     void createCriticalDefinition(projectId, description)
       .then((created) => {
@@ -923,7 +927,7 @@ export default class IssuesStore {
             // the model matches the new description only on later sightings,
             // so my verdict is what keeps the issue critical after a reload.
             // Sent only now: a verdict can't be cleared if the create fails.
-            if (!here || this.notCritical[forIssueId] == null)
+            if (this.pendingMarks.delete(`${projectId}:${forIssueId}`))
               this.persistCritical(
                 forIssueId,
                 true,
@@ -947,6 +951,8 @@ export default class IssuesStore {
         // undo the optimistic rule: the issue must not read critical on the
         // strength of a rule that doesn't exist
         runInAction(() => {
+          if (forIssueId != null)
+            this.pendingMarks.delete(`${projectId}:${forIssueId}`);
           if (this.projectId !== projectId) return;
           this.criticalRules = this.criticalRules.filter(
             (r) => r.id !== tempId,
@@ -1015,6 +1021,7 @@ export default class IssuesStore {
   /** Suppress the flag for me only; the reasons + note are sent with the flag.
       Replace, never mutate a key (MobX tracks the object identity). */
   setNotCriticalForMe = (id: string, reasons: string[] = [], note = '') => {
+    this.pendingMarks.delete(`${this.projectId}:${id}`);
     this.notCritical = {
       ...this.notCritical,
       [id]: [...reasons, note.trim()].filter(Boolean).join(' · '),
