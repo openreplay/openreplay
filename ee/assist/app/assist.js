@@ -123,7 +123,17 @@ const extractSessionInfo = function (socket) {
     if (socket.handshake.query.sessionInfo !== undefined) {
         logger.debug(`received headers: ${socket.handshake.headers}`);
 
-        const sessionInfo = JSON.parse(socket.handshake.query.sessionInfo);
+        let sessionInfo;
+        try {
+            sessionInfo = JSON.parse(socket.handshake.query.sessionInfo);
+        } catch (e) {
+            logger.debug(`invalid sessionInfo, peerId: ${socket.handshake.query.peerId}, err: ${e.message}`);
+            return false;
+        }
+        if (typeof sessionInfo !== 'object' || sessionInfo === null) {
+            logger.debug(`sessionInfo is not an object, peerId: ${socket.handshake.query.peerId}`);
+            return false;
+        }
         if (!isBoundedSessionInfo(sessionInfo)) {
             logger.debug(`sessionInfo is too large or too deep, peerId: ${socket.handshake.query.peerId}`);
             return false;

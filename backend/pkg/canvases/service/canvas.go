@@ -132,15 +132,15 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 		v.log.Error(task.ctx, "frames file name escapes session dir, name: %q", fileName)
 		return
 	}
+	mu := v.getFileLock(task.sessionID, task.name)
+	mu.Lock()
+	defer mu.Unlock()
+
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) && !v.reserveFile(task.sessionID, dir) {
 		v.metrics.IncreaseFrames(canvas.FrameOverLimit)
 		v.log.Debug(task.ctx, "session reached %d canvases, frame dropped, name: %s", v.cfg.MaxCanvasesPerSession, fileName)
 		return
 	}
-
-	mu := v.getFileLock(task.sessionID, task.name)
-	mu.Lock()
-	defer mu.Unlock()
 
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		v.log.Fatal(task.ctx, "can't create a dir, err: %s", err)

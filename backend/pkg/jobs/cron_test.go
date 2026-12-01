@@ -27,11 +27,11 @@ type fakeStore struct {
 func (f *fakeStore) Upload(io.Reader, string, string, string, objectstorage.CompressionType) error {
 	return nil
 }
-func (f *fakeStore) Get(string) (io.ReadCloser, error)              { return nil, nil }
-func (f *fakeStore) Exists(key string) bool                         { return f.existing[key] }
-func (f *fakeStore) GetCreationTime(string) *time.Time              { return nil }
-func (f *fakeStore) GetPreSignedUploadUrl(string) (string, error)   { return "", nil }
-func (f *fakeStore) GetPreSignedDownloadUrl(string) (string, error) { return "", nil }
+func (f *fakeStore) Get(string) (io.ReadCloser, error)                    { return nil, nil }
+func (f *fakeStore) Exists(key string) bool                               { return f.existing[key] }
+func (f *fakeStore) GetCreationTime(string) *time.Time                    { return nil }
+func (f *fakeStore) GetPreSignedUploadUrl(string, string) (string, error) { return "", nil }
+func (f *fakeStore) GetPreSignedDownloadUrl(string) (string, error)       { return "", nil }
 func (f *fakeStore) GetPreSignedDownloadUrlFromBucket(string, string) (string, error) {
 	return "", nil
 }

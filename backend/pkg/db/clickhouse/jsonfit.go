@@ -9,16 +9,19 @@ const (
 
 func jsonFitsClickHouse(v map[string]interface{}) bool {
 	paths := 0
-	var walk func(value interface{}, path string, seen map[string]struct{}, depth int) bool
-	leaf := func(path string, seen map[string]struct{}) bool {
+	var walk func(value interface{}, path string, seen, counted map[string]struct{}, depth int) bool
+	leaf := func(path string, seen, counted map[string]struct{}) bool {
 		if _, ok := seen[path]; ok {
 			return false
 		}
 		seen[path] = struct{}{}
-		paths++
+		if _, ok := counted[path]; !ok {
+			counted[path] = struct{}{}
+			paths++
+		}
 		return paths <= maxJSONPaths
 	}
-	walk = func(value interface{}, path string, seen map[string]struct{}, depth int) bool {
+	walk = func(value interface{}, path string, seen, counted map[string]struct{}, depth int) bool {
 		if depth > maxJSONDepth {
 			return false
 		}
@@ -29,14 +32,15 @@ func jsonFitsClickHouse(v map[string]interface{}) bool {
 				if path != "" {
 					p = path + "." + k
 				}
-				if !walk(item, p, seen, depth+1) {
+				if !walk(item, p, seen, counted, depth+1) {
 					return false
 				}
 			}
 			return true
 		case []interface{}:
+			elemPaths := map[string]struct{}{}
 			for _, item := range x {
-				if !walk(item, "", map[string]struct{}{}, depth+1) {
+				if !walk(item, "", map[string]struct{}{}, elemPaths, depth+1) {
 					return false
 				}
 			}
@@ -48,7 +52,7 @@ func jsonFitsClickHouse(v map[string]interface{}) bool {
 		if path == "" {
 			return true
 		}
-		return leaf(path, seen)
+		return leaf(path, seen, counted)
 	}
-	return walk(v, "", map[string]struct{}{}, 0)
+	return walk(v, "", map[string]struct{}{}, map[string]struct{}{}, 0)
 }
