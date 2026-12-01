@@ -919,15 +919,19 @@ export default class IssuesStore {
       .then((created) => {
         if (forIssueId != null) {
           runInAction(() => {
+            const here = this.projectId === projectId;
             // the model matches the new description only on later sightings,
             // so my verdict is what keeps the issue critical after a reload.
             // Sent only now: a verdict can't be cleared if the create fails.
-            if (
-              this.projectId === projectId &&
-              this.notCritical[forIssueId] == null
-            )
-              this.persistCritical(forIssueId, true, [], description);
-            if (created)
+            if (!here || this.notCritical[forIssueId] == null)
+              this.persistCritical(
+                forIssueId,
+                true,
+                [],
+                description,
+                projectId,
+              );
+            if (here && created)
               this.criticalBy = {
                 ...this.criticalBy,
                 [forIssueId]: (this.criticalBy[forIssueId] ?? []).map((r) =>
@@ -943,6 +947,7 @@ export default class IssuesStore {
         // undo the optimistic rule: the issue must not read critical on the
         // strength of a rule that doesn't exist
         runInAction(() => {
+          if (this.projectId !== projectId) return;
           this.criticalRules = this.criticalRules.filter(
             (r) => r.id !== tempId,
           );
@@ -996,11 +1001,13 @@ export default class IssuesStore {
     critical: boolean,
     reasons: string[],
     note: string,
+    projectId = this.projectId,
   ) => {
-    if (!this.projectId) return;
-    void setIssueCritical(this.projectId, id, critical, reasons, note).catch(
-      (e) => console.error('Failed to persist criticality', e),
+    if (!projectId) return;
+    void setIssueCritical(projectId, id, critical, reasons, note).catch((e) =>
+      console.error('Failed to persist criticality', e),
     );
+    if (projectId !== this.projectId) return;
     // keep the row + cache in step so the UI doesn't wait on the round-trip
     this.afterMutation(id, { critical });
   };

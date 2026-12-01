@@ -166,6 +166,21 @@ describe('issuesStore critical state (server resolves `critical` per caller)', (
     expect(store.critState('plain')).toBe('dismissed');
   });
 
+  it('saves the mark to the original project after a project switch', async () => {
+    mockCreateDefinition.mockResolvedValueOnce({ id: 5 });
+    store.addCriticalRule('payment fails', 'plain');
+    store.projectId = '2';
+
+    await flush();
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'plain',
+      true,
+      [],
+      'payment fails',
+    );
+  });
+
   it('sends nothing when the description fails to save', async () => {
     mockCreateDefinition.mockRejectedValueOnce(new Error('500'));
     store.addCriticalRule('payment fails', 'plain');
