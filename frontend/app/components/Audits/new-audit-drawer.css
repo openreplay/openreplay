@@ -26,9 +26,17 @@
 }
 
 .m-nad__segment,
-.m-nad__sections-pick {
+.m-nad__sections-pick,
+.m-nad__also-pick {
   width: 20rem;
   max-width: 100%;
+}
+
+.m-nad__also {
+  display: flex;
+  flex-direction: column;
+  gap: var(--m-space-3);
+  margin-top: var(--m-space-4);
 }
 
 .m-nad__job {

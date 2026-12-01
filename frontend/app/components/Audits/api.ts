@@ -68,7 +68,7 @@ export function getAudit(
   return client.get(`${base(projectId)}/${auditId}`).then(toJson<Audit>);
 }
 
-/** Only `name` and `notify`; any other key is a 400. */
+/** Only `name` and the recipients (`notifyUserIds` or `notify`); any other key is a 400. */
 export function patchAudit(
   projectId: string | number,
   auditId: string,
