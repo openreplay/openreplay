@@ -84,10 +84,23 @@ func (l *logsImpl) Autocomplete(ctx context.Context, projectID uint32, userID ui
 	return l.autocompleteRows(ctx, query, qp)
 }
 
-// searchAll searches the words of q, case-insensitively, and returns the
-// matching saved views followed by the matching attributes.
+// searchTerms splits q into the terms to search for: its words, or, when q is
+// wrapped in double or single quotes, the quoted text as a single term.
+func searchTerms(q string) []string {
+	q = strings.TrimSpace(q)
+	if n := len(q); n >= 2 && (q[0] == '"' || q[0] == '\'') && q[n-1] == q[0] {
+		if q = q[1 : n-1]; strings.TrimSpace(q) == "" {
+			return nil
+		}
+		return []string{q}
+	}
+	return strings.Fields(q)
+}
+
+// searchAll searches the terms of q (see searchTerms), case-insensitively, and
+// returns the matching saved views followed by the matching attributes.
 func (l *logsImpl) searchAll(ctx context.Context, projectID uint32, userID uint64, q string) ([]AutocompleteRow, error) {
-	words := strings.Fields(q)
+	words := searchTerms(q)
 	if len(words) == 0 {
 		return nil, invalid("q is required when propertyName is empty")
 	}
