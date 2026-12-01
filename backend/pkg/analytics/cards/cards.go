@@ -215,6 +215,10 @@ func (s *cardsImpl) GetAllPaginated(projectID int, userID uint64, filters CardLi
 		params["dashboardIds"] = ids
 		params["userId"] = userID
 	}
+	if filters.IsMine() {
+		conds = append(conds, "m.user_id = @userId")
+		params["userId"] = userID
+	}
 	conds = append(conds, "m.deleted_at IS NULL")
 	where := "WHERE " + strings.Join(conds, " AND ")
 	order := fmt.Sprintf("ORDER BY %s %s", sort.GetSQLField(), sort.GetSQLOrder())

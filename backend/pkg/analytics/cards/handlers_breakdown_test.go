@@ -17,8 +17,10 @@ import (
 )
 
 type fakeCards struct {
-	created bool
-	updated bool
+	created     bool
+	updated     bool
+	listUserID  uint64
+	listFilters CardListFilter
 }
 
 func (f *fakeCards) Create(projectID int, userID uint64, req *CardCreateRequest) (*CardGetResponse, error) {
@@ -30,7 +32,9 @@ func (f *fakeCards) GetWithSeries(projectID int, cardID int64) (*CardGetResponse
 	return nil, nil
 }
 func (f *fakeCards) GetAllPaginated(projectID int, userID uint64, filters CardListFilter, sort CardListSort, limit, offset int) (*GetCardsResponsePaginated, error) {
-	return nil, nil
+	f.listUserID = userID
+	f.listFilters = filters
+	return &GetCardsResponsePaginated{}, nil
 }
 func (f *fakeCards) Update(projectID int, cardID int64, userID uint64, req *CardUpdateRequest) (*CardGetResponse, error) {
 	f.updated = true

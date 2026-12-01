@@ -121,6 +121,7 @@ var (
 		"name":          true,
 		"metric_type":   true,
 		"dashboard_ids": true,
+		"mine":          true,
 	}
 	SupportedSortFields = map[string]string{
 		"name":        "m.name",
@@ -209,6 +210,11 @@ func (f *CardListFilter) GetDashboardIDs() []int {
 		return val
 	}
 	return nil
+}
+
+func (f *CardListFilter) IsMine() bool {
+	val, ok := f.Filters["mine"].(bool)
+	return ok && val
 }
 
 // Sort helpers

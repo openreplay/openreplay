@@ -168,6 +168,9 @@ func (e *handlersImpl) getCardsPaginated(w http.ResponseWriter, r *http.Request)
 		}
 		filters.Filters["dashboard_ids"] = ids
 	}
+	if mine, _ := strconv.ParseBool(query.Get("mine")); mine {
+		filters.Filters["mine"] = true
+	}
 
 	// Sorting
 	sort := CardListSort{
