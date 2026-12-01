@@ -70,5 +70,45 @@ if [[ -f $tgz ]]; then
     ok "d/job uses migration:v$V" || ko "d/job does not use migration:v$V"
 fi
 
+# (e) downstream-consumer options (#5217)
+or_render() { helm template openreplay $charts/openreplay -f $tmp/vars.yaml "$@" 2>&1; }
+subs=(api canvases chalice images sink spot storage)
+
+# e1: shared RWX PVC plus extra persistence.volumes must still be valid YAML
+{
+  echo "global: {pvcRWXName: shared-pvc}"
+  for s in "${subs[@]}"; do
+    printf '%s:\n  persistence:\n    volumes:\n      - name: extra\n        emptyDir: {}\n' $s
+  done
+} >$tmp/pvc.yaml
+if out=$(or_render -f $tmp/pvc.yaml); then
+  n=$(yq 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(.name == "extra") | .name' <<<"$out" | grep -c extra)
+  [[ $n -eq ${#subs[@]} ]] && ok "e1/pvcRWXName + volumes in ${#subs[@]} subcharts" ||
+    ko "e1/extra volume in $n of ${#subs[@]} deployments"
+else
+  ko "e1/pvcRWXName + volumes render (${out:0:300})"
+fi
+
+# e2: existingSecret keeps inline passwords out of openreplay-secrets
+secret_keys() {
+  or_render "$@" | yq 'select(.kind == "Secret" and .metadata.name == "openreplay-secrets") | .data | keys | .[]'
+}
+pw='PGPASSWORD|CLICKHOUSE_PASSWORD|MINIO_ACCESS_KEY|MINIO_SECRET_KEY'
+[[ $(secret_keys | grep -cE "^($pw)$") -eq 4 ]] &&
+  ok "e2/inline passwords without existingSecret" || ko "e2/inline passwords missing without existingSecret"
+left=$(secret_keys --set global.postgresql.existingSecret=pg \
+  --set global.clickhouse.existingSecret=ch --set global.s3.existingSecret=s3 | grep -E "^($pw)$")
+[[ -z $left ]] && ok "e2/existingSecret drops inline passwords" ||
+  ko "e2/existingSecret still writes: $(tr '\n' ' ' <<<"$left")"
+
+# e3: kafkaMigration.enabled=false removes the kafka migration container
+kafka_containers() {
+  or_render --set forceKafkaMigration=true "$@" |
+    yq 'select(.kind == "Job") | .spec.template.spec.containers[] | select(.name == "kafka") | .name' | grep -c kafka
+}
+[[ $(kafka_containers) -ge 1 ]] && ok "e3/kafka migration on by default" || ko "e3/kafka migration missing by default"
+[[ $(kafka_containers --set kafkaMigration.enabled=false) -eq 0 ]] &&
+  ok "e3/kafkaMigration.enabled=false skips kafka" || ko "e3/kafkaMigration.enabled=false still runs kafka"
+
 echo "---"
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
