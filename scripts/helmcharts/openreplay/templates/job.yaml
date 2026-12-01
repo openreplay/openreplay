@@ -580,7 +580,7 @@ spec:
           mountPath: /opt/openreplay
       {{- end }}
       {{- end}}
-      {{- if or .Values.global.enterpriseEditionLicense .Values.forceKafkaMigration }}
+      {{- if and .Values.kafkaMigration.enabled (or .Values.global.enterpriseEditionLicense .Values.forceKafkaMigration) }}
       - name: kafka
         image: "{{.Values.kafkaMigration.image.registry}}/{{.Values.kafkaMigration.image.repository}}:{{.Values.kafkaMigration.image.tag}}"
         {{- with $.Values.migrationJob.resources }}
