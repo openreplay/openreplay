@@ -250,11 +250,16 @@
   opacity: 0.5;
 }
 
-/* the "Last" mark matches the metadata tags' height; on a narrow column the
-   name truncates, not the mark */
-.m-ss__who .m-chip {
+.m-ss__seen {
+  display: inline-flex;
   flex: none;
-  height: 1.125rem;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--m-surface-sunken);
+  color: var(--m-content-muted);
 }
 
 /* phone: two lines in the subject cell, the avatar spanning both; the name on
@@ -272,7 +277,7 @@
 :root[data-viewport='phone'] .m-ss__who > .m-ss__name {
   grid-area: name;
 }
-:root[data-viewport='phone'] .m-ss__who > .m-chip {
+:root[data-viewport='phone'] .m-ss__who > .m-ss__seen {
   grid-area: live;
 }
 .m-ss__line2 {

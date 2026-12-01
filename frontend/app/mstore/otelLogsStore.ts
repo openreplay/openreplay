@@ -54,6 +54,7 @@ export interface LogView {
   /** who saved it */
   userId: string;
   userName: string;
+  isPublic: boolean;
 }
 
 /** who looks at the views, for their rights on them */
@@ -70,6 +71,7 @@ const viewOf = (r: OtelLogViewRecord): LogView => ({
   rules: viewRules(r.data),
   userId: String(r.userId),
   userName: r.userName ?? '',
+  isPublic: r.isPublic,
 });
 
 export type LogsDisplay = 'data' | 'drill';
@@ -1174,7 +1176,7 @@ export default class OtelLogsStore {
 
   /* ── the Logs page: views ──────────────────────────────────────────── */
 
-  /** the project's views, the whole team's; asked again on every visit */
+  /** the team's views and the viewer's own; asked again on every visit */
   loadViews = async (siteId: string, viewer: ViewsViewer) => {
     const seq = ++this.viewsSeq;
     this.viewsListing = true;
@@ -1234,19 +1236,30 @@ export default class OtelLogsStore {
     this.viewId = id;
   };
 
-  saveView = async (name: string) => {
+  saveView = async (name: string, isPublic: boolean) => {
     if (this.viewSaving) return;
     const rules = this.ruleList;
     const site = this.viewsSite;
     this.viewSaving = true;
     try {
-      const r = await otelLogsService.createView({ name, data: { rules } });
+      const r = await otelLogsService.createView({
+        name,
+        isPublic,
+        data: { rules },
+      });
       if (site !== this.viewsSite || !this.viewer) return;
       const { id: userId, name: userName } = this.viewer;
       runInAction(() => {
         this.views = [
           ...this.views,
-          { id: r.searchId, name: r.name ?? name, rules, userId, userName },
+          {
+            id: r.searchId,
+            name: r.name ?? name,
+            rules,
+            userId,
+            userName,
+            isPublic: r.isPublic ?? isPublic,
+          },
         ];
         this.viewId = r.searchId;
       });
@@ -1264,6 +1277,7 @@ export default class OtelLogsStore {
     try {
       await otelLogsService.updateView(v.id, {
         name: v.name,
+        isPublic: v.isPublic,
         data: { rules },
       });
       runInAction(() => {

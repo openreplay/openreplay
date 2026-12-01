@@ -5,6 +5,7 @@ import { EmptyState } from '@/ui/feedback/EmptyState';
 import { DisplayShell, MenuSelect } from '@/ui/filters/DisplayMenu';
 import { FilterStrip, type FilterStripProps } from '@/ui/filters/FilterStrip';
 import { PhoneFilters } from '@/ui/filters/PhoneFilters';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { Checkbox } from '@/ui/inputs/checkbox';
 import { CardGrid } from '@/ui/layout/CardGrid';
@@ -92,7 +93,11 @@ function SpotsList() {
   const selectedRefs = (): SpotRef[] =>
     [...selected].map(([spotId, title]) => ({ spotId, title }));
 
+  // a cleared selection or a new search drops a Select all still loading
+  const selectRun = React.useRef(0);
+  const searchKey = () => `${spotStore.filter}|${spotStore.query}`;
   const clearSelection = () => {
+    selectRun.current++;
     anchor.current = null;
     setSelected(new Map());
   };
@@ -132,8 +137,11 @@ function SpotsList() {
     selected.has(s.spotId),
   ).length;
   const selectAll = async () => {
+    const run = ++selectRun.current;
+    const asked = searchKey();
     try {
       const all = await spotStore.fetchAllSpotRefs();
+      if (run !== selectRun.current || asked !== searchKey()) return;
       setSelected(new Map(all.map((s) => [s.id, s.title])));
     } catch {
       toast.error(t('Failed to load Spots'));
@@ -219,8 +227,8 @@ function SpotsList() {
   const ownerStrip: FilterStripProps = {
     label: t('Filter by owner'),
     items: [
-      { key: 'all', label: t('All Spots') },
-      { key: 'own', label: t('My Spots') },
+      { key: 'all', label: t('All'), icon: OWNER_ICON.all },
+      { key: 'own', label: t('Mine'), icon: OWNER_ICON.mine },
     ],
     selected: [spotStore.filter],
     onSelect: (key) => {
@@ -347,7 +355,7 @@ function SpotsList() {
       <InstallCTA />
       {!loaded || (isLoading && spots.length === 0) ? (
         <CardGrid>
-          {Array.from({ length: 8 }, (_, i) => (
+          {Array.from({ length: spotStore.limit }, (_, i) => (
             <div key={i} className="m-spot-card m-spot-card--skeleton" />
           ))}
         </CardGrid>

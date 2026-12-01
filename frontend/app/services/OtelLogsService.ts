@@ -163,6 +163,8 @@ export interface OtelLogViewRecord {
 
 export interface OtelLogViewBody {
   name: string;
+  /** a missing flag saves the view as private */
+  isPublic: boolean;
   data: Record<string, unknown>;
 }
 
@@ -227,21 +229,14 @@ export default class OtelLogsService extends BaseService {
     }
   };
 
-  /** Views are the team's: a private one would be hidden from the others. */
   createView = async (body: OtelLogViewBody): Promise<OtelLogViewRecord> => {
-    const r = await this.client.post('/PROJECT_ID/logs/views', {
-      ...body,
-      isPublic: true,
-    });
+    const r = await this.client.post('/PROJECT_ID/logs/views', body);
     const { data } = await r.json();
     return data;
   };
 
   updateView = async (id: string, body: OtelLogViewBody): Promise<void> => {
-    await this.client.put(`/PROJECT_ID/logs/views/${id}`, {
-      ...body,
-      isPublic: true,
-    });
+    await this.client.put(`/PROJECT_ID/logs/views/${id}`, body);
   };
 
   deleteView = async (id: string): Promise<void> => {

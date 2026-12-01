@@ -6,7 +6,7 @@ import { toast } from '@/ui/overlays/toast';
 import Period, { LAST_24_HOURS } from 'Types/app/period';
 import { makeAutoObservable, reaction, runInAction } from 'mobx';
 
-import { sessionStore } from 'App/mstore';
+import { sessionStore, userStore } from 'App/mstore';
 import { dashboardService, metricService } from 'App/services';
 import { getRE } from 'App/utils';
 
@@ -14,9 +14,11 @@ import Dashboard from './types/dashboard';
 import Filter from './types/filter';
 import Widget from './types/widget';
 
+export type DashboardScope = 'all' | 'team' | 'mine';
+
 interface DashboardFilter {
   query?: string;
-  showMine?: boolean;
+  scope?: DashboardScope;
 }
 
 export default class DashboardStore {
@@ -42,7 +44,7 @@ export default class DashboardStore {
   startTimestamp: number = 0;
   endTimestamp: number = 0;
   pendingRequests: number = 0;
-  filter: DashboardFilter = { showMine: false, query: '' };
+  filter: DashboardFilter = { scope: 'all', query: '' };
   // Metrics
   metricsPage: number = 1;
   metricsSearch: string = '';
@@ -122,18 +124,35 @@ export default class DashboardStore {
     this.updateKey('metricsPage', 1);
   }
 
-  get filteredList() {
+  isMine = (d: Dashboard) =>
+    d.ownerEmail ? d.ownerEmail === userStore.account.email : !d.isPublic;
+
+  inScope = (d: Dashboard, scope: DashboardScope = 'all') =>
+    scope === 'all' ? true : scope === 'team' ? d.isPublic : this.isMine(d);
+
+  get queriedList() {
     const filterRE = this.filter.query ? getRE(this.filter.query, 'i') : null;
-    return this.dashboards
-      .filter(
-        (dashboard) =>
-          (this.filter.showMine ? !dashboard.isPublic : true) &&
-          (!filterRE ||
-            // @ts-ignore
-            ['name', 'owner', 'description'].some((key) =>
-              filterRE.test(dashboard[key]),
-            )),
-      )
+    if (!filterRE) return this.dashboards;
+    return this.dashboards.filter((dashboard) =>
+      // @ts-ignore
+      ['name', 'owner', 'description'].some((key) =>
+        filterRE.test(dashboard[key]),
+      ),
+    );
+  }
+
+  get scopeCounts(): Record<DashboardScope, number> {
+    const list = this.queriedList;
+    return {
+      all: list.length,
+      team: list.filter((d) => this.inScope(d, 'team')).length,
+      mine: list.filter((d) => this.inScope(d, 'mine')).length,
+    };
+  }
+
+  get filteredList() {
+    return this.queriedList
+      .filter((dashboard) => this.inScope(dashboard, this.filter.scope))
       .sort((a, b) =>
         this.sort.by === 'desc'
           ? b.createdAt - a.createdAt
@@ -228,7 +247,10 @@ export default class DashboardStore {
           runInAction(() => {
             if (isCreating) {
               toast.success('Dashboard created successfully');
-              this.addDashboard(new Dashboard().fromJson(_dashboard));
+              const created = new Dashboard().fromJson(_dashboard);
+              created.ownerEmail ||= userStore.account.email;
+              created.owner ||= userStore.account.name;
+              this.addDashboard(created);
             } else {
               toast.success('Dashboard successfully updated ');
               this.syncDashboardInfo(_dashboard.dashboardId!, _dashboard);

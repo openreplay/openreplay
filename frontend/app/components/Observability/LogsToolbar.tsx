@@ -1,8 +1,11 @@
 import { IconButton } from '@/ui/actions/IconButton';
 import { Button } from '@/ui/actions/button';
 import '@/ui/filters/display-menu.css';
+import { Input } from '@/ui/inputs/input';
+import { Switch } from '@/ui/inputs/switch';
 import { Segmented } from '@/ui/inputs/toggle-group';
-import { RenameDialog } from '@/ui/overlays/RenameDialog';
+import '@/ui/overlays/dialogs.css';
+import { Modal } from '@/ui/overlays/modal';
 import { PopoverPanel } from '@/ui/overlays/popover';
 import { toast } from '@/ui/overlays/toast';
 import { Download, LoaderCircle } from 'lucide-react';
@@ -12,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import type { OtelLog } from 'App/services/OtelLogsService';
 import { CSV_BOM, saveBlob } from 'App/utils/download';
 
+import '../SmartAlerts/segments/segment-drawer.css';
 import {
   EXPORT_LIMIT,
   type ExportFormat,
@@ -195,19 +199,47 @@ export function SaveViewDialog({
   onCancel,
 }: {
   open: boolean;
-  onSave: (name: string) => void;
+  onSave: (name: string, shared: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const [name, setName] = useState('');
+  const [shared, setShared] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setName('');
+      setShared(false);
+    }
+  }
+  const commit = () => {
+    const next = name.trim();
+    if (next) onSave(next, shared);
+  };
   return (
-    <RenameDialog
-      open={open}
+    <Modal
+      width={440}
       title={t('Save as view')}
-      value=""
-      okText={t('Save view')}
-      placeholder={t('e.g. Checkout errors')}
-      onOk={onSave}
+      open={open}
       onCancel={onCancel}
-    />
+      okText={t('Save view')}
+      okDisabled={!name.trim()}
+      onOk={commit}
+    >
+      <Input
+        autoFocus
+        value={name}
+        placeholder={t('e.g. Checkout errors')}
+        aria-label={t('New name')}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        maxLength={80}
+      />
+      <label className="m-sd__row m-viewshare">
+        <Switch checked={shared} onCheckedChange={setShared} />
+        <span>{t('Share with the team')}</span>
+      </label>
+    </Modal>
   );
 }
