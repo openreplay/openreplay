@@ -17,7 +17,8 @@ const base = (projectId: string | number) => `/v2/smart-issues/${projectId}`;
 
 // ---- shared enums ----
 export type Visibility = 'active' | 'hidden' | 'deleted' | 'all';
-export type ListSortBy = 'impact' | 'count' | 'recency' | 'firstSeen';
+export type ListSortBy =
+  'severity' | 'impact' | 'count' | 'recency' | 'firstSeen';
 export type SearchSortBy = 'time' | 'events';
 export type SortDir = 'asc' | 'desc';
 export type LabelsMatch = 'and' | 'or';

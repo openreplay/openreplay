@@ -2246,6 +2246,7 @@
   "Suggested fix": "Предлагаемое исправление",
   "Category": "Категория",
   "Impact": "Влияние",
+  "Severity": "Серьёзность",
   "Found in": "Обнаружено в",
   "Watch the session of {{who}}": "Watch the session of {{who}}",
   "Link copied": "Ссылка скопирована",

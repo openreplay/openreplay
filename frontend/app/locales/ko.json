@@ -2147,6 +2147,7 @@
   "Suggested fix": "제안된 해결 방법",
   "Category": "카테고리",
   "Impact": "영향",
+  "Severity": "심각도",
   "Found in": "발견 위치",
   "Watch the session of {{who}}": "Watch the session of {{who}}",
   "Link copied": "링크가 복사되었습니다",

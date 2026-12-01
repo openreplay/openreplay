@@ -2147,6 +2147,7 @@
   "Suggested fix": "建议修复",
   "Category": "类别",
   "Impact": "影响",
+  "Severity": "严重程度",
   "Found in": "发现于",
   "Watch the session of {{who}}": "Watch the session of {{who}}",
   "Link copied": "链接已复制",

@@ -4,7 +4,8 @@ import React from 'react';
 export type CategoryName = 'Errors' | 'UI/UX' | 'Slowness';
 export type MatchMode = 'all' | 'any';
 /** server-backed sort keys (see api.yaml IssuesListRequest.sortBy) */
-export type SortMode = 'impact' | 'count' | 'recency' | 'firstSeen';
+export type SortMode =
+  'severity' | 'impact' | 'count' | 'recency' | 'firstSeen';
 export type ImpactLevel = 'High' | 'Medium' | 'Low';
 
 export interface Issue {
