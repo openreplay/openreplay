@@ -40,8 +40,16 @@ type DashboardListItem struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+type DashboardCounts struct {
+	All     int `json:"all"`
+	Team    int `json:"team"`
+	Private int `json:"private"`
+	Mine    int `json:"mine"`
+}
+
 type GetDashboardsResponse struct {
 	Dashboards []DashboardListItem `json:"dashboards"`
+	Counts     DashboardCounts     `json:"counts"`
 }
 
 // REQUESTS

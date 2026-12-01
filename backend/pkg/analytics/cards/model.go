@@ -99,16 +99,15 @@ type CardListItem struct {
 	DeletedAt    *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
-// cardListRow is the scan target for the paginated list query: a list item
-// plus the window-function total that comes back on every row.
-type cardListRow struct {
-	CardListItem
-	TotalCount int `json:"-" db:"total_count"`
+type CardListCounts struct {
+	All  int `json:"all"`
+	Mine int `json:"mine"`
 }
 
 type GetCardsResponsePaginated struct {
-	Cards []CardListItem `json:"list"`
-	Total int            `json:"total"`
+	Cards  []CardListItem `json:"list"`
+	Total  int            `json:"total"`
+	Counts CardListCounts `json:"counts"`
 }
 
 /************************************************************
@@ -121,6 +120,7 @@ var (
 		"name":          true,
 		"metric_type":   true,
 		"dashboard_ids": true,
+		"mine":          true,
 	}
 	SupportedSortFields = map[string]string{
 		"name":        "m.name",
@@ -209,6 +209,11 @@ func (f *CardListFilter) GetDashboardIDs() []int {
 		return val
 	}
 	return nil
+}
+
+func (f *CardListFilter) IsMine() bool {
+	val, ok := f.Filters["mine"].(bool)
+	return ok && val
 }
 
 // Sort helpers

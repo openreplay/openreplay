@@ -45,6 +45,11 @@ type GetOpts struct {
 	Page       uint64
 }
 
+type Counts struct {
+	All  uint64 `json:"all"`
+	Mine uint64 `json:"mine"`
+}
+
 type spotsImpl struct {
 	log    logger.Logger
 	pgconn pool.Pool
@@ -61,6 +66,7 @@ type Spots interface {
 	Add(user *user.User, name, comment string, duration int, crop []int) (*Spot, error)
 	GetByID(user *user.User, spotID uint64) (*Spot, error)
 	Get(user *user.User, opts *GetOpts) ([]*Spot, uint64, bool, error)
+	Count(user *user.User, nameFilter string) (*Counts, error)
 	UpdateName(user *user.User, spotID uint64, newName string) (*Spot, error)
 	AddComment(user *user.User, spotID uint64, comment *Comment) (*Spot, error)
 	Delete(user *user.User, spotIds []uint64) error
@@ -251,6 +257,29 @@ func (s *spotsImpl) getAll(user *user.User, opts *GetOpts) ([]*Spot, uint64, boo
 		hasSpots = true
 	}
 	return spots, total, hasSpots, nil
+}
+
+func (s *spotsImpl) Count(user *user.User, nameFilter string) (*Counts, error) {
+	switch {
+	case user == nil:
+		return nil, fmt.Errorf("user is required")
+	case user.TenantID == 0:
+		return nil, fmt.Errorf("tenant id is required")
+	}
+	sql := `SELECT COUNT(*), COUNT(*) FILTER (WHERE s.user_id = $2)
+			FROM spots.spots s
+			JOIN public.users u ON s.user_id = u.user_id
+			WHERE s.tenant_id = $1 AND s.deleted_at IS NULL`
+	args := []interface{}{user.TenantID, user.ID}
+	if nameFilter != "" {
+		sql += ` AND s.name ILIKE $3`
+		args = append(args, "%"+nameFilter+"%")
+	}
+	counts := &Counts{}
+	if err := s.pgconn.QueryRow(sql, args...).Scan(&counts.All, &counts.Mine); err != nil {
+		return nil, fmt.Errorf("count spots: %w", err)
+	}
+	return counts, nil
 }
 
 func (s *spotsImpl) doesTenantHasSpots(tenantID uint64) bool {

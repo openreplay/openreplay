@@ -51,9 +51,23 @@ func TestDashboardFilterCondChecksAccess(t *testing.T) {
 
 func TestBuildListQuery(t *testing.T) {
 	q := buildListQuery("JOIN x", "WHERE y", "ORDER BY z")
-	for _, want := range []string{"COUNT(*) OVER() AS total_count", "LIMIT @limit", "OFFSET @offset", "JOIN x", "WHERE y", "ORDER BY z"} {
+	for _, want := range []string{"LIMIT @limit", "OFFSET @offset", "JOIN x", "WHERE y", "ORDER BY z"} {
 		if !strings.Contains(q, want) {
 			t.Errorf("query missing %q", want)
+		}
+	}
+}
+
+func TestBuildCountsQuery(t *testing.T) {
+	q := buildCountsQuery("JOIN x", "WHERE y")
+	for _, want := range []string{"SELECT COUNT(*), COUNT(*) FILTER (WHERE m.user_id = @userId)", "FROM public.metrics m", "JOIN x", "WHERE y"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("query missing %q", want)
+		}
+	}
+	for _, bad := range []string{"LIMIT", "OFFSET", "ORDER BY"} {
+		if strings.Contains(q, bad) {
+			t.Errorf("counts query must not contain %q", bad)
 		}
 	}
 }
