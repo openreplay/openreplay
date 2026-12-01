@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
-    minmax(max(240px, calc((100% - 2 * var(--m-space-5)) / 3)), 1fr)
+    minmax(max(240px, calc((100% - 3 * var(--m-space-5)) / 4)), 1fr)
   );
   gap: var(--m-space-5);
   padding: var(--m-space-5) var(--m-space-7);

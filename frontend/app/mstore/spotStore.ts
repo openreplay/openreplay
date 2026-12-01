@@ -20,8 +20,7 @@ export default class SpotStore {
 
   total: number = 0;
 
-  // the API serves at most 10 per page
-  limit: number = 9;
+  limit: number = 12;
 
   accessKey: string | undefined = undefined;
 
