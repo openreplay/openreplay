@@ -196,8 +196,8 @@ func (s *spotsImpl) Get(user *user.User, opts *GetOpts) ([]*Spot, uint64, bool, 
 	if opts.Order != "asc" && opts.Order != "desc" {
 		opts.Order = "desc"
 	}
-	if opts.Limit <= 0 || opts.Limit > 10 {
-		opts.Limit = 9
+	if opts.Limit <= 0 || opts.Limit > 12 {
+		opts.Limit = 12
 	}
 	if opts.Page < 1 {
 		opts.Page = 1
