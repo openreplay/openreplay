@@ -348,7 +348,7 @@ function SpotsList() {
       <InstallCTA />
       {!loaded || (isLoading && spots.length === 0) ? (
         <CardGrid>
-          {Array.from({ length: 8 }, (_, i) => (
+          {Array.from({ length: spotStore.limit }, (_, i) => (
             <div key={i} className="m-spot-card m-spot-card--skeleton" />
           ))}
         </CardGrid>

@@ -20,7 +20,8 @@ export default class SpotStore {
 
   total: number = 0;
 
-  limit: number = 12;
+  // the API serves at most 10 per page
+  limit: number = 9;
 
   accessKey: string | undefined = undefined;
 
@@ -113,14 +114,20 @@ export default class SpotStore {
 
   /** Every spot the current search returns, across pages. */
   fetchAllSpotRefs = async (): Promise<{ id: string; title: string }[]> => {
-    const { spots } = await spotService.fetchSpots({
-      page: 1,
-      filterBy: this.filter,
-      query: this.query,
-      order: this.order,
-      limit: Math.max(this.total, this.limit),
-    });
-    return spots.map((spot: any) => ({ id: spot.id, title: spot.name }));
+    const refs: { id: string; title: string }[] = [];
+    for (let page = 1; ; page++) {
+      const { spots, total } = await spotService.fetchSpots({
+        page,
+        filterBy: this.filter,
+        query: this.query,
+        order: this.order,
+        limit: this.limit,
+      });
+      refs.push(
+        ...spots.map((spot: any) => ({ id: spot.id, title: spot.name })),
+      );
+      if (!spots.length || refs.length >= total) return refs;
+    }
   };
 
   setTenantHasSpots(hasSpots: boolean) {
