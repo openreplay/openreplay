@@ -838,7 +838,8 @@ export default class IssuesStore {
   }
   /** the descriptions IGNORING my suppression: matched definitions + what I
       attached this session, the agent's flag when none of them resolves, and my
-      own mark when I set one without a description of mine matching */
+      own mark when I set (or muted, this session) one without a description of
+      mine matching */
   rulesFor(id: string): CriticalRule[] {
     const serverIds = (this.byId(id)?.criticalBy ?? []).map(
       (m) => m.definitionId,
@@ -850,8 +851,10 @@ export default class IssuesStore {
       .map((ruleId) => this.criticalRules.find((r) => r.id === ruleId))
       .filter(Boolean) as CriticalRule[];
     if (!rules.length && this.ruled(id)) rules.push(AGENT_RULE);
-    if (this.verdict(id) === true && !rules.some((r) => r.mine))
-      rules.unshift(OWN_MARK);
+    const ownMark =
+      this.verdict(id) === true ||
+      (this.notCritical[id] != null && !rules.length);
+    if (ownMark && !rules.some((r) => r.mine)) rules.unshift(OWN_MARK);
     return rules;
   }
   /** the descriptions that made this issue critical; empty once I've marked it
@@ -861,13 +864,13 @@ export default class IssuesStore {
     return this.rulesFor(id);
   }
   /** Flag state for me: MINE (red fill) when my mark or one of my definitions
-      flags it, TEAM when only teammates'/agent's do, DISMISSED when I muted a
-      flag the rules still raise. */
+      flags it, TEAM when only teammates'/agent's do, DISMISSED when I muted it
+      (after a reload only while the rules still raise it: an issue nothing
+      else flags is just not critical). */
   critState(id: string): 'none' | 'team' | 'mine' | 'dismissed' {
     const issue = this.byId(id);
     if (!issue) return 'none';
-    if (this.verdict(id) === false)
-      return this.ruled(id) ? 'dismissed' : 'none';
+    if (this.verdict(id) === false) return 'dismissed';
     if (!issue.critical) return 'none';
     const me = String(userStore.account.id);
     return this.rulesFor(id).some((r) => r.mine) ||
@@ -875,7 +878,7 @@ export default class IssuesStore {
       ? 'mine'
       : 'team';
   }
-  /** count next to "Critical to me" — issues my own descriptions flagged */
+  /** count next to "Critical to me" — loaded issues flagged for me */
   get relevantCount(): number {
     return this.issues.filter((i) => this.critState(i.id) === 'mine').length;
   }
@@ -884,7 +887,8 @@ export default class IssuesStore {
   /** Author a description. When authored from an issue, that issue is flagged
       for the caller straight away (optimistic attach + persisted `critical`). */
   addCriticalRule = (description: string, forIssueId?: string) => {
-    if (!this.projectId) return;
+    const projectId = this.projectId;
+    if (!projectId) return;
     // temp negative id until the refetch replaces it with the server's
     const tempId = -Date.now();
     this.criticalRules = [
@@ -896,8 +900,8 @@ export default class IssuesStore {
         mine: true,
       },
     ];
-    // what the rollback restores: my flag only goes back to false if
-    // this call raised it, and a muted-for-me state comes back with its note
+    // what the rollback restores locally: a muted-for-me state comes back with
+    // its note
     const wasCritical =
       forIssueId != null && Boolean(this.byId(forIssueId)?.critical);
     const prevNot =
@@ -909,21 +913,27 @@ export default class IssuesStore {
         ...this.criticalBy,
         [forIssueId]: [...(this.criticalBy[forIssueId] ?? []), tempId],
       };
-      // server attribution isn't stored, but the per-user `critical` flag +
-      // reasoning are — persist so the issue still reads critical after reload
-      this.persistCritical(forIssueId, true, [], description);
+      this.afterMutation(forIssueId, { critical: true });
     }
-    void createCriticalDefinition(this.projectId, description)
+    void createCriticalDefinition(projectId, description)
       .then((created) => {
-        // swap the temp id for the real one in the in-session attachment
-        if (created && forIssueId != null) {
+        if (forIssueId != null) {
           runInAction(() => {
-            this.criticalBy = {
-              ...this.criticalBy,
-              [forIssueId]: (this.criticalBy[forIssueId] ?? []).map((r) =>
-                r === tempId ? created.id : r,
-              ),
-            };
+            // the model matches the new description only on later sightings,
+            // so my verdict is what keeps the issue critical after a reload.
+            // Sent only now: a verdict can't be cleared if the create fails.
+            if (
+              this.projectId === projectId &&
+              this.notCritical[forIssueId] == null
+            )
+              this.persistCritical(forIssueId, true, [], description);
+            if (created)
+              this.criticalBy = {
+                ...this.criticalBy,
+                [forIssueId]: (this.criticalBy[forIssueId] ?? []).map((r) =>
+                  r === tempId ? created.id : r,
+                ),
+              };
           });
         }
         return this.fetchCriticalDefinitions();
@@ -943,8 +953,8 @@ export default class IssuesStore {
             this.criticalBy = { ...this.criticalBy, [forIssueId]: left };
             if (prevNot != null)
               this.notCritical = { ...this.notCritical, [forIssueId]: prevNot };
-            if (!left.length && !wasCritical)
-              this.persistCritical(forIssueId, false, [], prevNot ?? '');
+            if (!left.length)
+              this.afterMutation(forIssueId, { critical: wasCritical });
           }
         });
         toast.error('Could not save the critical rule');

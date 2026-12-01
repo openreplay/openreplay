@@ -5,10 +5,15 @@ import { makeIssue } from '../../app/components/SmartAlerts/factories';
 import IssuesStore from '../../app/mstore/issuesStore';
 
 const mockSetIssueCritical = jest.fn<any>(() => Promise.resolve());
+const mockCreateDefinition = jest.fn<any>();
 
 jest.mock('../../app/components/SmartAlerts/api', () => ({
   setIssueCritical: (...args: any[]) => mockSetIssueCritical(...args),
+  createCriticalDefinition: (...args: any[]) => mockCreateDefinition(...args),
+  listCriticalDefinitions: () => new Promise(() => {}),
 }));
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
 jest.mock('../../app/components/DataManagement/Segments/api', () => ({}));
 jest.mock('../../app/components/SmartAlerts/segments/segmentUtils', () => ({
   summarize: () => '',
@@ -128,8 +133,46 @@ describe('issuesStore critical state (server resolves `critical` per caller)', (
     );
   });
 
-  it('drops my own mark to none when muted, since nothing else flags it', () => {
+  it('keeps undo after muting my own mark, and reads none after a reload', () => {
     store.setNotCriticalForMe('own');
+    expect(store.critState('own')).toBe('dismissed');
+    expect(store.rulesFor('own').map((r) => r.mine)).toEqual([true]);
+
+    store.restoreCritical('own');
+    expect(store.critState('own')).toBe('mine');
+
+    store.setNotCriticalForMe('own');
+    store.notCritical = {};
     expect(store.critState('own')).toBe('none');
+  });
+
+  it('saves my verdict only once the description exists', async () => {
+    mockCreateDefinition.mockResolvedValueOnce({ id: 5 });
+    store.addCriticalRule('payment fails', 'plain');
+    expect(store.critState('plain')).toBe('mine');
+    expect(mockSetIssueCritical).not.toHaveBeenCalled();
+
+    await flush();
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'plain',
+      true,
+      [],
+      'payment fails',
+    );
+    expect(store.criticalBy.plain).toEqual([5]);
+
+    store.setNotCriticalForMe('plain');
+    expect(store.critState('plain')).toBe('dismissed');
+  });
+
+  it('sends nothing when the description fails to save', async () => {
+    mockCreateDefinition.mockRejectedValueOnce(new Error('500'));
+    store.addCriticalRule('payment fails', 'plain');
+    expect(store.critState('plain')).toBe('mine');
+
+    await flush();
+    expect(mockSetIssueCritical).not.toHaveBeenCalled();
+    expect(store.critState('plain')).toBe('none');
   });
 });
