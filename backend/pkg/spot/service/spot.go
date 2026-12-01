@@ -46,8 +46,8 @@ type GetOpts struct {
 }
 
 type Counts struct {
-	All uint64 `json:"all"`
-	Own uint64 `json:"own"`
+	All  uint64 `json:"all"`
+	Mine uint64 `json:"mine"`
 }
 
 type spotsImpl struct {
@@ -276,7 +276,7 @@ func (s *spotsImpl) Count(user *user.User, nameFilter string) (*Counts, error) {
 		args = append(args, "%"+nameFilter+"%")
 	}
 	counts := &Counts{}
-	if err := s.pgconn.QueryRow(sql, args...).Scan(&counts.All, &counts.Own); err != nil {
+	if err := s.pgconn.QueryRow(sql, args...).Scan(&counts.All, &counts.Mine); err != nil {
 		return nil, fmt.Errorf("count spots: %w", err)
 	}
 	return counts, nil
