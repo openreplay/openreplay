@@ -228,6 +228,47 @@ describe('issuesStore critical state (server resolves `critical` per caller)', (
     );
   });
 
+  it('a failed save does not undo a restore made meanwhile', async () => {
+    let fail: (e: Error) => void = () => {};
+    mockCreateDefinition.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    store.addCriticalRule('payment fails', 'plain');
+    store.setNotCriticalForMe('plain');
+    store.restoreCritical('plain');
+
+    fail(new Error('500'));
+    await flush();
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'plain',
+      true,
+      [],
+      '',
+    );
+    expect(store.critState('plain')).toBe('mine');
+  });
+
+  it('a failed save does not bring back a mute a newer save cleared', async () => {
+    let failFirst: (e: Error) => void = () => {};
+    mockCreateDefinition
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (failFirst = reject)),
+      )
+      .mockImplementationOnce(() => new Promise(() => {}));
+    store.setNotCriticalForMe('team');
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValueOnce(1000);
+    store.addCriticalRule('payment fails', 'team');
+    now.mockReturnValueOnce(2000);
+    store.addCriticalRule('checkout blank', 'team');
+    now.mockRestore();
+
+    failFirst(new Error('500'));
+    await flush();
+    expect(store.critState('team')).toBe('mine');
+  });
+
   it('sends nothing when the description fails to save', async () => {
     mockCreateDefinition.mockRejectedValueOnce(new Error('500'));
     store.addCriticalRule('payment fails', 'plain');

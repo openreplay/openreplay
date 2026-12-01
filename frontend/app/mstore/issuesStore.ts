@@ -213,7 +213,7 @@ export default class IssuesStore {
   criticalBy: Record<string, number[]> = {};
   notCritical: Record<string, string> = {};
   /** `project:issue:save` marks waiting for their description to save; a
-      later mute cancels them. Not reset on a project switch. */
+      later verdict cancels them. Not reset on a project switch. */
   private pendingMarks = new Set<string>();
   relevantToMe = false;
   segments: SavedSegment[] = [];
@@ -953,8 +953,13 @@ export default class IssuesStore {
         // undo the optimistic rule: the issue must not read critical on the
         // strength of a rule that doesn't exist
         runInAction(() => {
-          if (forIssueId != null)
-            this.pendingMarks.delete(`${projectId}:${forIssueId}:${tempId}`);
+          // a later verdict or save for this issue owns its state now
+          const superseded =
+            forIssueId != null &&
+            (!this.pendingMarks.delete(
+              `${projectId}:${forIssueId}:${tempId}`,
+            ) ||
+              this.pendingFor(projectId, forIssueId).length > 0);
           if (this.projectId !== projectId) return;
           this.criticalRules = this.criticalRules.filter(
             (r) => r.id !== tempId,
@@ -964,6 +969,7 @@ export default class IssuesStore {
               (r) => r !== tempId,
             );
             this.criticalBy = { ...this.criticalBy, [forIssueId]: left };
+            if (superseded) return;
             if (prevNot != null)
               this.notCritical = { ...this.notCritical, [forIssueId]: prevNot };
             if (!left.length)
@@ -1002,6 +1008,16 @@ export default class IssuesStore {
       return ids.includes(id) && ids.length === 1;
     }).length;
   }
+  private pendingFor(projectId: string, id: string): string[] {
+    const prefix = `${projectId}:${id}:`;
+    return Array.from(this.pendingMarks).filter((k) => k.startsWith(prefix));
+  }
+  /** a new verdict replaces whatever a pending description save would send */
+  private cancelPendingMarks(id: string) {
+    this.pendingFor(this.projectId, id).forEach((k) =>
+      this.pendingMarks.delete(k),
+    );
+  }
   /* Write my criticality verdict + feedback to the server (`PUT` + `{critical}`
      with reason enum + note). It only changes my view, not teammates'. */
   private persistCritical = (
@@ -1023,10 +1039,7 @@ export default class IssuesStore {
   /** Suppress the flag for me only; the reasons + note are sent with the flag.
       Replace, never mutate a key (MobX tracks the object identity). */
   setNotCriticalForMe = (id: string, reasons: string[] = [], note = '') => {
-    const pending = `${this.projectId}:${id}:`;
-    Array.from(this.pendingMarks)
-      .filter((key) => key.startsWith(pending))
-      .forEach((key) => this.pendingMarks.delete(key));
+    this.cancelPendingMarks(id);
     this.notCritical = {
       ...this.notCritical,
       [id]: [...reasons, note.trim()].filter(Boolean).join(' · '),
@@ -1034,6 +1047,7 @@ export default class IssuesStore {
     this.persistCritical(id, false, reasons, note.trim());
   };
   restoreCritical = (id: string) => {
+    this.cancelPendingMarks(id);
     const { [id]: _dropped, ...rest } = this.notCritical;
     this.notCritical = rest;
     this.persistCritical(id, true, [], '');
