@@ -37,6 +37,8 @@ export default class Dashboard {
 
   owner: string = '';
 
+  ownerEmail: string = '';
+
   constructor() {
     makeAutoObservable(this);
 
@@ -81,6 +83,7 @@ export default class Dashboard {
       this.key = json.dashboardId;
       this.createdAt = DateTime.fromMillis(new Date(json.createdAt).getTime());
       this.owner = json.ownerName;
+      this.ownerEmail = json.ownerEmail ?? '';
       if (json.widgets) {
         const smallWidgets: any[] = json.widgets.filter(
           (wi) => wi.config.col === 1,
