@@ -93,8 +93,9 @@ function SpotsList() {
   const selectedRefs = (): SpotRef[] =>
     [...selected].map(([spotId, title]) => ({ spotId, title }));
 
-  // a cleared selection drops a Select all still loading
+  // a cleared selection or a new search drops a Select all still loading
   const selectRun = React.useRef(0);
+  const searchKey = () => `${spotStore.filter}|${spotStore.query}`;
   const clearSelection = () => {
     selectRun.current++;
     anchor.current = null;
@@ -137,9 +138,10 @@ function SpotsList() {
   ).length;
   const selectAll = async () => {
     const run = ++selectRun.current;
+    const asked = searchKey();
     try {
       const all = await spotStore.fetchAllSpotRefs();
-      if (run !== selectRun.current) return;
+      if (run !== selectRun.current || asked !== searchKey()) return;
       setSelected(new Map(all.map((s) => [s.id, s.title])));
     } catch {
       toast.error(t('Failed to load Spots'));
