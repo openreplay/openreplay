@@ -94,7 +94,7 @@ func (h *handlersImpl) facetsList(ctx *api.RequestContext) (any, int, error) {
 // @Param project path uint true "Project ID"
 // @Param propertyName query string false "Column name or attribute key, empty to search across attributes"
 // @Param source query string false "Attribute source (log/resource/scope), empty for native columns"
-// @Param q query string false "Value prefix, or search words when propertyName is empty"
+// @Param q query string false "Value to match, or search words when propertyName is empty (quote it to search it as one phrase)"
 // @Router /{project}/logs/autocomplete [get]
 func (h *handlersImpl) autocomplete(ctx *api.RequestContext) (any, int, error) {
 	projectID, err := ctx.GetProjectID()
