@@ -1,6 +1,5 @@
 import { cityAfterCode } from '@/lib/geo';
 import { OpenReplayMark } from '@/ui/brand/OpenReplayMark';
-import { Chip } from '@/ui/data/Chip';
 import { RelativeTime } from '@/ui/data/RelativeTime';
 import { SessionAvatar } from '@/ui/data/SessionAvatar';
 import { hueIndexFor, seedFor } from '@/ui/data/avatar';
@@ -9,6 +8,7 @@ import { useViewport } from '@/ui/layout/use-viewport';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import type Session from 'Types/session';
 import {
+  Eye,
   ListCheck,
   ListPlus,
   type LucideIcon,
@@ -222,11 +222,13 @@ export function SessionsTable({
               {s.userDisplayName}
             </span>
           )}
-          {!!lastViewedId && lastViewedId === s.sessionId && (
-            <Chip kind="status" tone="neutral">
-              <OpenReplayMark variant="plain" filled size={11} />
-              {t('Last viewed')}
-            </Chip>
+          {!s.live && !!lastViewedId && lastViewedId === s.sessionId && (
+            <Tooltip title={t('Last viewed')}>
+              <span className="m-ss__seen">
+                <Eye size={12} strokeWidth={2} aria-hidden="true" />
+                <span className="m-sr-only">{t('Last viewed')}</span>
+              </span>
+            </Tooltip>
           )}
           {phone && (
             <span className="m-ss__line2">
