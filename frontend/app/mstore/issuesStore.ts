@@ -212,8 +212,8 @@ export default class IssuesStore {
   criticalRules: CriticalRule[] = [];
   criticalBy: Record<string, number[]> = {};
   notCritical: Record<string, string> = {};
-  /** `project:issue` marks waiting for their description to save; a later
-      mute cancels them. Not reset on a project switch. */
+  /** `project:issue:save` marks waiting for their description to save; a
+      later mute cancels them. Not reset on a project switch. */
   private pendingMarks = new Set<string>();
   relevantToMe = false;
   segments: SavedSegment[] = [];
@@ -917,7 +917,7 @@ export default class IssuesStore {
         [forIssueId]: [...(this.criticalBy[forIssueId] ?? []), tempId],
       };
       this.afterMutation(forIssueId, { critical: true });
-      this.pendingMarks.add(`${projectId}:${forIssueId}`);
+      this.pendingMarks.add(`${projectId}:${forIssueId}:${tempId}`);
     }
     void createCriticalDefinition(projectId, description)
       .then((created) => {
@@ -927,7 +927,9 @@ export default class IssuesStore {
             // the model matches the new description only on later sightings,
             // so my verdict is what keeps the issue critical after a reload.
             // Sent only now: a verdict can't be cleared if the create fails.
-            if (this.pendingMarks.delete(`${projectId}:${forIssueId}`))
+            if (
+              this.pendingMarks.delete(`${projectId}:${forIssueId}:${tempId}`)
+            )
               this.persistCritical(
                 forIssueId,
                 true,
@@ -952,7 +954,7 @@ export default class IssuesStore {
         // strength of a rule that doesn't exist
         runInAction(() => {
           if (forIssueId != null)
-            this.pendingMarks.delete(`${projectId}:${forIssueId}`);
+            this.pendingMarks.delete(`${projectId}:${forIssueId}:${tempId}`);
           if (this.projectId !== projectId) return;
           this.criticalRules = this.criticalRules.filter(
             (r) => r.id !== tempId,
@@ -1021,7 +1023,10 @@ export default class IssuesStore {
   /** Suppress the flag for me only; the reasons + note are sent with the flag.
       Replace, never mutate a key (MobX tracks the object identity). */
   setNotCriticalForMe = (id: string, reasons: string[] = [], note = '') => {
-    this.pendingMarks.delete(`${this.projectId}:${id}`);
+    const pending = `${this.projectId}:${id}:`;
+    Array.from(this.pendingMarks)
+      .filter((key) => key.startsWith(pending))
+      .forEach((key) => this.pendingMarks.delete(key));
     this.notCritical = {
       ...this.notCritical,
       [id]: [...reasons, note.trim()].filter(Boolean).join(' · '),

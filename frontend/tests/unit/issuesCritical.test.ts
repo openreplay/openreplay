@@ -199,6 +199,35 @@ describe('issuesStore critical state (server resolves `critical` per caller)', (
     );
   });
 
+  it('an older failed save does not cancel a newer one', async () => {
+    let failFirst: (e: Error) => void = () => {};
+    let saveSecond: (v: unknown) => void = () => {};
+    mockCreateDefinition
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (failFirst = reject)),
+      )
+      .mockImplementationOnce(() => new Promise((res) => (saveSecond = res)));
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValueOnce(1000);
+    store.addCriticalRule('payment fails', 'plain');
+    now.mockReturnValueOnce(2000);
+    store.addCriticalRule('checkout blank', 'plain');
+    now.mockRestore();
+
+    failFirst(new Error('500'));
+    await flush();
+    saveSecond({ id: 6 });
+    await flush();
+    expect(mockSetIssueCritical).toHaveBeenCalledTimes(1);
+    expect(mockSetIssueCritical).toHaveBeenLastCalledWith(
+      '1',
+      'plain',
+      true,
+      [],
+      'checkout blank',
+    );
+  });
+
   it('sends nothing when the description fails to save', async () => {
     mockCreateDefinition.mockRejectedValueOnce(new Error('500'));
     store.addCriticalRule('payment fails', 'plain');
