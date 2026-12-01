@@ -18,7 +18,7 @@ type Cards interface {
 	Create(projectID int, userID uint64, req *CardCreateRequest) (*CardGetResponse, error)
 	Get(projectID int, cardID int64) (*CardGetResponse, error)
 	GetWithSeries(projectID int, cardID int64) (*CardGetResponse, error)
-	GetAllPaginated(projectID int, filters CardListFilter, sort CardListSort, limit, offset int) (*GetCardsResponsePaginated, error)
+	GetAllPaginated(projectID int, userID uint64, filters CardListFilter, sort CardListSort, limit, offset int) (*GetCardsResponsePaginated, error)
 	Update(projectID int, cardID int64, userID uint64, req *CardUpdateRequest) (*CardGetResponse, error)
 	Delete(projectID int, cardID int64, userID uint64) error
 }
@@ -115,6 +115,10 @@ func (s *cardsImpl) Create(projectID int, userID uint64, req *CardCreateRequest)
 	if err != nil {
 		return nil, fmt.Errorf("marshal card info: %w", err)
 	}
+	isPublic := true
+	if req.IsPublic != nil {
+		isPublic = *req.IsPublic
+	}
 	tx, err := s.pgconn.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
@@ -141,7 +145,7 @@ func (s *cardsImpl) Create(projectID int, userID uint64, req *CardCreateRequest)
 		"metricOf":     req.MetricOf,
 		"metricValue":  req.MetricValue,
 		"metricFormat": req.MetricFormat,
-		"isPublic":     req.IsPublic,
+		"isPublic":     isPublic,
 		"cardInfo":     infoData,
 		"thumbnail":    req.Thumbnail,
 	}))
@@ -174,7 +178,7 @@ func (s *cardsImpl) GetWithSeries(projectID int, cardID int64) (*CardGetResponse
 	return card, nil
 }
 
-func (s *cardsImpl) GetAllPaginated(projectID int, filters CardListFilter, sort CardListSort, limit, offset int) (*GetCardsResponsePaginated, error) {
+func (s *cardsImpl) GetAllPaginated(projectID int, userID uint64, filters CardListFilter, sort CardListSort, limit, offset int) (*GetCardsResponsePaginated, error) {
 	if err := ValidateStruct(filters); err != nil {
 		return nil, fmt.Errorf("invalid filters: %w", err)
 	}
@@ -207,9 +211,9 @@ func (s *cardsImpl) GetAllPaginated(projectID int, filters CardListFilter, sort 
 	}
 	joinClause := "JOIN public.users u ON m.user_id = u.user_id"
 	if ids := filters.GetDashboardIDs(); len(ids) > 0 {
-		joinClause += " LEFT JOIN public.dashboard_widgets dw ON m.metric_id=dw.metric_id"
-		conds = append(conds, "dw.dashboard_id=ANY(@dashboardIds)")
+		conds = append(conds, dashboardFilterCond)
 		params["dashboardIds"] = ids
+		params["userId"] = userID
 	}
 	conds = append(conds, "m.deleted_at IS NULL")
 	where := "WHERE " + strings.Join(conds, " AND ")
@@ -246,6 +250,15 @@ func (s *cardsImpl) GetAllPaginated(projectID int, filters CardListFilter, sort 
 	}
 	return &GetCardsResponsePaginated{Cards: cards, Total: total}, nil
 }
+
+const dashboardFilterCond = `EXISTS (SELECT 1
+		FROM public.dashboard_widgets dw
+		JOIN public.dashboards d ON d.dashboard_id = dw.dashboard_id
+		WHERE dw.metric_id = m.metric_id
+		  AND dw.dashboard_id = ANY(@dashboardIds)
+		  AND d.project_id = @projectId
+		  AND d.deleted_at IS NULL
+		  AND (d.is_public OR d.user_id = @userId))`
 
 func buildNamePattern(name string) string {
 	return "%" + postgres.EscapeILIKE(name) + "%"
@@ -311,7 +324,7 @@ func (s *cardsImpl) Update(projectID int, cardID int64, userID uint64, req *Card
 				 SET name=@name,metric_type=@metricType,
 				     view_type=@viewType,metric_of=@metricOf,
 				     metric_value=@metricValue,metric_format=@metricFormat,
-				     is_public=@isPublic,card_info=@cardInfo,
+				     is_public=COALESCE(@isPublic,is_public),card_info=@cardInfo,
 				     thumbnail=@thumbnail 
 				 WHERE metric_id=@cardId AND project_id=@projectId AND deleted_at IS NULL 
 				 RETURNING metric_id,project_id,user_id,name,metric_type,view_type,

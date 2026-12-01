@@ -34,6 +34,21 @@ func TestBuildNamePattern(t *testing.T) {
 	}
 }
 
+func TestDashboardFilterCondChecksAccess(t *testing.T) {
+	for _, want := range []string{
+		"EXISTS (",
+		"dw.metric_id = m.metric_id",
+		"dw.dashboard_id = ANY(@dashboardIds)",
+		"d.project_id = @projectId",
+		"d.deleted_at IS NULL",
+		"(d.is_public OR d.user_id = @userId)",
+	} {
+		if !strings.Contains(dashboardFilterCond, want) {
+			t.Errorf("dashboard filter missing %q", want)
+		}
+	}
+}
+
 func TestBuildListQuery(t *testing.T) {
 	q := buildListQuery("JOIN x", "WHERE y", "ORDER BY z")
 	for _, want := range []string{"COUNT(*) OVER() AS total_count", "LIMIT @limit", "OFFSET @offset", "JOIN x", "WHERE y", "ORDER BY z"} {
