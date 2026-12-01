@@ -211,7 +211,23 @@ func (s *dashboardsImpl) GetAll(projectId int, userID uint64) (*GetDashboardsRes
 
 	return &GetDashboardsResponse{
 		Dashboards: dashboards,
+		Counts:     countDashboards(dashboards, userID),
 	}, nil
+}
+
+func countDashboards(dashboards []DashboardListItem, userID uint64) DashboardCounts {
+	counts := DashboardCounts{All: len(dashboards)}
+	for _, d := range dashboards {
+		if d.IsPublic {
+			counts.Team++
+		} else {
+			counts.Private++
+		}
+		if uint64(d.UserID) == userID {
+			counts.Mine++
+		}
+	}
+	return counts
 }
 
 func (s *dashboardsImpl) Update(projectId int, dashboardID int, userID uint64, req *UpdateDashboardRequest) (*GetDashboardResponse, error) {

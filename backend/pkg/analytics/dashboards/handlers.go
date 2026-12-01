@@ -114,7 +114,7 @@ func (e *handlersImpl) getDashboards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	e.responser.ResponseWithJSON(e.log, r.Context(), w, map[string]interface{}{"data": resp.Dashboards}, startTime, r.URL.Path, bodySize)
+	e.responser.ResponseWithJSON(e.log, r.Context(), w, map[string]interface{}{"data": resp.Dashboards, "counts": resp.Counts}, startTime, r.URL.Path, bodySize)
 }
 
 func (e *handlersImpl) getDashboard(w http.ResponseWriter, r *http.Request) {
