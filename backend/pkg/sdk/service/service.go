@@ -109,6 +109,9 @@ func New(cfg *db.Config, log logger.Logger, ch clickhouse.Connector, sessions se
 				return
 			}
 
+			var unknown, failed int
+			var firstUnknown model.UserActionType
+			var firstErr error
 			for _, action := range sdkDataBatch.Data.UserActions {
 				ds.log.Debug(context.Background(), "userAction: %+v", action)
 				action.UserID = strings.TrimSpace(action.UserID)
@@ -116,11 +119,14 @@ func New(cfg *db.Config, log logger.Logger, ch clickhouse.Connector, sessions se
 					ds.log.Debug(context.Background(), "empty userID for session: %d", sessID)
 					continue
 				}
+				var err error
 				switch action.Type {
 				case model.UserActionIdentify:
 					err = ds.users.Add(sessInfo, action.UserID)
 				case model.UserActionDelete:
-					err = ds.users.Delete(sessInfo.ProjectID, action.UserID)
+					// the user ID is the client's unverified claim: profiles are deleted only from the dashboard
+					ds.log.Debug(context.Background(), "skip user action %s for session: %d", action.Type, sessID)
+					continue
 				case model.UserActionSetProperty:
 					err = ds.users.Set(sessInfo, action.UserID, action.Payload)
 				case model.UserActionSetPropertyOnce:
@@ -128,11 +134,23 @@ func New(cfg *db.Config, log logger.Logger, ch clickhouse.Connector, sessions se
 				case model.UserActionIncrementProperty:
 					err = ds.users.Increment(sessInfo, action.UserID, action.Payload)
 				default:
-					ds.log.Warn(context.Background(), "unknown user action %s for session: %d", action.Type, sessID)
+					if unknown == 0 {
+						firstUnknown = action.Type
+					}
+					unknown++
 				}
 				if err != nil {
-					ds.log.Error(context.Background(), "can't apply user action %s for session: %d, err: %s", action.Type, sessID, err)
+					if failed == 0 {
+						firstErr = fmt.Errorf("%s: %w", action.Type, err)
+					}
+					failed++
 				}
+			}
+			if unknown > 0 {
+				ds.log.Warn(context.Background(), "%d unknown user actions for session: %d, first: %.64q", unknown, sessID, firstUnknown)
+			}
+			if failed > 0 {
+				ds.log.Error(context.Background(), "can't apply %d user actions for session: %d, first err: %s", failed, sessID, firstErr)
 			}
 
 			for _, event := range sdkDataBatch.Data.Events {

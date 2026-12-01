@@ -50,6 +50,36 @@ const BASE_sessionInfo = {
     "userCity": ""
 };
 
+// sessionInfo comes from the visitor and is copied per tab: only small, shallow JSON is accepted
+const MAX_SESSION_INFO_VALUES = 1000;
+const MAX_SESSION_INFO_CHARS = 64 * 1024;
+const MAX_SESSION_INFO_DEPTH = 8;
+
+const isBoundedSessionInfo = function (info) {
+    let values = 0, chars = 0;
+    const walk = (value, depth) => {
+        if (typeof value === 'string') {
+            chars += value.length;
+        } else if (typeof value === 'object' && value !== null) {
+            if (depth >= MAX_SESSION_INFO_DEPTH || ArrayBuffer.isView(value)) {
+                return false;
+            }
+            values += Array.isArray(value) ? value.length : Object.keys(value).length;
+            if (values > MAX_SESSION_INFO_VALUES) {
+                return false;
+            }
+            for (const [key, item] of Object.entries(value)) {
+                chars += key.length;
+                if (!walk(item, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        return chars <= MAX_SESSION_INFO_CHARS;
+    };
+    return walk(info, 0);
+}
+
 const extractPeerId = (peerId) => {
     const parts = peerId.split("-");
     if (parts.length < 2 || parts.length > 3) {
@@ -93,8 +123,22 @@ const extractSessionInfo = function (socket) {
     if (socket.handshake.query.sessionInfo !== undefined) {
         logger.debug(`received headers: ${socket.handshake.headers}`);
 
-        socket.handshake.query.sessionInfo = JSON.parse(socket.handshake.query.sessionInfo);
-        socket.handshake.query.sessionInfo = {...BASE_sessionInfo, ...socket.handshake.query.sessionInfo};
+        let sessionInfo;
+        try {
+            sessionInfo = JSON.parse(socket.handshake.query.sessionInfo);
+        } catch (e) {
+            logger.debug(`invalid sessionInfo, peerId: ${socket.handshake.query.peerId}, err: ${e.message}`);
+            return false;
+        }
+        if (typeof sessionInfo !== 'object' || sessionInfo === null) {
+            logger.debug(`sessionInfo is not an object, peerId: ${socket.handshake.query.peerId}`);
+            return false;
+        }
+        if (!isBoundedSessionInfo(sessionInfo)) {
+            logger.debug(`sessionInfo is too large or too deep, peerId: ${socket.handshake.query.peerId}`);
+            return false;
+        }
+        socket.handshake.query.sessionInfo = {...BASE_sessionInfo, ...sessionInfo};
 
         let ua = uaParser(socket.handshake.headers['user-agent']);
         socket.handshake.query.sessionInfo.userOs = ua.os.name || null;
@@ -119,6 +163,7 @@ const extractSessionInfo = function (socket) {
             }
         }
     }
+    return true;
 }
 
 function errorHandler(listenerName, error) {
@@ -152,6 +197,10 @@ function check(socket, next) {
     }
     if (socket.handshake.query.peerId && socket.handshake.auth && socket.handshake.auth.token) {
         let token = socket.handshake.auth.token;
+        if (typeof token !== 'string') {
+            logger.debug(`agent token is not a string, peerId: ${socket.handshake.query.peerId}`);
+            return next(new Error('Authentication error'));
+        }
         if (token.startsWith(JWT_TOKEN_PREFIX)) {
             token = token.substring(JWT_TOKEN_PREFIX.length);
         }
@@ -206,6 +255,7 @@ module.exports = {
     processPeerInfo,
     extractPeerId,
     extractSessionInfo,
+    isBoundedSessionInfo,
     EVENTS_DEFINITION,
     IDENTITIES,
     errorHandler,

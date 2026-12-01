@@ -24,6 +24,10 @@ func (c *cacheImpl) Get(sessionID uint64) (*Session, error) {
 	return nil, ErrDisabledCache
 }
 
+func (c *cacheImpl) Delete(sessionID uint64) error {
+	return ErrDisabledCache
+}
+
 var ErrDisabledCache = errors.New("cache is disabled")
 
 func NewCache(db *redis.Client, metrics database.Database) Cache {

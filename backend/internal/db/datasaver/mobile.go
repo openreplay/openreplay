@@ -1,6 +1,7 @@
 package datasaver
 
 import (
+	"openreplay/backend/pkg/issues"
 	"openreplay/backend/pkg/messages"
 	"openreplay/backend/pkg/sessions"
 )
@@ -39,6 +40,9 @@ func (s *saverImpl) handleMobileMessage(session *sessions.Session, msg messages.
 	case *messages.MobileIssueEvent:
 		if err := s.ch.InsertMobileIssue(session, m); err != nil {
 			return err
+		}
+		if !issues.IsKnownType(m.Type) {
+			return nil
 		}
 		return s.issues.Add(session.SessionID, m.Type)
 	}

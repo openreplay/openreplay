@@ -5,6 +5,7 @@ const {
     IDENTITIES,
     EVENTS_DEFINITION,
     extractSessionInfo,
+    isBoundedSessionInfo,
     errorHandler,
     agentCanCall,
     agentMaySend,
@@ -23,6 +24,8 @@ const {
 } = require('../utils/metrics');
 const {logger} = require('./logger');
 const deepMerge = require('@fastify/deepmerge')({all: true});
+
+const MAX_TABS_PER_SESSION = parseInt(process.env.MAX_TABS_PER_SESSION) || 30;
 
 const findSessionSocketId = async (io, roomId, tabId) => {
     let pickFirstSession = tabId === undefined;
@@ -64,6 +67,9 @@ async function getRoomData(io, roomID) {
     }
     return {tabsCount, agentsCount, tabIDs, agentIDs, config, agentInfos};
 }
+
+// roomId has a single "-" (see extractPeerId), so no peerId can name this room
+const agentsRoom = (socket) => `${socket.handshake.query.roomId}-agents`;
 
 function processNewSocket(socket) {
     socket._connectedAt = new Date();
@@ -110,6 +116,10 @@ async function onConnect(socket) {
                 }
             }
         }
+        if (tabsCount >= MAX_TABS_PER_SESSION) {
+            logger.debug(`session already has ${tabsCount} tabs connected, refusing new connexion, peerId: ${socket.handshake.query.peerId}`);
+            return socket.disconnect();
+        }
         if (!extractSessionInfo(socket)) {
             return socket.disconnect();
         }
@@ -130,6 +140,9 @@ async function onConnect(socket) {
         io.to(socket.id).emit(EVENTS_DEFINITION.emit.NO_SESSIONS);
     }
     await socket.join(socket.handshake.query.roomId);
+    if (socket.handshake.query.identity === IDENTITIES.agent) {
+        await socket.join(agentsRoom(socket));
+    }
 
     logger.debug(`${socket.id} joined room:${socket.handshake.query.roomId}, as:${socket.handshake.query.identity}, connections:${agentsCount + tabsCount + 1}`)
 
@@ -193,6 +206,11 @@ async function onDisconnect(socket) {
     }
 }
 
+function mergeSessionInfo(sessionInfo, update) {
+    const merged = deepMerge(sessionInfo, update?.data, {tabId: update?.meta?.tabId});
+    return isBoundedSessionInfo(merged) ? merged : sessionInfo;
+}
+
 async function onUpdateEvent(socket, ...args) {
     logger.debug(`${socket.id} sent update event.`);
     if (socket.handshake.query.identity !== IDENTITIES.session) {
@@ -201,14 +219,18 @@ async function onUpdateEvent(socket, ...args) {
     }
 
     args[0] = updateSessionData(socket, args[0])
-    socket.handshake.query.sessionInfo = deepMerge(socket.handshake.query.sessionInfo, args[0]?.data, {tabId: args[0]?.meta?.tabId});
+    if (!isBoundedSessionInfo(args[0])) {
+        logger.debug(`${socket.id} sent a too large or too deep update event, ignoring it.`);
+        return
+    }
+    socket.handshake.query.sessionInfo = mergeSessionInfo(socket.handshake.query.sessionInfo, args[0]);
 
     // Update sessionInfo for all agents in the room
     const io = getServer();
     const connected_sockets = await io.in(socket.handshake.query.roomId).fetchSockets();
     for (let item of connected_sockets) {
         if (item.handshake.query.identity === IDENTITIES.session && item.handshake.query.sessionInfo) {
-            item.handshake.query.sessionInfo = deepMerge(item.handshake.query.sessionInfo, args[0]?.data, {tabId: args[0]?.meta?.tabId});
+            item.handshake.query.sessionInfo = mergeSessionInfo(item.handshake.query.sessionInfo, args[0]);
         } else if (item.handshake.query.identity === IDENTITIES.agent) {
             socket.to(item.id).emit(EVENTS_DEFINITION.listen.UPDATE_EVENT, args[0]);
         }
@@ -236,8 +258,8 @@ async function onAny(socket, eventName, ...args) {
     }
     args[0] = updateSessionData(socket, args[0])
     if (socket.handshake.query.identity === IDENTITIES.session) {
-        logger.debug(`received event:${eventName}, from:${socket.handshake.query.identity}, sending message to room:${socket.handshake.query.roomId}`);
-        socket.to(socket.handshake.query.roomId).emit(eventName, args[0]);
+        logger.debug(`received event:${eventName}, from:${socket.handshake.query.identity}, sending message to agents of room:${socket.handshake.query.roomId}`);
+        socket.to(agentsRoom(socket)).emit(eventName, args[0]);
     } else {
         if (!agentMaySend(socket, eventName)) {
             logger.debug(`${socket.id} has no call permission, dropping event:${eventName}`);

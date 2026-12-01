@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +34,8 @@ type ImageStorage struct {
 	producer   types.Producer
 	metrics    canvas.Canvas
 	fileLocks  sync.Map // key: "sessionID/canvasName"
+	filesMu    sync.Mutex
+	files      map[uint64]int
 }
 
 type saveTask struct {
@@ -72,6 +76,7 @@ func New(cfg *config.Config, log logger.Logger, objStorage objectstorage.ObjectS
 		objStorage: objStorage,
 		producer:   producer,
 		metrics:    metrics,
+		files:      make(map[uint64]int),
 	}
 	s.saverPool = pool.NewPool(8, 16, s.writeToDisk)
 	s.packerPool = pool.NewPool(8, 16, s.packCanvas)
@@ -84,6 +89,7 @@ func (v *ImageStorage) Wait() {
 }
 
 func (v *ImageStorage) CleanSession(ctx context.Context, sessionID uint64) error {
+	v.forgetFiles(sessionID)
 	path := fmt.Sprintf("%s%d/", v.basePath, sessionID)
 	if err := os.RemoveAll(path); err != nil {
 		return fmt.Errorf("can't remove canvas directory: %s", err)
@@ -115,22 +121,29 @@ func (v *ImageStorage) getFileLock(sessionID uint64, name string) *sync.Mutex {
 func (v *ImageStorage) writeToDisk(payload interface{}) {
 	task := payload.(*saveTask)
 
+	dir := filepath.Join(v.basePath, fmt.Sprintf("%d", task.sessionID))
+	fileName := task.name
+	if !strings.HasSuffix(fileName, ".frames") {
+		fileName += ".frames"
+	}
+	path := filepath.Join(dir, fileName)
+	if filepath.Dir(path) != dir {
+		v.metrics.IncreaseFrames(canvas.FrameBadMessage)
+		v.log.Error(task.ctx, "frames file name escapes session dir, name: %q", fileName)
+		return
+	}
 	mu := v.getFileLock(task.sessionID, task.name)
 	mu.Lock()
 	defer mu.Unlock()
 
-	dir := filepath.Join(v.basePath, fmt.Sprintf("%d", task.sessionID))
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) && !v.reserveFile(task.sessionID, dir) {
+		v.metrics.IncreaseFrames(canvas.FrameOverLimit)
+		v.log.Debug(task.ctx, "session reached %d canvases, frame dropped, name: %s", v.cfg.MaxCanvasesPerSession, fileName)
+		return
+	}
+
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		v.log.Fatal(task.ctx, "can't create a dir, err: %s", err)
-	}
-	if !strings.HasSuffix(task.name, ".frames") {
-		task.name = task.name + ".frames"
-	}
-	path := filepath.Join(dir, task.name)
-	if filepath.Dir(path) != dir {
-		v.metrics.IncreaseFrames(canvas.FrameBadMessage)
-		v.log.Error(task.ctx, "frames file name escapes session dir, name: %q", task.name)
-		return
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
@@ -142,6 +155,18 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 		}
 	}()
 
+	if v.cfg.MaxFramesFileSize > 0 {
+		info, err := f.Stat()
+		if err != nil {
+			v.log.Error(task.ctx, "can't get frames file size, err: %s", err)
+			return
+		}
+		if info.Size()+int64(task.image.Len()) > v.cfg.MaxFramesFileSize {
+			v.log.Warn(task.ctx, "frames file exceeded max file size, name: %s, dropped %d bytes", fileName, task.image.Len())
+			return
+		}
+	}
+
 	if _, err := io.Copy(f, task.image); err != nil {
 		v.log.Fatal(task.ctx, "can't write frame to disk, err: %s", err)
 	}
@@ -149,13 +174,45 @@ func (v *ImageStorage) writeToDisk(payload interface{}) {
 	v.metrics.RecordCanvasImageSize(float64(task.image.Len()))
 	v.metrics.IncreaseFrames(canvas.FrameSaved)
 
-	v.log.Debug(task.ctx, "canvas image saved, name: %s, size: %3.3f mb", task.name, float64(task.image.Len())/1024.0/1024.0)
-	return
+	v.log.Debug(task.ctx, "canvas image saved, name: %s, size: %3.3f mb", fileName, float64(task.image.Len())/1024.0/1024.0)
+}
+
+func (v *ImageStorage) reserveFile(sessionID uint64, dir string) bool {
+	v.filesMu.Lock()
+	defer v.filesMu.Unlock()
+	n, ok := v.files[sessionID]
+	if !ok {
+		n = countFrames(dir)
+	}
+	if n >= v.cfg.MaxCanvasesPerSession {
+		v.files[sessionID] = n
+		return false
+	}
+	v.files[sessionID] = n + 1
+	return true
+}
+
+func (v *ImageStorage) forgetFiles(sessionID uint64) {
+	v.filesMu.Lock()
+	delete(v.files, sessionID)
+	v.filesMu.Unlock()
+}
+
+func countFrames(dir string) int {
+	entries, _ := os.ReadDir(dir)
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".frames") {
+			n++
+		}
+	}
+	return n
 }
 
 func (v *ImageStorage) PrepareSessionCanvases(ctx context.Context, sessID uint64) error {
 	start := time.Now()
 	dir := filepath.Join(v.basePath, fmt.Sprintf("%d", sessID))
+	v.forgetFiles(sessID)
 
 	files, err := os.ReadDir(dir)
 	if err != nil {
@@ -169,6 +226,10 @@ func (v *ImageStorage) PrepareSessionCanvases(ctx context.Context, sessID uint64
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".frames") {
 			continue
+		}
+		if canvasCount == v.cfg.MaxCanvasesPerSession {
+			v.log.Warn(ctx, "session has more than %d canvases, the rest is not uploaded, session: %d", v.cfg.MaxCanvasesPerSession, sessID)
+			break
 		}
 		canvasCount++
 

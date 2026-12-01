@@ -1,9 +1,14 @@
 package messages
 
 import (
+	"errors"
 	"fmt"
 	"io"
 )
+
+const maxBatchMessages = 250_000
+
+var errTooManyMessages = errors.New("too many messages in batch")
 
 type MessageReader interface {
 	Parse(filter *TypeFilter) (err error)
@@ -24,6 +29,7 @@ type messageReaderImpl struct {
 	msgType  uint64
 	msgSize  uint64
 	msgBody  []byte
+	count    int
 	version  int
 	broken   bool
 	message  Message
@@ -41,10 +47,16 @@ func (m *messageReaderImpl) Reset(data []byte) {
 	m.err = nil
 }
 
+func (m *messageReaderImpl) resetMessages() {
+	clear(m.messages)
+	m.messages = m.messages[:0]
+}
+
 func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 	m.listPtr = 0
 	m.index = 0
-	m.messages = m.messages[:0]
+	m.count = 0
+	m.resetMessages()
 	m.broken = false
 	for {
 		// Try to read and decode message type, message size and check range in
@@ -76,6 +88,10 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 			if filter != nil && !filter.Has(int(m.msgType)) {
 				continue
 			}
+			m.count++
+			if m.count > maxBatchMessages {
+				return errTooManyMessages
+			}
 
 			// Rewrite the type right before the body (over the last size byte)
 			// so RawMessage.data is a contiguous [type][body] view into the
@@ -98,6 +114,10 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 				},
 			})
 		} else {
+			m.count++
+			if m.count > maxBatchMessages {
+				return errTooManyMessages
+			}
 			from := m.reader.Pointer() - 1
 			msg, err := ReadMessage(m.msgType, m.reader)
 			if err != nil {
@@ -114,8 +134,9 @@ func (m *messageReaderImpl) Parse(filter *TypeFilter) (err error) {
 				}
 				if m.version < 1 || m.version > 5 {
 					// Unsupported tracker version, reset reader
-					m.messages = m.messages[:0]
+					m.resetMessages()
 					m.reader.SetPointer(0)
+					m.count = 0
 					return nil
 				}
 			} else if m.msgType == MsgMobileBatchMeta {
@@ -168,6 +189,11 @@ func (m *messageReaderImpl) Next() bool {
 			m.err = fmt.Errorf("read message type err: %s", err)
 		}
 		// Reached the end of batch
+		return false
+	}
+	m.count++
+	if m.count > maxBatchMessages {
+		m.err = errTooManyMessages
 		return false
 	}
 

@@ -1,7 +1,24 @@
 const _io = require("socket.io");
 const {getCompressionConfig} = require("./helper");
+const {logger} = require("./logger");
+
+const MAX_PENDING_BYTES = (parseFloat(process.env.maxPendingBufferSize) || 50) * 1e6;
+const MAX_PENDING_PACKETS = 10000;
 
 let io;
+
+const limitPendingData = function (conn) {
+    let queued = 0;
+    conn.on("flush", () => queued = 0);
+    conn.on("packetCreate", (packet) => {
+        queued += packet.data?.length || 0;
+        const pending = queued + (conn.transport.socket?.bufferedAmount || 0);
+        if (pending > MAX_PENDING_BYTES || conn.writeBuffer.length >= MAX_PENDING_PACKETS) {
+            logger.warn(`connection ${conn.id} reads too slowly: ${conn.writeBuffer.length + 1} packets and ${pending} bytes are pending, closing it`);
+            conn.close(true);
+        }
+    });
+}
 
 const getServer = function () {
     return io;
@@ -30,6 +47,7 @@ const createSocketIOServer = function (server, prefix) {
         path: (prefix ? prefix : '') + '/socket',
         ...getCompressionConfig()
     });
+    io.engine.on("connection", limitPendingData);
     return io;
 }
 

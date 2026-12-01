@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"openreplay/backend/pkg/cache"
 	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/logger"
@@ -15,6 +17,8 @@ type canvasesImpl struct {
 	log    logger.Logger
 	pgConn pool.Pool
 	bulk   postgres.Bulk
+	added  cache.Cache
+	limit  int
 }
 
 type Canvases interface {
@@ -23,7 +27,7 @@ type Canvases interface {
 	Commit() error
 }
 
-func New(log logger.Logger, pgConn pool.Pool, dbMetrics database.Database) (Canvases, error) {
+func New(log logger.Logger, pgConn pool.Pool, dbMetrics database.Database, maxPerSession int) (Canvases, error) {
 	switch {
 	case log == nil:
 		return nil, errors.New("logger must not be nil")
@@ -44,12 +48,25 @@ func New(log logger.Logger, pgConn pool.Pool, dbMetrics database.Database) (Canv
 		log:    log,
 		pgConn: pgConn,
 		bulk:   webCanvasNodes,
+		added:  cache.New(time.Minute*5, time.Minute*30),
+		limit:  maxPerSession,
 	}, nil
 }
 
 func (c *canvasesImpl) Add(sessionID uint64, canvasID string, timestamp uint64) error {
+	added := 0
+	if v, ok := c.added.GetAndRefresh(sessionID); ok {
+		added = v.(int)
+	}
+	if added >= c.limit {
+		return nil
+	}
+	c.added.Set(sessionID, added+1)
+	sessCtx := context.WithValue(context.Background(), "sessionID", sessionID)
+	if added+1 == c.limit {
+		c.log.Warn(sessCtx, "session has reached the limit of %d canvas recordings, skip the rest", c.limit)
+	}
 	if err := c.bulk.Append(sessionID, fmt.Sprintf("%d_%s", timestamp, canvasID), timestamp); err != nil {
-		sessCtx := context.WithValue(context.Background(), "sessionID", sessionID)
 		c.log.Error(sessCtx, "insert canvas node in bulk err: %s", err)
 	}
 	return nil

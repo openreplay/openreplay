@@ -8,8 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-
-	"golang.org/x/net/http/httpproxy"
+	"time"
 )
 
 func TestIsBlockedIP(t *testing.T) {
@@ -49,7 +48,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, nil)}}
+	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false)}}
 	_, err := client.Get(srv.URL)
 	assertBlocked(t, err)
 
@@ -59,7 +58,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	_, err = client.Get("http://localhost:" + port + "/")
 	assertBlocked(t, err)
 
-	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true, nil)}}
+	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true)}}
 	res, err := client.Get(srv.URL)
 	if err != nil {
 		t.Fatalf("allowPrivate dial failed: %v", err)
@@ -79,7 +78,7 @@ func TestGuardedDialerBlocksRedirectTarget(t *testing.T) {
 			first = false
 			return (&net.Dialer{}).DialContext(ctx, network, addr)
 		}
-		return guardedDialer(false, nil)(ctx, network, addr)
+		return guardedDialer(false)(ctx, network, addr)
 	}}
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, internal.URL, http.StatusFound)
@@ -88,87 +87,6 @@ func TestGuardedDialerBlocksRedirectTarget(t *testing.T) {
 
 	_, err := (&http.Client{Transport: transport}).Get(edge.URL)
 	assertBlocked(t, err)
-}
-
-func TestProxyAddrs(t *testing.T) {
-	cases := map[string]string{
-		"http://Proxy.Corp:3128": "proxy.corp:3128",
-		"10.0.0.5":               "10.0.0.5:80", // no scheme, no port
-		"socks5h://10.0.0.5":     "10.0.0.5:1080",
-		"https://proxy.corp":     "proxy.corp:443",
-		"http://пример.рф":       "xn--e1afmkfd.xn--p1ai:80",
-	}
-	for raw, want := range cases {
-		got := proxyAddrs(&httpproxy.Config{HTTPProxy: raw})
-		if _, ok := got[want]; !ok || len(got) != 1 {
-			t.Errorf("%s: want {%s}, got %v", raw, want, got)
-		}
-	}
-	if len(proxyAddrs(&httpproxy.Config{})) != 0 {
-		t.Fatal("empty config must produce no exemptions")
-	}
-}
-
-func TestGuardedDialerExemptsProxyAddress(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("via proxy"))
-	}))
-	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
-
-	exempt := proxyAddrs(&httpproxy.Config{HTTPProxy: "http://" + u.Host})
-	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, exempt)}}
-	res, err := client.Get(srv.URL)
-	if err != nil {
-		t.Fatalf("exempted proxy address should be dialed: %v", err)
-	}
-	res.Body.Close()
-
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	defer other.Close()
-	_, err = client.Get(other.URL)
-	assertBlocked(t, err)
-}
-
-func TestCheckDestination(t *testing.T) {
-	ctx := context.Background()
-	assertBlocked(t, checkDestination(ctx, "10.0.0.1"))
-	assertBlocked(t, checkDestination(ctx, "localhost"))
-	if err := checkDestination(ctx, "8.8.8.8"); err != nil {
-		t.Fatalf("public literal should pass: %v", err)
-	}
-}
-
-func TestCheckProxiedDestination(t *testing.T) {
-	req, _ := http.NewRequest("GET", "http://10.0.0.1/app.css", nil)
-
-	noProxy := &cacher{proxy: (&httpproxy.Config{}).ProxyFunc()}
-	if err := noProxy.checkProxiedDestination(req); err != nil {
-		t.Fatalf("without proxy the dialer is the guard, got %v", err)
-	}
-
-	proxied := &cacher{proxy: (&httpproxy.Config{HTTPProxy: "http://proxy.example:3128"}).ProxyFunc()}
-	assertBlocked(t, proxied.checkProxiedDestination(req))
-
-	allowed := &cacher{allowPrivate: true, proxy: proxied.proxy}
-	if err := allowed.checkProxiedDestination(req); err != nil {
-		t.Fatalf("allowPrivate should skip the check, got %v", err)
-	}
-}
-
-func TestCheckRedirectRejectsProxyAddress(t *testing.T) {
-	c := &cacher{
-		origins:    originSet{},
-		proxy:      (&httpproxy.Config{HTTPSProxy: "http://proxy.internal:3128"}).ProxyFunc(),
-		proxyAddrs: proxyAddrs(&httpproxy.Config{HTTPSProxy: "http://proxy.internal:3128"}),
-	}
-	first, _ := http.NewRequest("GET", "https://cdn.example/a.css", nil)
-	toProxy, _ := http.NewRequest("GET", "http://PROXY.internal:3128/squid-internal-mgr/info", nil)
-	assertBlocked(t, c.checkRedirect(toProxy, []*http.Request{first}))
-	assertBlocked(t, c.checkProxyTarget(toProxy.URL))
-	if err := c.checkProxyTarget(first.URL); err != nil {
-		t.Fatalf("non-proxy target should pass, got %v", err)
-	}
 }
 
 func TestCheckRedirectDropsRequestHeadersCrossOrigin(t *testing.T) {
@@ -193,8 +111,6 @@ func TestCheckRedirectDropsRequestHeadersCrossOrigin(t *testing.T) {
 	c := &cacher{
 		origins:        originSet{},
 		requestHeaders: map[string]string{"X-Api-Key": "secret"},
-		allowPrivate:   true,
-		proxy:          (&httpproxy.Config{}).ProxyFunc(),
 	}
 	client := &http.Client{CheckRedirect: c.checkRedirect}
 	for _, path := range []string{"/cross", "/same"} {
@@ -220,7 +136,7 @@ func TestCheckRedirectDropsRequestHeadersCrossOrigin(t *testing.T) {
 }
 
 func TestCheckRedirectRejectsUnsupportedScheme(t *testing.T) {
-	c := &cacher{origins: originSet{}, proxy: (&httpproxy.Config{}).ProxyFunc()}
+	c := &cacher{origins: originSet{}}
 	first, _ := http.NewRequest("GET", "https://cdn.example/a.css", nil)
 	ftp, _ := http.NewRequest("GET", "ftp://cdn.example/a.css", nil)
 	var scheme *unsupportedSchemeError
@@ -237,7 +153,7 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := guardedDialer(false, nil)(ctx, "tcp", "mixed.example:80")
+	_, err := guardedDialer(false)(ctx, "tcp", "mixed.example:80")
 	var blocked *blockedAddrError
 	if err == nil || errors.As(err, &blocked) {
 		t.Fatalf("dial error of the allowed address must surface, got %v", err)
@@ -246,6 +162,64 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	lookupIPAddr = func(_ context.Context, _ string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("10.0.0.1")}, {IP: net.ParseIP("127.0.0.1")}}, nil
 	}
-	_, err = guardedDialer(false, nil)(ctx, "tcp", "internal.example:80")
+	_, err = guardedDialer(false)(ctx, "tcp", "internal.example:80")
 	assertBlocked(t, err)
+}
+
+func TestRequestNamesCheckedHost(t *testing.T) {
+	var seen []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.RequestURI+" "+r.Host)
+		if r.URL.Path == "/a.css" {
+			w.Header().Set("Location", "http://STATIC.\uff53hirts.example:8080/b.css")
+			w.WriteHeader(http.StatusFound)
+		}
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+
+	set, _ := parseOrigins("http://static.shirts.example, http://static.shirts.example:8080")
+	c := &cacher{origins: set}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}, CheckRedirect: c.checkRedirect}
+
+	req, _ := http.NewRequest("GET", "http://static.\uff53hirts.example/a.css", nil)
+	sendDialedHost(req)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	want := []string{
+		"http://static.shirts.example/a.css static.shirts.example",
+		"http://static.shirts.example:8080/b.css static.shirts.example:8080",
+	}
+	if len(seen) != len(want) || seen[0] != want[0] || seen[1] != want[1] {
+		t.Fatalf("want %q, got %q", want, seen)
+	}
+
+	for _, raw := range []string{"http://CDN.Example.com:8080/a.css", "http://[2606:4700::ABCD]/a.css"} {
+		req, _ := http.NewRequest("GET", raw, nil)
+		host := req.URL.Host
+		if sendDialedHost(req); req.URL.Host != host || req.Host != host {
+			t.Errorf("%s: host changed to %q / %q", raw, req.URL.Host, req.Host)
+		}
+	}
+}
+
+func TestGuardedDialerBoundsWholeDial(t *testing.T) {
+	saved := lookupIPAddr
+	defer func() { lookupIPAddr = saved }()
+	var deadline time.Time
+	var bounded bool
+	lookupIPAddr = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+		deadline, bounded = ctx.Deadline()
+		return nil, errors.New("no such host")
+	}
+	latest := time.Now().Add(dialTimeout)
+	if _, err := guardedDialer(false)(context.Background(), "tcp", "many.example:80"); err == nil {
+		t.Fatal("expected the lookup error")
+	}
+	if !bounded || deadline.After(latest.Add(time.Second)) {
+		t.Fatalf("lookup and dials must share one %s deadline, got %v (set: %v)", dialTimeout, deadline, bounded)
+	}
 }

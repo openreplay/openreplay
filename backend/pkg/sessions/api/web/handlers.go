@@ -93,6 +93,8 @@ func getSessionTimestamp(req *StartSessionRequest, startTimeMili int64) uint64 {
 	return ts
 }
 
+const maxTrackerVersionLen = 255
+
 func validateTrackerVersion(ver string) error {
 	c, err := semver.NewConstraint(">=6.0.0")
 	if err != nil {
@@ -136,6 +138,11 @@ func (e *handlersImpl) startSessionHandlerWeb(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if len(req.TrackerVersion) > maxTrackerVersionLen {
+		e.rejectStart(w, r, http.StatusUpgradeRequired, errors.New("tracker version is too long"), startTime, bodySize, webmetrics.RejectTrackerOutdated)
+		return
+	}
+
 	// Add tracker version to context
 	r = r.WithContext(context.WithValue(r.Context(), "tracker", req.TrackerVersion))
 	if err := validateTrackerVersion(req.TrackerVersion); err != nil {
@@ -173,6 +180,9 @@ func (e *handlersImpl) startSessionHandlerWeb(w http.ResponseWriter, r *http.Req
 
 	ua := e.uaParser.ParseFromHTTPRequest(r)
 	if ua == nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		e.rejectStart(w, r, http.StatusForbidden, fmt.Errorf("browser not recognized, user-agent: %s", r.Header.Get("User-Agent")), startTime, bodySize, webmetrics.RejectBrowserUnrecognized)
 		return
 	}
@@ -304,11 +314,13 @@ func (e *handlersImpl) startSessionHandlerWeb(w http.ResponseWriter, r *http.Req
 }
 
 func trimString(str string, ln int) string {
-	if len(str) < ln {
+	if len(str) <= ln {
 		return str
 	}
-	return str[:ln]
+	return strings.Clone(str[:ln])
 }
+
+var errSessionEndSignal = errors.New("session end can't be sent by a tracker")
 
 func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
@@ -340,8 +352,8 @@ func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Req
 	}
 
 	// Add sessionID and projectID to context
-	if info, err := e.sessions.Get(sessionData.ID); err == nil {
-		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", info.ProjectID)))
+	if sessionData != nil && sessionData.ProjectID != 0 {
+		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", sessionData.ProjectID)))
 	}
 
 	// Check request body
@@ -385,6 +397,10 @@ func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Req
 			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errors.New("split value is out of range"), startTime, r.URL.Path, bodySize)
 			return
 		}
+		if IsSessionEndSignal(bodyBytes[:split]) || IsSessionEndSignal(bodyBytes[split:]) {
+			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errSessionEndSignal, startTime, r.URL.Path, bodySize)
+			return
+		}
 
 		// split batches [player]split[assets] and send them to 2 different topics
 		errs := make([]error, 0)
@@ -404,6 +420,10 @@ func (e *handlersImpl) pushMessagesHandlerWeb(w http.ResponseWriter, r *http.Req
 			return
 		}
 	} else {
+		if IsSessionEndSignal(bodyBytes) {
+			e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errSessionEndSignal, startTime, r.URL.Path, bodySize)
+			return
+		}
 		topic := e.cfg.TopicRawWeb
 		switch batchType {
 		case "assets":

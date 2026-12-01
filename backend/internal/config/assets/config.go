@@ -17,6 +17,7 @@ type Cache struct {
 	CacheAssets     bool   `env:"CACHE_ASSETS,required"`
 	CacheThreshold  int64  `env:"CACHE_THRESHOLD,default=5"`
 	CacheExpiration int64  `env:"CACHE_EXPIRATION,default=120"`
+	CacheMaxSize    int64  `env:"CACHE_MAX_SIZE,default=64"` // MB; <= 0 disables the cache
 	CacheBlackList  string `env:"CACHE_BLACK_LIST,default="`
 	KeyScheme       string `env:"ASSETS_KEY_SCHEME,default=daily"` // "hash" for a .<hash> suffix
 }

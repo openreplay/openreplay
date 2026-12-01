@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver"
-	gzip "github.com/klauspost/pgzip"
+	"github.com/klauspost/compress/gzip"
 
 	httpCfg "openreplay/backend/internal/config/http"
 	"openreplay/backend/internal/http/geoip"
@@ -33,6 +33,8 @@ import (
 	"openreplay/backend/pkg/sessions"
 	"openreplay/backend/pkg/token"
 )
+
+const maxTrackerVersionLen = 255
 
 func checkMobileTrackerVersion(ver string) bool {
 	c, err := semver.NewConstraint(">=1.0.9")
@@ -116,6 +118,11 @@ func (e *handlersImpl) startMobileSessionHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
+	if len(req.TrackerVersion) > maxTrackerVersionLen {
+		e.rejectStart(w, r, http.StatusUpgradeRequired, errors.New("tracker version is too long"), startTime, webmetrics.RejectTrackerOutdated)
+		return
+	}
+
 	// Add tracker version to context
 	r = r.WithContext(context.WithValue(r.Context(), "tracker", req.TrackerVersion))
 
@@ -171,6 +178,9 @@ func (e *handlersImpl) startMobileSessionHandler(w http.ResponseWriter, r *http.
 
 		ua := e.uaParser.ParseFromHTTPRequest(r)
 		if ua == nil {
+			if r.Context().Err() != nil {
+				return
+			}
 			e.rejectStart(w, r, http.StatusForbidden, fmt.Errorf("browser not recognized, user-agent: %s", r.Header.Get("User-Agent")), startTime, webmetrics.RejectBrowserUnrecognized)
 			return
 		}
@@ -265,8 +275,8 @@ func (e *handlersImpl) pushMobileMessagesHandler(w http.ResponseWriter, r *http.
 	}
 
 	// Add sessionID and projectID to context
-	if info, err := e.sessions.Get(sessionData.ID); err == nil {
-		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", info.ProjectID)))
+	if sessionData != nil && sessionData.ProjectID != 0 {
+		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", sessionData.ProjectID)))
 	}
 
 	e.pushMessages(w, r, sessionData, e.cfg.TopicRawMobile)
@@ -313,6 +323,10 @@ func (e *handlersImpl) pushMessages(w http.ResponseWriter, r *http.Request, sess
 			code = http.StatusRequestEntityTooLarge
 		}
 		e.responser.ResponseWithError(e.log, r.Context(), w, code, err, start, r.URL.Path, 0)
+		return
+	}
+	if messages.IsSessionEndSignal(buf) {
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, errors.New("session end can't be sent by a tracker"), start, r.URL.Path, 0)
 		return
 	}
 	if len(buf) > 0 {

@@ -15,7 +15,6 @@ up to date with every new library you use.
 | pgx                               | MIT                | Go              |
 | go-redis                          | BSD2               | Go              |
 | pgerrcode                         | MIT                | Go              |
-| pgzip                             | MIT                | Go              |
 | maxminddb-golang                  | IST                | Go              |
 | realip                            | MIT                | Go              |
 | uap-go                            | Apache2            | Go              |

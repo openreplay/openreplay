@@ -127,66 +127,11 @@ func (s *storageImpl) GetDuration(sessionID uint64) (uint64, error) {
 	return dur, nil
 }
 
-type scannable interface {
-	Scan(dest ...interface{}) error
-}
-
-const sessionColumns = `session_id, platform,
-	CASE WHEN duration < 0 THEN 0 ELSE duration END, -- keep NULL: it marks a session that was never ended
-	project_id, start_ts, timezone,
-	user_uuid, user_os, user_os_version,
-	user_device, user_device_type, user_country, user_state, user_city,
-	rev_id, tracker_version,
-	user_id, user_anonymous_id, referrer,
-	pages_count, events_count, errors_count, issue_types,
-	user_browser, user_browser_version,
-	metadata_1, metadata_2, metadata_3, metadata_4, metadata_5,
-	metadata_6, metadata_7, metadata_8, metadata_9, metadata_10,
-	utm_source, utm_medium, utm_campaign, screen_width, screen_height`
-
-func scanSession(row scannable) (*Session, error) {
-	sess := &Session{}
-	var revID, userOSVersion, userBrowser, userBrowserVersion, userState, userCity *string
-	var issueTypes []string
-	if err := row.Scan(
-		&sess.SessionID, &sess.Platform,
-		&sess.Duration, &sess.ProjectID, &sess.Timestamp, &sess.Timezone,
-		&sess.UserUUID, &sess.UserOS, &userOSVersion,
-		&sess.UserDevice, &sess.UserDeviceType, &sess.UserCountry, &userState, &userCity,
-		&revID, &sess.TrackerVersion,
-		&sess.UserID, &sess.UserAnonymousID, &sess.Referrer,
-		&sess.PagesCount, &sess.EventsCount, &sess.ErrorsCount, &issueTypes,
-		&userBrowser, &userBrowserVersion,
-		&sess.Metadata1, &sess.Metadata2, &sess.Metadata3, &sess.Metadata4, &sess.Metadata5,
-		&sess.Metadata6, &sess.Metadata7, &sess.Metadata8, &sess.Metadata9, &sess.Metadata10,
-		&sess.UtmSource, &sess.UtmMedium, &sess.UtmCampaign, &sess.ScreenWidth, &sess.ScreenHeight,
-	); err != nil {
-		return nil, err
-	}
-	if userOSVersion != nil {
-		sess.UserOSVersion = *userOSVersion
-	}
-	if userBrowser != nil {
-		sess.UserBrowser = *userBrowser
-	}
-	if userBrowserVersion != nil {
-		sess.UserBrowserVersion = *userBrowserVersion
-	}
-	if revID != nil {
-		sess.RevID = *revID
-	}
-	sess.IssueTypes = issueTypes
-	if userState != nil {
-		sess.UserState = *userState
-	}
-	if userCity != nil {
-		sess.UserCity = *userCity
-	}
-	return sess, nil
-}
-
 func (s *storageImpl) GetMany(sessionIDs []uint64) ([]*Session, error) {
-	rows, err := s.db.Query(`SELECT `+sessionColumns+`
+	rows, err := s.db.Query(`
+		SELECT session_id, platform,
+			CASE WHEN duration < 0 THEN 0 ELSE duration END, -- keep NULL: it marks a session that was never ended
+			project_id, start_ts
 		FROM sessions
 		WHERE session_id = ANY($1)`, sessionIDs)
 	if err != nil {
@@ -195,8 +140,8 @@ func (s *storageImpl) GetMany(sessionIDs []uint64) ([]*Session, error) {
 	defer rows.Close()
 	sessions := make([]*Session, 0, len(sessionIDs))
 	for rows.Next() {
-		sess, err := scanSession(rows)
-		if err != nil {
+		sess := &Session{}
+		if err := rows.Scan(&sess.SessionID, &sess.Platform, &sess.Duration, &sess.ProjectID, &sess.Timestamp); err != nil {
 			return nil, err
 		}
 		sessions = append(sessions, sess)

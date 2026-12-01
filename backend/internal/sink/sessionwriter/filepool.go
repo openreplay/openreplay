@@ -2,8 +2,8 @@ package sessionwriter
 
 import (
 	"bufio"
+	"container/list"
 	"errors"
-	"math"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -67,8 +67,10 @@ type FilePool struct {
 	log         logger.Logger
 	limit       int
 	bufSize     int
-	entries     map[string]*fileEntry
-	lastUse     map[string]int64
+	entries     map[string]*list.Element
+	lru         *list.List
+	closing     sync.WaitGroup
+	closeSlots  chan struct{}
 	maxFileSize int64
 	syncWorkers int
 	evicted     int
@@ -82,8 +84,9 @@ func NewFilePool(log logger.Logger, limit, bufSize int, maxFileSize int64, syncW
 		log:         log,
 		limit:       limit,
 		bufSize:     bufSize,
-		entries:     make(map[string]*fileEntry, limit),
-		lastUse:     make(map[string]int64, limit),
+		entries:     make(map[string]*list.Element, limit),
+		lru:         list.New(),
+		closeSlots:  make(chan struct{}, syncWorkers),
 		maxFileSize: maxFileSize,
 		syncWorkers: syncWorkers,
 	}
@@ -97,7 +100,6 @@ func (p *FilePool) Write(path string, header, data []byte) error {
 	if err != nil {
 		return err
 	}
-	p.lastUse[path] = time.Now().UnixNano()
 
 	if p.maxFileSize > 0 && entry.size >= p.maxFileSize {
 		return ErrSizeLimitExceeded
@@ -113,8 +115,9 @@ func (p *FilePool) Write(path string, header, data []byte) error {
 }
 
 func (p *FilePool) ensureOpen(path string) (*fileEntry, bool, error) {
-	if entry, ok := p.entries[path]; ok {
-		return entry, false, nil
+	if elem, ok := p.entries[path]; ok {
+		p.lru.MoveToFront(elem)
+		return elem.Value.(*fileEntry), false, nil
 	}
 	if len(p.entries) >= p.limit {
 		p.evictOne()
@@ -134,28 +137,33 @@ func (p *FilePool) ensureOpen(path string) (*fileEntry, bool, error) {
 		buffer: bufio.NewWriterSize(f, p.bufSize),
 		size:   info.Size(),
 	}
-	p.entries[path] = entry
+	p.entries[path] = p.lru.PushFront(entry)
 	return entry, info.Size() == 0, nil
 }
 
 func (p *FilePool) evictOne() {
-	var evictPath string
-	var minTS int64 = math.MaxInt64
-	for path, ts := range p.lastUse {
-		if ts < minTS {
-			minTS = ts
-			evictPath = path
-		}
-	}
-	if evictPath == "" {
+	elem := p.lru.Back()
+	if elem == nil {
 		return
 	}
-	if entry, ok := p.entries[evictPath]; ok {
-		_ = entry.close()
-	}
-	delete(p.entries, evictPath)
-	delete(p.lastUse, evictPath)
+	entry := elem.Value.(*fileEntry)
+	p.remove(elem)
 	p.evicted++
+
+	_ = entry.buffer.Flush()
+	p.closeSlots <- struct{}{}
+	p.closing.Add(1)
+	go func() {
+		defer p.closing.Done()
+		defer func() { <-p.closeSlots }()
+		_ = entry.file.Sync()
+		_ = entry.file.Close()
+	}()
+}
+
+func (p *FilePool) remove(elem *list.Element) {
+	p.lru.Remove(elem)
+	delete(p.entries, elem.Value.(*fileEntry).path)
 }
 
 func (p *FilePool) Sync() SyncStats {
@@ -163,14 +171,15 @@ func (p *FilePool) Sync() SyncStats {
 
 	p.mu.Lock()
 	dirty := make([]*fileEntry, 0, len(p.entries))
-	for _, e := range p.entries {
-		if e.updated {
+	for _, elem := range p.entries {
+		if e := elem.Value.(*fileEntry); e.updated {
 			dirty = append(dirty, e)
 		}
 	}
 	openFiles := len(p.entries)
 	evicted := p.evicted
 	p.evicted = 0
+	p.closing.Wait()
 	p.mu.Unlock()
 
 	if len(dirty) == 0 {
@@ -227,10 +236,9 @@ func (p *FilePool) CloseFile(path string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if entry, ok := p.entries[path]; ok {
-		_ = entry.close()
-		delete(p.entries, path)
-		delete(p.lastUse, path)
+	if elem, ok := p.entries[path]; ok {
+		_ = elem.Value.(*fileEntry).close()
+		p.remove(elem)
 	}
 }
 
@@ -238,11 +246,11 @@ func (p *FilePool) Stop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	for path, entry := range p.entries {
-		_ = entry.close()
-		delete(p.entries, path)
-		delete(p.lastUse, path)
+	for _, elem := range p.entries {
+		_ = elem.Value.(*fileEntry).close()
+		p.remove(elem)
 	}
+	p.closing.Wait()
 }
 
 func (p *FilePool) OpenCount() int {

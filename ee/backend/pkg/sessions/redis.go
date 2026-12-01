@@ -109,3 +109,19 @@ func (c *cacheImpl) Get(sessionID uint64) (*Session, error) {
 	c.metrics.IncreaseRedisRequests("get", "sessions")
 	return session, nil
 }
+
+func (c *cacheImpl) Delete(sessionID uint64) error {
+	if c.db == nil {
+		return ErrDisabledCache
+	}
+	if sessionID == 0 {
+		return errors.New("session id is 0")
+	}
+	start := time.Now()
+	if _, err := c.db.Redis.Del(context.Background(), fmt.Sprintf("session:id:%d", sessionID)).Result(); err != nil {
+		return err
+	}
+	c.metrics.RecordRedisRequestDuration(float64(time.Now().Sub(start).Milliseconds()), "delete", "session")
+	c.metrics.IncreaseRedisRequests("delete", "sessions")
+	return nil
+}

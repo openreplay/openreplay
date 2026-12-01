@@ -19,6 +19,8 @@ const (
 	KeySchemeHash = "hash"
 )
 
+const MaxCachePathLen = 1024
+
 func ValidKeyScheme(scheme string) bool {
 	return scheme == KeySchemeDaily || scheme == KeySchemeHash
 }

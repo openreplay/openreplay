@@ -62,14 +62,15 @@ func (h *TapRageDetector) Handle(message Message, timestamp uint64) Message {
 		if m.Label == "" {
 			return h.Build()
 		}
-		if h.lastLabel == m.Label && m.Timestamp >= h.lastTimestamp && m.Timestamp-h.lastTimestamp < TapTimeDiff {
+		label := CropString(m.Label)
+		if h.lastLabel == label && m.Timestamp >= h.lastTimestamp && m.Timestamp-h.lastTimestamp < TapTimeDiff {
 			h.lastTimestamp = m.Timestamp
 			h.countsInARow += 1
 			return nil
 		}
 		event := h.Build()
 		h.lastTimestamp = m.Timestamp
-		h.lastLabel = m.Label
+		h.lastLabel = label
 		h.firstInARawTimestamp = m.Timestamp
 		h.firstInARawSeqIndex = m.Index
 		h.countsInARow = 1

@@ -51,3 +51,38 @@ func TestFlushDrainsEveryPendingEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestBuilderKeepsMetaNotMessage(t *testing.T) {
+	const sessionID = 42
+	var issues []*messages.MobileIssueEvent
+	bs := newBuilders(logger.New(), func(m messages.Message) {
+		if ev, ok := m.(*messages.MobileIssueEvent); ok {
+			issues = append(issues, ev)
+		}
+	})
+	batch := messages.NewBatchInfo(sessionID, "raw", 1, 0, 0)
+	var last messages.Message
+	for i := uint64(1); i <= 3; i++ {
+		last = &messages.MobileClickEvent{Timestamp: 1_000_000 + i, Label: "buy"}
+		last.Meta().SetBatchInfo(batch)
+		last.Meta().Index = i
+		last.Meta().Timestamp = 1_000_000 + i
+		last.Meta().Url = "https://example.com/cart"
+		last.Meta().PageTitle = "Cart"
+		bs.Handle(last)
+	}
+
+	if kept := bs.sessions[sessionID].lastMeta; kept == last {
+		t.Errorf("builder keeps the whole last message (%T) for its meta", kept)
+	}
+
+	bs.flushAll()
+	if len(issues) != 1 {
+		t.Fatalf("got %d issue events, want 1 (tap rage)", len(issues))
+	}
+	meta := issues[0].Meta()
+	if !messages.HasMeta(issues[0]) || meta.Url != "https://example.com/cart" || meta.PageTitle != "Cart" ||
+		meta.Index != 3 || meta.Timestamp != 1_000_003 || issues[0].SessionID() != sessionID {
+		t.Errorf("flushed event lost the last message's meta: %+v", *meta)
+	}
+}

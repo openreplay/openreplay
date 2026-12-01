@@ -13,6 +13,7 @@ type Config struct {
 	common.Config
 	common.Postgres
 	common.Clickhouse
+	common.Canvas
 	redis.Redis
 	ProjectExpiration     time.Duration `env:"PROJECT_EXPIRATION,default=10m"`
 	LoggerTimeout         int           `env:"LOG_QUEUE_STATS_INTERVAL_SEC,required"`
@@ -34,6 +35,7 @@ type Config struct {
 	CHSendBatchSizeLimit  int           `env:"CH_SEND_BATCH_SIZE_LIMIT,default=2000"`
 	CHReadUsersSizeLimit  int           `env:"CH_READ_USERS_SIZE_LIMIT,default=50"`
 	CHBatchSizeLimit      int           `env:"CH_BATCH_SIZE_LIMIT,default=50000"`
+	CHBatchBytesLimit     int           `env:"CH_BATCH_BYTES_LIMIT,default=33554432"`
 	CHWorkerQueueDepth    int           `env:"CH_WORKER_QUEUE_DEPTH,default=2"`
 	CHSendWorkers         int           `env:"CH_SEND_WORKERS,default=4"`
 	IssuesFlushInterval   time.Duration `env:"ISSUES_FLUSH_INTERVAL,default=1s"`

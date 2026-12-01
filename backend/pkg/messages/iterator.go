@@ -36,6 +36,7 @@ type messageIteratorImpl struct {
 	batchInfo     *BatchInfo
 	titles        *pageTitles
 	brokenStats   *brokenBatches
+	zeroTsLogged  bool
 }
 
 func NewMessageIterator(log logger.Logger, messageHandler MessageHandler, messageFilter []int, autoDecode bool) MessageIterator {
@@ -65,10 +66,14 @@ func (i *messageIteratorImpl) prepareVars(batchInfo *BatchInfo) {
 	i.canSkip = false
 	i.broken = false
 	i.size = 0
+	i.zeroTsLogged = false
 }
 
 func (i *messageIteratorImpl) Iterate(batchData []byte, batchInfo *BatchInfo) {
 	ctx := context.WithValue(context.Background(), "sessionID", batchInfo.sessionID)
+
+	endSignal := IsSessionEndSignal(batchData)
+	endSkipped := false
 
 	i.reader.Reset(batchData)
 	if err := i.reader.Parse(i.filter); err != nil {
@@ -82,6 +87,14 @@ func (i *messageIteratorImpl) Iterate(batchData []byte, batchInfo *BatchInfo) {
 	for i.reader.Next() {
 		msg := i.reader.Message()
 		msgType := msg.TypeID()
+
+		if !endSignal && (msgType == MsgSessionEnd || msgType == MsgMobileSessionEnd) {
+			if !endSkipped {
+				endSkipped = true
+				i.log.Warn(ctx, "session end inside a batch, skipped, info: %s", i.batchInfo.Info())
+			}
+			continue
+		}
 
 		// Preprocess "system" messages
 		if i.preFilter.Has(msgType) {
@@ -135,6 +148,10 @@ func (i *messageIteratorImpl) getMobileTimestamp(msg Message) uint64 {
 }
 
 func (i *messageIteratorImpl) zeroTsLog(msgType string) {
+	if i.zeroTsLogged {
+		return
+	}
+	i.zeroTsLogged = true
 	ctx := context.WithValue(context.Background(), "sessionID", i.batchInfo.sessionID)
 	i.log.Warn(ctx, "zero timestamp in %s, info: %s", msgType, i.batchInfo.Info())
 }
@@ -152,7 +169,7 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 		if m.Timestamp == 0 {
 			i.zeroTsLog("BatchMetadata")
 		}
-		i.messageInfo.Url = m.Location
+		i.messageInfo.Url = CropString(m.Location)
 		i.version = m.Version
 		i.batchInfo.version = m.Version
 		i.batchInfo.dataTs = m.Timestamp
@@ -166,7 +183,7 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 
 	case *SessionStart:
 		i.messageInfo.Timestamp = m.Timestamp
-		if m.Timestamp == 0 {
+		if m.Timestamp == 0 && !i.zeroTsLogged {
 			i.zeroTsLog("SessionStart")
 			ctx := context.WithValue(context.Background(), "sessionID", i.batchInfo.sessionID)
 			i.log.Warn(ctx, "zero timestamp in SessionStart, project: %d, UA: %s, tracker: %s, info: %s",
@@ -187,12 +204,13 @@ func (i *messageIteratorImpl) preprocessing(msg Message) error {
 		}
 
 	case *SetPageLocation:
-		i.messageInfo.Url = m.URL
-		i.messageInfo.PageTitle = m.DocumentTitle
-		i.titles.Set(i.messageInfo.batch.sessionID, m.URL, m.DocumentTitle)
+		title := CropString(m.DocumentTitle)
+		i.messageInfo.Url = CropString(m.URL)
+		i.messageInfo.PageTitle = title
+		i.titles.Set(i.messageInfo.batch.sessionID, i.messageInfo.Url, title)
 
 	case *PageEvent:
-		if title := i.titles.ForURL(i.messageInfo.batch.sessionID, m.URL); title != "" {
+		if title := i.titles.ForURL(i.messageInfo.batch.sessionID, CropString(m.URL)); title != "" {
 			i.messageInfo.PageTitle = title
 		}
 
@@ -217,4 +235,16 @@ func decodeFailReason(msg Message) string {
 
 func MessageHasSize(msgType uint64) bool {
 	return msgType != 81
+}
+
+func IsSessionEndSignal(data []byte) bool {
+	reader := NewBytesReader(data)
+	msgType, err := reader.ReadUint()
+	if err != nil || (msgType != MsgSessionEnd && msgType != MsgMobileSessionEnd) {
+		return false
+	}
+	if _, err := ReadMessage(msgType, reader); err != nil {
+		return false
+	}
+	return int(reader.Pointer()) == len(data)
 }

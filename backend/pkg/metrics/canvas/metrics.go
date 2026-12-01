@@ -7,6 +7,7 @@ import (
 const (
 	FrameSaved      = "saved"
 	FrameBadMessage = "bad_message"
+	FrameOverLimit  = "over_limit"
 	UploadOK        = "uploaded"
 	UploadMissing   = "missing"
 )

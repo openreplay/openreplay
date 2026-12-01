@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"time"
 
-	gzip "github.com/klauspost/pgzip"
+	"github.com/klauspost/compress/gzip"
 
 	config "openreplay/backend/internal/config/images"
 	"openreplay/backend/pkg/cleanup/registry"
@@ -24,6 +24,8 @@ import (
 	"openreplay/backend/pkg/token"
 )
 
+const frameHeaderSize = 12
+
 type handlersImpl struct {
 	log        logger.Logger
 	cfg        *config.Config
@@ -32,9 +34,11 @@ type handlersImpl struct {
 	sessions   sessions.Sessions
 	producer   types.Producer
 	cleanupReg registry.Registry
+	unpacks    chan struct{}
 }
 
 func NewHandlers(cfg *config.Config, log logger.Logger, responser api.Responser, tokenizer *token.Tokenizer, sessions sessions.Sessions, producer types.Producer, cleanupReg registry.Registry) (api.Handlers, error) {
+	parallelUnpacks := max(cfg.ParallelUnpacks, 1)
 	return &handlersImpl{
 		log:        log,
 		cfg:        cfg,
@@ -43,6 +47,7 @@ func NewHandlers(cfg *config.Config, log logger.Logger, responser api.Responser,
 		sessions:   sessions,
 		producer:   producer,
 		cleanupReg: cleanupReg,
+		unpacks:    make(chan struct{}, parallelUnpacks),
 	}, nil
 }
 
@@ -62,8 +67,8 @@ func (e *handlersImpl) imagesUploaderHandlerMobile(w http.ResponseWriter, r *htt
 	}
 	r = r.WithContext(context.WithValue(r.Context(), "sessionID", fmt.Sprintf("%d", sessionData.ID)))
 
-	if info, err := e.sessions.Get(sessionData.ID); err == nil {
-		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", info.ProjectID)))
+	if sessionData != nil && sessionData.ProjectID != 0 {
+		r = r.WithContext(context.WithValue(r.Context(), "projectID", fmt.Sprintf("%d", sessionData.ProjectID)))
 	}
 
 	if r.Body == nil {
@@ -89,6 +94,14 @@ func (e *handlersImpl) imagesUploaderHandlerMobile(w http.ResponseWriter, r *htt
 
 	if len(r.MultipartForm.File) > 0 {
 		e.cleanupReg.Register(sessionData.ID, true, sessionData.ExpTime+registry.DeadlineGraceMs)
+	}
+
+	select {
+	case e.unpacks <- struct{}{}:
+		defer func() { <-e.unpacks }()
+	case <-r.Context().Done():
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusServiceUnavailable, r.Context().Err(), startTime, r.URL.Path, 0)
+		return
 	}
 
 	for _, fileHeaderList := range r.MultipartForm.File {
@@ -152,6 +165,10 @@ func (e *handlersImpl) imagesUploaderHandlerMobile(w http.ResponseWriter, r *htt
 					}
 					if fileName == "" {
 						fileName = name
+					}
+					if header.Size > e.cfg.UnpackedSizeLimit-int64(framesBuf.Len())-frameHeaderSize {
+						e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusRequestEntityTooLarge, fmt.Errorf("can't unpack tar: %w", api.ErrBodyTooLarge), startTime, r.URL.Path, 0)
+						return
 					}
 					prevLen := framesBuf.Len()
 					if err := binary.Write(framesBuf, binary.LittleEndian, ts); err != nil {

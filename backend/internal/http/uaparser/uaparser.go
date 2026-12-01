@@ -2,14 +2,19 @@ package uaparser
 
 import (
 	"os"
+	"runtime"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ua-parser/uap-go/uaparser"
 	"gopkg.in/yaml.v3"
 )
 
+const maxUserAgentLen = 512
+
 type UAParser struct {
-	p *uaparser.Parser
+	p     *uaparser.Parser
+	slots chan struct{}
 }
 
 func NewUAParser(regexFile string) (*UAParser, error) {
@@ -25,7 +30,7 @@ func NewUAParser(regexFile string) (*UAParser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &UAParser{p}, nil
+	return &UAParser{p: p, slots: make(chan struct{}, runtime.GOMAXPROCS(0))}, nil
 }
 
 type UA struct {
@@ -40,6 +45,13 @@ type UA struct {
 func (parser *UAParser) Parse(str string) *UA {
 	if str == "" {
 		return nil
+	}
+	if len(str) > maxUserAgentLen {
+		n := maxUserAgentLen
+		for n > maxUserAgentLen-utf8.UTFMax && !utf8.RuneStart(str[n]) {
+			n--
+		}
+		str = strings.Clone(str[:n])
 	}
 	data := parser.p.Parse(str)
 	if data == nil {

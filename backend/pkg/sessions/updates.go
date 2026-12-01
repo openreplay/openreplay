@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,32 +148,53 @@ func NewSessionUpdate(sessionID uint64) *sessionUpdate {
 	}
 }
 
+const maxTextLength = 8000
+
+func cropText(text string) string {
+	if len(text) > maxTextLength {
+		count := 0
+		for i := range text {
+			if count == maxTextLength {
+				text = text[:i]
+				break
+			}
+			count++
+		}
+	}
+	return strings.Clone(text)
+}
+
+func cropTextPtr(text string) *string {
+	text = cropText(text)
+	return &text
+}
+
 func (su *sessionUpdate) setUserID(userID string) {
-	su.userID = &userID
+	su.userID = cropTextPtr(userID)
 }
 
 func (su *sessionUpdate) setAnonID(anonID string) {
-	su.anonID = &anonID
+	su.anonID = cropTextPtr(anonID)
 }
 
 func (su *sessionUpdate) setReferrer(referrer, baseReferrer string) {
-	su.referrer = &referrer
-	su.baseReferrer = &baseReferrer
+	su.referrer = cropTextPtr(referrer)
+	su.baseReferrer = cropTextPtr(baseReferrer)
 }
 
 func (su *sessionUpdate) setMetadata(keyNo uint, value string) {
-	su.metadata[keyNo] = value
+	su.metadata[keyNo] = cropText(value)
 }
 
 func (su *sessionUpdate) setUTM(utmSource, utmMedium, utmCampaign string) {
 	if utmSource != "" {
-		su.utmSource = &utmSource
+		su.utmSource = cropTextPtr(utmSource)
 	}
 	if utmMedium != "" {
-		su.utmMedium = &utmMedium
+		su.utmMedium = cropTextPtr(utmMedium)
 	}
 	if utmCampaign != "" {
-		su.utmCampaign = &utmCampaign
+		su.utmCampaign = cropTextPtr(utmCampaign)
 	}
 }
 

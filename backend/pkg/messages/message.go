@@ -2,6 +2,8 @@ package messages
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
 )
 
 type BatchType uint64
@@ -117,6 +119,20 @@ func (m *message) SetMeta(origin *message) {
 	m.Index = origin.Index
 	m.Url = origin.Url
 	m.PageTitle = origin.PageTitle
+}
+
+const MaxCroppedLen = 8000
+
+// CropString returns a copy (a slice would pin the original) that does not end mid-character (Postgres refuses invalid UTF-8).
+func CropString(s string) string {
+	if len(s) <= MaxCroppedLen {
+		return s
+	}
+	end := MaxCroppedLen
+	for end > MaxCroppedLen-utf8.UTFMax+1 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return strings.Clone(s[:end])
 }
 
 func (m *message) SessionID() uint64 {

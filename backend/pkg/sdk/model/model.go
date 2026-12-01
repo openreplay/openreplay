@@ -3,7 +3,9 @@ package model
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -165,6 +167,56 @@ func (u *User) SetPropertyOnce(key string, value interface{}) {
 	}
 }
 
+const (
+	maxPropertiesSize  = 64 << 10
+	maxPropertiesNames = 1000
+)
+
+func (u *User) SetProperties(props map[string]interface{}) {
+	u.applyProperties(props, u.SetProperty)
+}
+
+func (u *User) SetPropertiesOnce(props map[string]interface{}) {
+	u.applyProperties(props, u.SetPropertyOnce)
+}
+
+func (u *User) IncrementProperties(props map[string]interface{}) {
+	u.applyProperties(props, u.IncrementProperty)
+}
+
+func (u *User) applyProperties(props map[string]interface{}, set func(string, interface{})) {
+	prev := maps.Clone(u.Properties)
+	for k, v := range props {
+		set(k, v)
+	}
+	if names := countNames(u.Properties); names > maxPropertiesNames && names > countNames(prev) {
+		u.Properties = prev
+		return
+	}
+	size := len(u.PropertiesString())
+	if size <= maxPropertiesSize {
+		return
+	}
+	if prevJSON, err := json.Marshal(prev); err == nil && size > len(prevJSON) {
+		u.Properties = prev
+	}
+}
+
+func countNames(value interface{}) int {
+	names := 0
+	switch v := value.(type) {
+	case map[string]interface{}:
+		for _, child := range v {
+			names += 1 + countNames(child)
+		}
+	case []interface{}:
+		for _, child := range v {
+			names += countNames(child)
+		}
+	}
+	return names
+}
+
 func (u *User) IncrementProperty(key string, value interface{}) {
 	intVal, ok := toInt(value)
 	if !ok {
@@ -214,8 +266,8 @@ func (u *User) PropertiesString() string {
 }
 
 func trimString(str string, ln int) string {
-	if len(str) < ln {
+	if len(str) <= ln {
 		return str
 	}
-	return str[:ln]
+	return strings.Clone(str[:ln])
 }

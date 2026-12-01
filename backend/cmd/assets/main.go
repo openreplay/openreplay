@@ -200,13 +200,6 @@ func main() {
 		case <-tick:
 			cacher.UpdateTimeouts()
 		default:
-			if !cacher.CanCache() {
-				// TODO: replace with a signal from the pool when a slot frees up.
-				pauseStart := time.Now()
-				time.Sleep(time.Millisecond)
-				assetMetrics.IncreaseConsumePausedTime(time.Since(pauseStart).Seconds())
-				continue
-			}
 			if err := msgConsumer.ConsumeNext(); err != nil {
 				log.Fatal(ctx, "Error on consumption: %v", err)
 			}

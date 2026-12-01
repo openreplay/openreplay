@@ -66,7 +66,7 @@ func main() {
 		log.Fatal(ctx, "can't init issues keeper: %s", err)
 	}
 
-	chConnector, err := clickhouse.NewConnector(log, chConn, dbMetric, cfg.CHBatchSizeLimit, cfg.CHWorkerQueueDepth, cfg.CHSendWorkers)
+	chConnector, err := clickhouse.NewConnector(log, chConn, dbMetric, cfg.CHBatchSizeLimit, cfg.CHBatchBytesLimit, cfg.CHWorkerQueueDepth, cfg.CHSendWorkers)
 	if err != nil {
 		log.Fatal(ctx, "can't prepare clickhouse connector: %s", err)
 	}
@@ -76,7 +76,7 @@ func main() {
 	sessManager := sessions.New(log, pgConn, projManager, redisConn, dbMetric, sessions.IgnoreInactiveProjects)
 	tagsManager := tags.New(log, pgConn)
 
-	canvases, err := canvas.New(log, pgConn, dbMetric)
+	canvases, err := canvas.New(log, pgConn, dbMetric, cfg.MaxCanvasesPerSession)
 	if err != nil {
 		log.Fatal(ctx, "can't init project service: %s", err)
 	}

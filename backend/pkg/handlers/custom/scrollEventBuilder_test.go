@@ -1,6 +1,8 @@
 package custom
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	. "openreplay/backend/pkg/messages"
@@ -127,5 +129,61 @@ func TestScrollEventNewHeightStartsNewPage(t *testing.T) {
 	f.send(&ScrollDepth{Percent: 20})
 	if ev := asScroll(t, f.b.Build()); ev == nil || ev.Percent != 20 || ev.PageHeight != 5000 {
 		t.Errorf("got %+v, want the new page view at 20%% of 5000", ev)
+	}
+}
+
+func TestScrollEventOpenPagesAreLimited(t *testing.T) {
+	f := newScrollFeed(t)
+	f.send(&TabData{TabId: "first"})
+	f.send(&PageHeight{Height: 3000, ViewportHeight: 1000})
+	f.send(&ScrollDepth{Percent: 40})
+	for i := 1; i < maxOpenPages; i++ {
+		f.send(&TabData{TabId: fmt.Sprintf("tab-%d", i)})
+		if ev := f.send(&PageHeight{Height: 2000, ViewportHeight: 1000}); ev != nil {
+			t.Fatalf("tab %d: got %+v below the limit", i, ev)
+		}
+	}
+
+	f.send(&TabData{TabId: "one too many"})
+	ev := f.send(&PageHeight{Height: 2000, ViewportHeight: 1000})
+	if ev == nil || ev.Percent != 40 || ev.PageHeight != 3000 {
+		t.Fatalf("got %+v, want the page view opened first at 40%% of 3000", ev)
+	}
+	if len(f.b.pages) != maxOpenPages {
+		t.Errorf("%d page views open, want %d", len(f.b.pages), maxOpenPages)
+	}
+}
+
+func TestScrollEventIgnoresOversizedTabID(t *testing.T) {
+	f := newScrollFeed(t)
+	f.send(&TabData{TabId: "a"})
+	f.send(&PageHeight{Height: 3000, ViewportHeight: 1000})
+	f.send(&TabData{TabId: strings.Repeat("t", maxTabIDLength+1)})
+	f.send(&ScrollDepth{Percent: 30})
+	if f.b.tab != "a" || len(f.b.pages) != 1 {
+		t.Fatalf("tab %q with %d page views, want tab a with its one", f.b.tab, len(f.b.pages))
+	}
+	if ev := asScroll(t, f.b.Build()); ev == nil || ev.Percent != 30 {
+		t.Errorf("got %+v, want tab a's page view at 30%%", ev)
+	}
+}
+
+func TestScrollEventCropsUrlAndTitle(t *testing.T) {
+	f := newScrollFeed(t)
+	long := &PageHeight{Height: 3000, ViewportHeight: 1000}
+	long.Meta().PageTitle = strings.Repeat("t", maxPageMetaLength+1)
+	f.url = "https://site.com/" + strings.Repeat("u", maxPageMetaLength)
+	f.send(long)
+	f.send(&ScrollDepth{Percent: 10})
+	ev := asScroll(t, f.b.Build())
+	if ev == nil || ev.Url != f.url[:maxPageMetaLength] || ev.PageTitle != long.PageTitle[:maxPageMetaLength] {
+		t.Fatalf("got %+v, want the url and the title cut to %d bytes", ev, maxPageMetaLength)
+	}
+
+	f.url = "https://site.com/pricing"
+	f.send(&PageHeight{Height: 3000, ViewportHeight: 1000})
+	f.send(&ScrollDepth{Percent: 10})
+	if ev := asScroll(t, f.b.Build()); ev == nil || ev.Url != f.url {
+		t.Errorf("got %+v, want the url as it came", ev)
 	}
 }

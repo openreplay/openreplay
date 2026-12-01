@@ -3,9 +3,13 @@ package sessions
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"openreplay/backend/pkg/cache"
+	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/db/redis"
+	"openreplay/backend/pkg/env"
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/metrics/database"
 	"openreplay/backend/pkg/projects"
@@ -21,7 +25,7 @@ type Sessions interface {
 	GetDuration(sessionID uint64) (uint64, error)
 	GetManySessions(sessionIDs []uint64) (map[uint64]*Session, error)
 	UpdateDuration(sessionID uint64, timestamp uint64) (uint64, error)
-	UpdateDurations(updates map[uint64]uint64, loaded map[uint64]*Session) (map[uint64]uint64, error)
+	UpdateDurations(updates map[uint64]uint64) (map[uint64]uint64, error)
 	UpdateEncryptionKey(sessionID uint64, key []byte) error
 	UpdateUserID(sessionID uint64, userID string) error
 	UpdateAnonymousID(sessionID uint64, userAnonymousID string) error
@@ -42,6 +46,7 @@ const (
 type sessionsImpl struct {
 	log                    logger.Logger
 	cache                  Cache
+	missing                cache.Cache
 	storage                Storage
 	updates                Updates
 	projects               projects.Projects
@@ -51,7 +56,8 @@ type sessionsImpl struct {
 func New(log logger.Logger, db pool.Pool, proj projects.Projects, redis *redis.Client, metrics database.Database, ignoreInactiveProjects bool) Sessions {
 	return &sessionsImpl{
 		log:                    log,
-		cache:                  NewInMemoryCache(log, NewCache(redis, metrics)),
+		cache:                  NewInMemoryCache(log, NewCache(redis, metrics), env.Uint64Default("SESSIONS_CACHE_MAX_SIZE", 256)<<20),
+		missing:                cache.New(time.Second*10, time.Minute),
 		storage:                NewStorage(db),
 		updates:                NewSessionUpdates(log, db, metrics),
 		projects:               proj,
@@ -73,6 +79,7 @@ func (s *sessionsImpl) Add(session *Session) error {
 	if err != nil {
 		return err
 	}
+	s.missing.Delete(session.SessionID)
 	proj, err := s.projects.GetProject(session.ProjectID)
 	if err != nil {
 		return err
@@ -95,14 +102,30 @@ func (s *sessionsImpl) getFromDB(sessionID uint64) (*Session, error) {
 	}
 	proj, err := getProject(session.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get active project: %d, err: %s", session.ProjectID, err)
+		return nil, fmt.Errorf("failed to get active project: %d, err: %w", session.ProjectID, err)
 	}
 	session.SaveRequestPayload = proj.SaveRequestPayloads
 	return session, nil
 }
 
+func (s *sessionsImpl) missingErr(sessionID uint64) error {
+	if err, ok := s.missing.Get(sessionID); ok {
+		return err.(error)
+	}
+	return nil
+}
+
+func (s *sessionsImpl) setMissing(sessionID uint64, err error) {
+	if postgres.IsNoRowsErr(err) {
+		s.missing.Set(sessionID, err)
+	}
+}
+
 // Get usage: db message processor + connectors in feature
 func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return nil, err
+	}
 	if sess, err := s.cache.Get(sessionID); err == nil {
 		return sess, nil
 	}
@@ -110,6 +133,7 @@ func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
 	// Get from postgres and update in-memory and redis caches
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return nil, err
 	}
 	s.cache.Set(session)
@@ -118,11 +142,15 @@ func (s *sessionsImpl) Get(sessionID uint64) (*Session, error) {
 
 // GetWithUpdatedIssueTypes is a special method for a sessionEnd event handler
 func (s *sessionsImpl) GetWithUpdatedIssueTypes(sessionID uint64, issueTypes []string) (*Session, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return nil, err
+	}
 	if err := s.storage.InsertIssueTypes(sessionID, issueTypes); err != nil {
 		s.log.Warn(context.Background(), "failed to insert issue types: %s", err)
 	}
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return nil, err
 	}
 	if err := s.cache.Set(session); err != nil {
@@ -142,6 +170,9 @@ func (s *sessionsImpl) GetCached(sessionID uint64) (map[string]string, error) {
 
 // GetDuration usage: in ender to check current and new duration to avoid duplicates
 func (s *sessionsImpl) GetDuration(sessionID uint64) (uint64, error) {
+	if err := s.missingErr(sessionID); err != nil {
+		return 0, err
+	}
 	if sess, err := s.cache.Get(sessionID); err == nil {
 		if sess.Duration != nil {
 			return *sess.Duration, nil
@@ -150,6 +181,7 @@ func (s *sessionsImpl) GetDuration(sessionID uint64) (uint64, error) {
 	}
 	session, err := s.getFromDB(sessionID)
 	if err != nil {
+		s.setMissing(sessionID, err)
 		return 0, err
 	}
 	if err := s.cache.Set(session); err != nil {
@@ -162,36 +194,17 @@ func (s *sessionsImpl) GetDuration(sessionID uint64) (uint64, error) {
 	return 0, nil
 }
 
+// GetManySessions returns partial sessions: only SessionID, Platform, Duration, ProjectID and Timestamp are set.
 func (s *sessionsImpl) GetManySessions(sessionIDs []uint64) (map[uint64]*Session, error) {
 	res := make(map[uint64]*Session, len(sessionIDs))
-	toRequest := make([]uint64, 0, len(sessionIDs))
-	// Grab sessions from the cache
-	for _, sessionID := range sessionIDs {
-		if sess, err := s.cache.Get(sessionID); err == nil {
-			res[sessionID] = sess
-		} else {
-			toRequest = append(toRequest, sessionID)
-		}
-	}
-	if len(toRequest) == 0 {
+	if len(sessionIDs) == 0 {
 		return res, nil
 	}
-	// Grab the rest from the database
-	sessionFromDB, err := s.storage.GetMany(toRequest)
+	sessionFromDB, err := s.storage.GetMany(sessionIDs)
 	if err != nil {
 		return nil, err
 	}
-	getProject := s.projects.GetProject
-	if s.ignoreInactiveProjects {
-		getProject = s.projects.GetProjectNotDeleted
-	}
 	for _, sess := range sessionFromDB {
-		if proj, err := getProject(sess.ProjectID); err != nil {
-			ctx := context.WithValue(context.Background(), "sessionID", sess.SessionID)
-			s.log.Warn(ctx, "failed to get project %d for session: %s", sess.ProjectID, err)
-		} else {
-			sess.SaveRequestPayload = proj.SaveRequestPayloads
-		}
 		res[sess.SessionID] = sess
 	}
 	return res, nil
@@ -203,21 +216,11 @@ func (s *sessionsImpl) UpdateDuration(sessionID uint64, timestamp uint64) (uint6
 	if err != nil {
 		return 0, err
 	}
-	// Update session info in cache for future usage (for example in connectors)
-	session, err := s.getFromDB(sessionID)
-	if err != nil {
-		return 0, err
-	}
-
-	session.Duration = &newDuration
-	if err := s.cache.Set(session); err != nil {
-		ctx := context.WithValue(context.Background(), "sessionID", sessionID)
-		s.log.Warn(ctx, "failed to cache session: %s", err)
-	}
+	s.cache.Delete(sessionID)
 	return newDuration, nil
 }
 
-func (s *sessionsImpl) UpdateDurations(updates map[uint64]uint64, loaded map[uint64]*Session) (map[uint64]uint64, error) {
+func (s *sessionsImpl) UpdateDurations(updates map[uint64]uint64) (map[uint64]uint64, error) {
 	if len(updates) == 0 {
 		return map[uint64]uint64{}, nil
 	}
@@ -225,43 +228,15 @@ func (s *sessionsImpl) UpdateDurations(updates map[uint64]uint64, loaded map[uin
 	if err != nil {
 		return nil, err
 	}
-	for sessionID, dur := range newDurations {
-		sess := loaded[sessionID]
-		if sess == nil {
-			continue
-		}
-		d := dur
-		sess.Duration = &d
-		if err := s.cache.Set(sess); err != nil {
-			ctx := context.WithValue(context.Background(), "sessionID", sessionID)
-			s.log.Warn(ctx, "failed to cache session: %s", err)
-		}
+	for sessionID := range newDurations {
+		s.cache.Delete(sessionID)
 	}
 	return newDurations, nil
 }
 
 // UpdateEncryptionKey usage: in ender to update session encryption key if encryption is enabled
 func (s *sessionsImpl) UpdateEncryptionKey(sessionID uint64, key []byte) error {
-	ctx := context.WithValue(context.Background(), "sessionID", sessionID)
-	if err := s.storage.InsertEncryptionKey(sessionID, key); err != nil {
-		return err
-	}
-	if session, err := s.cache.Get(sessionID); err != nil {
-		session.EncryptionKey = string(key)
-		if err := s.cache.Set(session); err != nil {
-			s.log.Warn(ctx, "failed to cache session: %s", err)
-		}
-		return nil
-	}
-	session, err := s.getFromDB(sessionID)
-	if err != nil {
-		s.log.Error(ctx, "failed to get session from postgres: %s", err)
-		return nil
-	}
-	if err := s.cache.Set(session); err != nil {
-		s.log.Warn(ctx, "failed to cache session: %s", err)
-	}
-	return nil
+	return s.storage.InsertEncryptionKey(sessionID, key)
 }
 
 // UpdateUserID usage: in db handler

@@ -85,33 +85,48 @@ type commitState struct {
 }
 
 type connectorImpl struct {
-	log            logger.Logger
-	conn           driver.Conn
-	metrics        database.Database
-	mu             sync.Mutex
-	batchSizeLimit int
-	batches        map[string]Batch
-	pending        qtypes.Offsets
-	needToFlush    bool
-	committers     []OffsetCommitter
-	refreshers     map[string]func([][]interface{}) [][]interface{}
-	seq            uint64 // last assigned task seq
-	workerTask     chan *task
-	inflight       chan struct{}
-	quit           chan struct{}
-	stopOnce       sync.Once
-	workersWg      sync.WaitGroup
-	commits        *commitState
-	committerWg    sync.WaitGroup
+	log             logger.Logger
+	conn            driver.Conn
+	metrics         database.Database
+	mu              sync.Mutex
+	flushMu         sync.Mutex
+	batchSizeLimit  int
+	batchBytesLimit int
+	batches         map[string]Batch
+	pending         qtypes.Offsets
+	needToFlush     bool
+	committers      []OffsetCommitter
+	refreshers      map[string]func([][]interface{}) [][]interface{}
+	seq             uint64 // last assigned task seq
+	workerTask      chan *task
+	inflight        chan struct{}
+	quit            chan struct{}
+	stopOnce        sync.Once
+	workersWg       sync.WaitGroup
+	commits         *commitState
+	committerWg     sync.WaitGroup
 }
 
 func (c *connectorImpl) appendTo(name string, args ...interface{}) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.batches[name].Append(args...)
+	b := c.batches[name]
+	err := b.Append(args...)
+	full := c.isFull(b)
+	if full {
+		c.needToFlush = true
+	}
+	c.mu.Unlock()
+	if full {
+		c.flush()
+	}
+	return err
 }
 
-func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database, batchSizeLimit, workerQueueDepth, sendWorkers int) (Connector, error) {
+func (c *connectorImpl) isFull(b Batch) bool {
+	return b.Len() >= c.batchSizeLimit || (c.batchBytesLimit > 0 && b.Bytes() >= c.batchBytesLimit)
+}
+
+func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database, batchSizeLimit, batchBytesLimit, workerQueueDepth, sendWorkers int) (Connector, error) {
 	switch {
 	case conn == nil:
 		return nil, errors.New("CH connection is required")
@@ -133,16 +148,17 @@ func NewConnector(log logger.Logger, conn driver.Conn, metrics database.Database
 	maxInflight := workerQueueDepth + 2*sendWorkers
 
 	c := &connectorImpl{
-		log:            log,
-		conn:           conn,
-		metrics:        metrics,
-		batchSizeLimit: batchSizeLimit,
-		batches:        make(map[string]Batch, len(batches)+1),
-		pending:        make(qtypes.Offsets),
-		workerTask:     make(chan *task, workerQueueDepth),
-		inflight:       make(chan struct{}, maxInflight),
-		quit:           make(chan struct{}),
-		commits:        cs,
+		log:             log,
+		conn:            conn,
+		metrics:         metrics,
+		batchSizeLimit:  batchSizeLimit,
+		batchBytesLimit: batchBytesLimit,
+		batches:         make(map[string]Batch, len(batches)+1),
+		pending:         make(qtypes.Offsets),
+		workerTask:      make(chan *task, workerQueueDepth),
+		inflight:        make(chan struct{}, maxInflight),
+		quit:            make(chan struct{}),
+		commits:         cs,
 	}
 	if err := c.prepare(); err != nil {
 		return nil, err
@@ -234,7 +250,7 @@ func (c *connectorImpl) OnBatchEnd(topic string, partition int32, offset int64) 
 	c.needToFlush = true
 	full := false
 	for _, b := range c.batches {
-		if b.Len() >= c.batchSizeLimit {
+		if c.isFull(b) {
 			full = true
 			break
 		}
@@ -251,6 +267,8 @@ func (c *connectorImpl) Commit() error {
 }
 
 func (c *connectorImpl) flush() {
+	c.flushMu.Lock()
+	defer c.flushMu.Unlock()
 	c.mu.Lock()
 	if !c.needToFlush {
 		c.mu.Unlock()
@@ -688,7 +706,7 @@ func (c *connectorImpl) InsertMouseThrashing(session *sessions.Session, msg *mes
 		uint16(session.ProjectID),
 		issueID,
 		"mouse_thrashing",
-		msg.Url,
+		cropString(msg.Url),
 	); err != nil {
 		c.checkError("issues", err)
 		return fmt.Errorf("can't append to issues batch: %s", err)
@@ -827,7 +845,7 @@ func (c *connectorImpl) InsertWebPageEvent(session *sessions.Session, msg *messa
 	}
 	if len(msg.WebVitals) > 0 {
 		webVitals := map[string]interface{}{}
-		if err := json.Unmarshal([]byte(msg.WebVitals), &webVitals); err == nil {
+		if err := json.Unmarshal([]byte(msg.WebVitals), &webVitals); err == nil && jsonFitsClickHouse(webVitals) {
 			for key, value := range webVitals {
 				payload[strings.ToLower(key)] = value
 			}
@@ -1208,7 +1226,7 @@ func (c *connectorImpl) InsertCustom(session *sessions.Session, msg *messages.Cu
 		return fmt.Errorf("can't marshal custom event: %s", err)
 	}
 	customPayload := make(map[string]interface{})
-	if err := json.Unmarshal([]byte(msg.Payload), &customPayload); err != nil {
+	if err := json.Unmarshal([]byte(msg.Payload), &customPayload); err != nil || !jsonFitsClickHouse(customPayload) {
 		customPayload = map[string]interface{}{
 			"payload": msg.Payload,
 		}
@@ -1223,7 +1241,7 @@ func (c *connectorImpl) InsertCustom(session *sessions.Session, msg *messages.Cu
 		session.SessionID,
 		uint16(session.ProjectID),
 		getUUID(msg),
-		msg.Name,
+		cropString(msg.Name),
 		eventTime,
 		eventTime.Unix(),
 		getDistinctID(session),
@@ -1716,7 +1734,7 @@ func (c *connectorImpl) checkError(name string, err error) {
 }
 
 func extractUrlParts(fullUrl string) (string, string, string, error) {
-	host, path, query, err := url.GetURLParts(strings.ToLower(fullUrl))
+	host, path, query, err := url.GetURLParts(strings.ToLower(cropString(fullUrl)))
 	if err != nil {
 		return "", "", "", err
 	}
@@ -1752,14 +1770,14 @@ func uint64ToBytes(num uint64) []byte {
 
 func cropString(s string) string {
 	if len(s) > 8000 {
-		return s[:8000]
+		return strings.Clone(s[:8000])
 	}
 	return s
 }
 
 func cropStringPtr(s *string) *string {
 	if s != nil && len(*s) > 8000 {
-		*s = (*s)[:8000]
+		*s = strings.Clone((*s)[:8000])
 	}
 	return s
 }
@@ -1767,9 +1785,14 @@ func cropStringPtr(s *string) *string {
 var noDeleteTime = time.Unix(0, 0)
 
 func UserRow(u *sdkmodel.User) []interface{} {
+	properties := u.PropertiesString()
+	if !jsonFitsClickHouse(u.Properties) {
+		raw, _ := json.Marshal(map[string]string{"payload": properties})
+		properties = string(raw)
+	}
 	return []interface{}{
 		u.ProjectID, u.UserID, u.Email, u.Name, u.FirstName, u.LastName, u.Phone, u.Avatar,
-		u.PropertiesString(), u.GroupID1, u.GroupID2, u.GroupID3, u.GroupID4, u.GroupID5, u.GroupID6,
+		properties, u.GroupID1, u.GroupID2, u.GroupID3, u.GroupID4, u.GroupID5, u.GroupID6,
 		u.SdkEdition, u.SdkVersion, u.CurrentUrl, u.InitialRef, u.RefDomain,
 		u.UtmSource, u.UtmMedium, u.UtmCampaign, u.Country, u.State, u.City, u.OrApiEndpoint,
 		u.CreatedAt, u.FirstEventAt, u.LastSeen, noDeleteTime, uint8(0),

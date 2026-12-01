@@ -7,11 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"golang.org/x/net/http/httpproxy"
-	"golang.org/x/net/idna"
+	pkgurl "openreplay/backend/pkg/url"
 )
 
 type blockedAddrError struct {
@@ -83,78 +84,61 @@ func isBlockedIP(ip net.IP) bool {
 
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-func schemePort(scheme string) string {
-	switch scheme {
-	case "https":
-		return "443"
-	case "socks5", "socks5h":
-		return "1080"
-	default:
-		return "80"
+// sendDialedHost makes req name the host net/http dials: net/http builds the Host header without IDNA.
+func sendDialedHost(req *http.Request) {
+	host := req.URL.Hostname()
+	if strings.Contains(host, ":") || strings.IndexFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) < 0 {
+		return
 	}
-}
-
-func canonicalAddr(u *url.URL) string {
-	host := strings.ToLower(u.Hostname())
-	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
-		host = ascii
+	host = pkgurl.ASCIIHost(host)
+	if port := req.URL.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
 	}
-	port := u.Port()
-	if port == "" {
-		port = schemePort(u.Scheme)
-	}
-	return net.JoinHostPort(host, port)
-}
-
-func proxyAddrs(cfg *httpproxy.Config) map[string]struct{} {
-	addrs := map[string]struct{}{}
-	for _, raw := range []string{cfg.HTTPProxy, cfg.HTTPSProxy} {
-		if raw == "" {
-			continue
-		}
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			if u, err = url.Parse("http://" + raw); err != nil {
-				continue
-			}
-		}
-		addrs[canonicalAddr(u)] = struct{}{}
-	}
-	return addrs
+	req.URL.Host = host
+	req.Host = ""
 }
 
 var lookupIPAddr = net.DefaultResolver.LookupIPAddr
 
-func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
+const (
+	dialTimeout        = 5 * time.Second
+	minAddrDialTimeout = 2 * time.Second
+)
+
+func guardedDialer(allowPrivate bool) dialFunc {
 	dialer := &net.Dialer{
-		Timeout:   5 * time.Second,
+		Timeout:   dialTimeout,
 		KeepAlive: 30 * time.Second,
 	}
 	if allowPrivate {
 		return dialer.DialContext
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if _, ok := exempt[strings.ToLower(addr)]; ok {
-			return dialer.DialContext(ctx, network, addr)
-		}
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
 		}
+		ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
 		ips, err := lookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, err
 		}
+		ips = slices.DeleteFunc(ips, func(ip net.IPAddr) bool { return isBlockedIP(ip.IP) })
+		deadline, _ := ctx.Deadline()
 		var lastErr error = &blockedAddrError{addr: addr}
-		for _, ip := range ips {
-			if isBlockedIP(ip.IP) {
-				continue
-			}
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+		for i, ip := range ips {
+			timeout := max(time.Until(deadline)/time.Duration(len(ips)-i), minAddrDialTimeout)
+			addrCtx, cancelAddr := context.WithTimeout(ctx, timeout)
+			conn, err := dialer.DialContext(addrCtx, network, net.JoinHostPort(ip.IP.String(), port))
+			cancelAddr()
 			if err == nil {
 				return conn, nil
 			}
 			lastErr = err
+			if ctx.Err() != nil {
+				break
+			}
 		}
 		return nil, lastErr
 	}
@@ -167,53 +151,13 @@ func (c *cacher) checkRedirect(req *http.Request, via []*http.Request) error {
 	if err := checkScheme(req.URL); err != nil {
 		return err
 	}
+	sendDialedHost(req)
 	if !c.origins.allows(req.URL) {
 		return &originNotAllowedError{origin: originKey(req.URL)}
-	}
-	if err := c.checkProxyTarget(req.URL); err != nil {
-		return err
 	}
 	if len(via) > 0 && originKey(req.URL) != originKey(via[0].URL) {
 		for k := range c.requestHeaders {
 			req.Header.Del(k)
-		}
-	}
-	return c.checkProxiedDestination(req)
-}
-
-func (c *cacher) checkProxyTarget(u *url.URL) error {
-	addr := canonicalAddr(u)
-	if _, ok := c.proxyAddrs[addr]; ok {
-		return &blockedAddrError{addr: addr}
-	}
-	return nil
-}
-
-func (c *cacher) checkProxiedDestination(req *http.Request) error {
-	if c.allowPrivate {
-		return nil
-	}
-	proxy, err := c.proxy(req.URL)
-	if err != nil || proxy == nil {
-		return nil
-	}
-	return checkDestination(req.Context(), req.URL.Hostname())
-}
-
-func checkDestination(ctx context.Context, host string) error {
-	if ip := net.ParseIP(host); ip != nil {
-		if isBlockedIP(ip) {
-			return &blockedAddrError{addr: host}
-		}
-		return nil
-	}
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return err
-	}
-	for _, a := range addrs {
-		if isBlockedIP(a.IP) {
-			return &blockedAddrError{addr: a.IP.String()}
 		}
 	}
 	return nil

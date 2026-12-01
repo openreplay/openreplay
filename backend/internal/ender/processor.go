@@ -3,6 +3,7 @@ package ender
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	config "openreplay/backend/internal/config/ender"
@@ -15,6 +16,13 @@ import (
 
 type DeliveryTracker interface {
 	Track(sessionID, timestamp uint64) func(error)
+}
+
+func canStoreDuration(timestamp, startTimestamp uint64) bool {
+	if timestamp > math.MaxInt64 {
+		return false
+	}
+	return timestamp < startTimestamp || timestamp-startTimestamp <= math.MaxInt32
 }
 
 func ProcessEndedSessions(
@@ -66,6 +74,11 @@ func ProcessEndedSessions(
 			completed[sessionID] = true
 			continue
 		}
+		if !canStoreDuration(timestamp, sess.Timestamp) {
+			details.Failed[sessionID] = timestamp
+			completed[sessionID] = true
+			continue
+		}
 		toUpdate[sessionID] = timestamp
 		prevDur[sessionID] = currDuration
 	}
@@ -74,7 +87,7 @@ func ProcessEndedSessions(
 		return completed
 	}
 
-	newDurs, err := sessManager.UpdateDurations(toUpdate, loaded)
+	newDurs, err := sessManager.UpdateDurations(toUpdate)
 	if err != nil {
 		log.Error(ctx, "batch duration update failed, falling back per-session: %s", err)
 		for sessionID, timestamp := range toUpdate {
@@ -133,6 +146,10 @@ func ProcessEndedSession(
 	}
 	if currDuration > newDur {
 		details.Shorter[sessionID] = int64(currDuration) - int64(newDur)
+		return true
+	}
+	if !canStoreDuration(timestamp, sess.Timestamp) {
+		details.Failed[sessionID] = timestamp
 		return true
 	}
 

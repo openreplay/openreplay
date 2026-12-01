@@ -15,6 +15,7 @@ type Config struct {
 	common.Config
 	common.Postgres
 	common.Clickhouse
+	common.Canvas
 	redis.Redis
 	objectstorage.ObjectsConfig
 	common.HTTP

@@ -26,7 +26,6 @@ import (
 	"openreplay/backend/pkg/url/assets"
 
 	"github.com/pkg/errors"
-	"golang.org/x/net/http/httpproxy"
 )
 
 const MAX_CACHE_DEPTH = 5
@@ -53,16 +52,9 @@ type cacher struct {
 	hashKeys       bool
 	resolver       *resolver.Resolver
 	gzipAssets     bool
-	allowPrivate   bool
 	httpTimeout    time.Duration
 	origins        originSet
-	proxy          func(*url.URL) (*url.URL, error)
-	proxyAddrs     map[string]struct{}
 	samplerDone    chan struct{}
-}
-
-func (c *cacher) CanCache() bool {
-	return c.workers.CanAddTask()
 }
 
 func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.ObjectStorage, metrics metrics.Assets, urlResolver *resolver.Resolver) (*cacher, error) {
@@ -115,27 +107,20 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
 	}
-	proxyCfg := httpproxy.FromEnvironment()
-	proxyFn := proxyCfg.ProxyFunc()
-	var exempt map[string]struct{}
-	if !cfg.AssetsAllowPrivate {
-		exempt = proxyAddrs(proxyCfg)
-	}
-
 	c := &cacher{
 		log:        log,
 		timeoutMap: newTimeoutMap(),
 		objStorage: store,
 		httpClient: &http.Client{
 			Transport: &http.Transport{
-				Proxy:               func(r *http.Request) (*url.URL, error) { return proxyFn(r.URL) },
 				TLSClientConfig:     tlsConfig,
-				DialContext:         guardedDialer(cfg.AssetsAllowPrivate, exempt),
+				DialContext:         guardedDialer(cfg.AssetsAllowPrivate),
 				TLSHandshakeTimeout: 5 * time.Second,
 				MaxConnsPerHost:     8,
 				MaxIdleConns:        100,
 				MaxIdleConnsPerHost: 4,
 				IdleConnTimeout:     30 * time.Second,
+				DisableCompression:  true,
 			},
 		},
 		rewriter:       rewriter,
@@ -151,11 +136,8 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		hashKeys:       cfg.KeyScheme == assets.KeySchemeHash,
 		resolver:       urlResolver,
 		gzipAssets:     cfg.AssetsCompression == config.CompressionGzip,
-		allowPrivate:   cfg.AssetsAllowPrivate,
 		httpTimeout:    time.Duration(cfg.AssetsHTTPTimeout) * time.Second,
 		origins:        origins,
-		proxy:          proxyFn,
-		proxyAddrs:     exempt,
 	}
 	c.httpClient.CheckRedirect = c.checkRedirect
 	c.workers = NewPool(cfg.AssetsWorkerCount, cfg.AssetsQueueSize, c.CacheFile)
@@ -212,26 +194,15 @@ func (c *cacher) cacheURL(t *Task) {
 		c.permanent(ctx, t, "bad_url", err)
 		return
 	}
+	sendDialedHost(req)
 	if !c.origins.allows(req.URL) {
 		c.permanent(ctx, t, "origin_not_allowed", &originNotAllowedError{origin: originKey(req.URL)})
 		return
 	}
-	if err := c.checkProxyTarget(req.URL); err != nil {
-		c.permanent(ctx, t, "blocked_address", err)
-		return
-	}
+	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36")
 	for k, v := range c.requestHeaders {
 		req.Header.Set(k, v)
-	}
-	if err := c.checkProxiedDestination(req); err != nil {
-		var blocked *blockedAddrError
-		if errors.As(err, &blocked) {
-			c.permanent(ctx, t, "blocked_address", err)
-		} else {
-			c.retry(ctx, t, 0, "network", err)
-		}
-		return
 	}
 	res, err := c.httpClient.Do(req)
 	if err != nil {
@@ -271,7 +242,23 @@ func (c *cacher) cacheURL(t *Task) {
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(res.Body, int64(c.sizeLimit+1)))
+	var body io.Reader = res.Body
+	if strings.EqualFold(contentEncoding, "gzip") {
+		wire := &countingReader{r: res.Body}
+		zr, err := gzip.NewReader(wire)
+		if err != nil {
+			c.permanent(ctx, t, "bad_encoding", err)
+			return
+		}
+		defer zr.Close()
+		body = &inflateLimitReader{r: zr, wire: wire}
+		contentEncoding = ""
+	}
+	data, err := io.ReadAll(io.LimitReader(body, int64(c.sizeLimit+1)))
+	if errors.Is(err, errCompressionRatio) {
+		c.permanent(ctx, t, "compression_ratio", err)
+		return
+	}
 	if err != nil {
 		c.retry(ctx, t, 0, "read_body", err)
 		return
@@ -335,7 +322,6 @@ func (c *cacher) cacheURL(t *Task) {
 		if t.depth > 0 {
 			for _, extractedURL := range cssURLs {
 				if fullURL, cachable := assets.GetFullCachableURL(t.requestURL, extractedURL); cachable {
-					// false: we are inside a worker, enqueue must be non-blocking
 					c.checkTask(&Task{
 						requestURL: fullURL,
 						sessionID:  t.sessionID,
@@ -554,10 +540,9 @@ func hostOf(rawURL string) string {
 	return u.Hostname()
 }
 
-// checkTask deduplicates and enqueues a task. blocking selects the enqueue
-// strategy: external callers (consumer goroutine) pass true to apply backpressure,
-// worker-originated callers (CSS recursion) pass false to avoid deadlocking the pool.
-func (c *cacher) checkTask(newTask *Task, blocking bool) {
+// checkTask never blocks: the consumer also forwards every session's batches and SessionEnd.
+// On a full pool, deferrable tasks are parked in the bounded retry heap, others are dropped.
+func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	// check if file was recently uploaded
 	var cachePath string
 	if newTask.isJS {
@@ -565,22 +550,29 @@ func (c *cacher) checkTask(newTask *Task, blocking bool) {
 	} else {
 		cachePath = c.rewriter.CachePathForAssets(newTask.sessionID, newTask.requestURL)
 	}
+	if len(cachePath) > assets.MaxCachePathLen {
+		c.metrics.IncreaseTerminalFailures("url_too_long")
+		c.metrics.IncreaseTasks(metrics.TaskTerminal)
+		ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
+		c.log.Warn(ctx, "asset url is too long to cache: cache path of %d bytes, limit is %d", len(cachePath), assets.MaxCachePathLen)
+		return
+	}
 	if !c.timeoutMap.claim(cachePath) {
 		c.metrics.IncreaseTasks(metrics.TaskDedupSkip)
 		return
 	}
 	newTask.cachePath = cachePath
 	newTask.host = hostOf(newTask.requestURL)
-	if blocking {
-		c.workers.AddTask(newTask)
+	if c.workers.tryAddTask(newTask) {
 		return
 	}
-	if !c.workers.tryAddTask(newTask) {
-		c.timeoutMap.delete(cachePath)
-		c.metrics.IncreaseTasks(metrics.TaskDropped)
-		ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
-		c.log.Warn(ctx, "cacher queue full, dropping asset task: %s", newTask.requestURL)
+	if deferrable && c.scheduler.schedule(newTask, time.Now().Add(poolFullRetryDelay)) {
+		return
 	}
+	c.timeoutMap.delete(cachePath)
+	c.metrics.IncreaseTasks(metrics.TaskDropped)
+	ctx := context.WithValue(context.Background(), "sessionID", newTask.sessionID)
+	c.log.Warn(ctx, "cacher queue full, dropping asset task: %s", newTask.requestURL)
 }
 
 func (c *cacher) CacheJSFile(sourceURL string) {
@@ -611,4 +603,38 @@ func (c *cacher) Stop() {
 	close(c.samplerDone)
 	c.scheduler.stop()
 	c.workers.Stop()
+}
+
+// We inflate gzip ourselves so ASSETS_SIZE_LIMIT is not reached from a tiny gzip bomb: real CSS/JS compress ~5-10x.
+const (
+	maxInflateRatio = 100
+	inflateSlack    = 64 << 10
+)
+
+var errCompressionRatio = errors.New("gzip body inflates beyond the allowed ratio")
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+type inflateLimitReader struct {
+	r    io.Reader
+	wire *countingReader
+	n    int64
+}
+
+func (l *inflateLimitReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	l.n += int64(n)
+	if l.n > maxInflateRatio*l.wire.n+inflateSlack {
+		return n, errCompressionRatio
+	}
+	return n, err
 }

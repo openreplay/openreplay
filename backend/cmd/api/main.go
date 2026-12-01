@@ -80,7 +80,7 @@ func main() {
 		log.Fatal(ctx, "can't init project service: %s", err)
 	}
 
-	canvases, err := canvas.New(log, pgPool, dbMetric)
+	canvases, err := canvas.New(log, pgPool, dbMetric, cfg.MaxCanvasesPerSession)
 	if err != nil {
 		log.Fatal(ctx, "can't init project service: %s", err)
 	}
