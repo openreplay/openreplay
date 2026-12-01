@@ -93,7 +93,10 @@ function SpotsList() {
   const selectedRefs = (): SpotRef[] =>
     [...selected].map(([spotId, title]) => ({ spotId, title }));
 
+  // a cleared selection drops a Select all still loading
+  const selectRun = React.useRef(0);
   const clearSelection = () => {
+    selectRun.current++;
     anchor.current = null;
     setSelected(new Map());
   };
@@ -133,8 +136,10 @@ function SpotsList() {
     selected.has(s.spotId),
   ).length;
   const selectAll = async () => {
+    const run = ++selectRun.current;
     try {
       const all = await spotStore.fetchAllSpotRefs();
+      if (run !== selectRun.current) return;
       setSelected(new Map(all.map((s) => [s.id, s.title])));
     } catch {
       toast.error(t('Failed to load Spots'));

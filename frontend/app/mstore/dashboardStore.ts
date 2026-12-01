@@ -124,9 +124,8 @@ export default class DashboardStore {
     this.updateKey('metricsPage', 1);
   }
 
-  // the list never holds someone else's private dashboard
   isMine = (d: Dashboard) =>
-    !d.isPublic || (!!d.ownerEmail && d.ownerEmail === userStore.account.email);
+    d.ownerEmail ? d.ownerEmail === userStore.account.email : !d.isPublic;
 
   inScope = (d: Dashboard, scope: DashboardScope = 'all') =>
     scope === 'all' ? true : scope === 'team' ? d.isPublic : this.isMine(d);
@@ -250,6 +249,7 @@ export default class DashboardStore {
               toast.success('Dashboard created successfully');
               const created = new Dashboard().fromJson(_dashboard);
               created.ownerEmail ||= userStore.account.email;
+              created.owner ||= userStore.account.name;
               this.addDashboard(created);
             } else {
               toast.success('Dashboard successfully updated ');

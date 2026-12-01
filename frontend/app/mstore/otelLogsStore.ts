@@ -1176,7 +1176,7 @@ export default class OtelLogsStore {
 
   /* ── the Logs page: views ──────────────────────────────────────────── */
 
-  /** the project's views, the whole team's; asked again on every visit */
+  /** the team's views and the viewer's own; asked again on every visit */
   loadViews = async (siteId: string, viewer: ViewsViewer) => {
     const seq = ++this.viewsSeq;
     this.viewsListing = true;
