@@ -6,30 +6,30 @@ name = "pypi"
 [packages]
 cryptography = "==50.0.2"
 elasticsearch = "==9.5.1"
-certifi = "==2026.10.23"
+certifi = "==2026.11.20"
 urllib3 = "==2.8.0"
 requests = "==2.34.2"
-boto3 = "==1.43.126"
+boto3 = "==1.44.16"
 pyjwt = "==2.15.1"
 psycopg2-binary = "==2.9.13"
-clickhouse-connect = "==1.12.0"
+clickhouse-connect = "==1.13.0"
 jira = "==3.10.5"
-cachetools = "==8.0.0"
-fastapi = "==0.162.2"
+cachetools = "==8.0.4"
+fastapi = "==0.165.0"
 python-decouple = "==3.8"
-redis = "==8.1.0"
-gunicorn = "==26.2.0"
+redis = "==8.2.0"
+gunicorn = "==27.0.1"
 apscheduler = "==3.11.3"
 python3-saml = "==1.16.0"
-python-multipart = "==0.0.33"
-scim2-models = "==0.12.4"
-scim2-server = "==0.8.5"
+python-multipart = "==0.0.34"
+scim2-models = "==0.12.7"
+scim2-server = "==0.11.0"
 scim2-filter-parser = "==0.7.0"
 werkzeug = "==3.1.9"
-azure-storage-blob = "==12.31.0"
-psycopg = {extras = ["pool", "binary"], version = "==3.3.8"}
-uvicorn = {extras = ["standard"], version = "==0.54.0"}
-pydantic = {extras = ["email"], version = "==2.14.3"}
+azure-storage-blob = "==12.31.1"
+psycopg = {extras = ["pool", "binary"], version = "==3.3.9"}
+uvicorn = {extras = ["standard"], version = "==0.55.0"}
+pydantic = {extras = ["email"], version = "==2.14.4"}
 
 [dev-packages]
 
