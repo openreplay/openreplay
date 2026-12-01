@@ -12,7 +12,10 @@ import (
 	"openreplay/backend/pkg/sdk/model"
 )
 
-const redisOpTimeout = 500 * time.Millisecond
+const (
+	redisOpTimeout   = 500 * time.Millisecond
+	deletedMarkerTTL = 2 * time.Hour
+)
 
 var (
 	createScript = goredis.NewScript(`
@@ -24,6 +27,11 @@ var (
 		if redis.call('HGET', KEYS[1], 'v') ~= ARGV[2] then return 0 end
 		redis.call('HSET', KEYS[1], 'u', ARGV[1], 'v', tostring(tonumber(ARGV[2]) + 1))
 		redis.call('PEXPIRE', KEYS[1], ARGV[3])
+		return 1`)
+	overwriteScript = goredis.NewScript(`
+		local v = tonumber(redis.call('HGET', KEYS[1], 'v') or '-1') + 1
+		redis.call('HSET', KEYS[1], 'u', ARGV[1], 'v', tostring(v))
+		redis.call('PEXPIRE', KEYS[1], ARGV[2])
 		return 1`)
 )
 
@@ -125,4 +133,26 @@ func (s *redisState) delete(key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), redisOpTimeout)
 	defer cancel()
 	return s.redis.Del(ctx, stateKey(key)).Err()
+}
+
+func MarkUserDeleted(client *redis.Client, projectID uint32, userID string) error {
+	if client == nil || client.Redis == nil {
+		return nil
+	}
+	raw, err := json.Marshal(deletedMarker(projectID, userID))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), redisOpTimeout)
+	defer cancel()
+	return overwriteScript.Run(ctx, client.Redis, []string{stateKey(userKey(projectID, userID))}, raw, deletedMarkerTTL.Milliseconds()).Err()
+}
+
+func ForgetUser(client *redis.Client, projectID uint32, userID string) error {
+	if client == nil || client.Redis == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), redisOpTimeout)
+	defer cancel()
+	return client.Redis.Del(ctx, stateKey(userKey(projectID, userID))).Err()
 }

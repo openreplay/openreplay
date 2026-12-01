@@ -214,7 +214,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
-	usersService, err := users.New(log, chconn)
+	usersService, err := users.New(log, chconn, redisClient)
 	if err != nil {
 		return nil, err
 	}

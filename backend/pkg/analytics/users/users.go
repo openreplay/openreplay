@@ -14,7 +14,9 @@ import (
 	"openreplay/backend/pkg/analytics/filters"
 	"openreplay/backend/pkg/analytics/lexicon"
 	"openreplay/backend/pkg/analytics/users/model"
+	"openreplay/backend/pkg/db/redis"
 	"openreplay/backend/pkg/logger"
+	sdkstate "openreplay/backend/pkg/sdk/service"
 )
 
 type Users interface {
@@ -29,12 +31,14 @@ type Users interface {
 type usersImpl struct {
 	log    logger.Logger
 	chConn driver.Conn
+	redis  *redis.Client
 }
 
-func New(log logger.Logger, conn driver.Conn) (Users, error) {
+func New(log logger.Logger, conn driver.Conn, redisClient *redis.Client) (Users, error) {
 	return &usersImpl{
 		log:    log,
 		chConn: conn,
+		redis:  redisClient,
 	}, nil
 }
 
@@ -432,6 +436,9 @@ func (u *usersImpl) UpdateUser(ctx context.Context, projID uint32, user *model.U
 		u.log.Error(ctx, "failed to insert user batch: %v", err)
 		return nil, err
 	}
+	if err := sdkstate.ForgetUser(u.redis, projID, updatedUser.UserID); err != nil {
+		u.log.Warn(ctx, "can't drop user %s from ingest state: %v", updatedUser.UserID, err)
+	}
 
 	return u.GetByUserID(ctx, projID, updatedUser.UserID)
 }
@@ -447,6 +454,9 @@ func (u *usersImpl) DeleteUser(ctx context.Context, projID uint32, userID string
 		return fmt.Errorf("user not found: %w", err)
 	}
 
+	if err := sdkstate.MarkUserDeleted(u.redis, projID, userID); err != nil {
+		u.log.Warn(ctx, "can't mark user %s deleted in ingest state: %v", userID, err)
+	}
 	err = u.insertUserBatch(ctx, projID, existingUser.ToUser(), true)
 	if err != nil {
 		u.log.Error(ctx, "failed to delete user: %v", err)
