@@ -38,13 +38,13 @@ function startAssist(socket, agentID) {
         "timestamp": tsNow,
     });
     // Save uniq eventID to cache
-    cache.set(`${socket.handshake.query.sessId}_${agentID}_assist`, eventID);
+    cache.set(`${socket.handshake.query.sessId}_${agentID}_${socket.id}_assist`, eventID);
     // Debug log
     logger.debug(`assist_started, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
 }
 
 function endAssist(socket, agentID) {
-    const eventID = cache.get(`${socket.handshake.query.sessId}_${agentID}_assist`);
+    const eventID = cache.get(`${socket.handshake.query.sessId}_${agentID}_${socket.id}_assist`);
     if (eventID === undefined) {
         logger.debug(`have to skip assist_ended, no eventID in the cache, agentID: ${socket.handshake.query.agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}`);
         return
@@ -59,7 +59,7 @@ function endAssist(socket, agentID) {
         "timestamp": +new Date(),
     })
     // Remove eventID from cache
-    cache.delete(`${socket.handshake.query.sessId}_${agentID}_assist`);
+    cache.delete(`${socket.handshake.query.sessId}_${agentID}_${socket.id}_assist`);
     // Debug logs
     logger.debug(`assist_ended, agentID: ${socket.handshake.query.agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}`);
 }

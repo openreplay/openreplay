@@ -10,24 +10,38 @@ What must hold:
    the entry deleted while the session is connected.
 4. Pending session adds, updates, renewals and deletes are cleared from memory only after they have been
    written to Redis. A failed Redis write in one flush is retried in a later flush, not dropped.
+5. Every stats end event carries the event ID of the matching start event from the same agent and session. Two
+   agents, or two tabs of the same agent, on one session never overwrite or close each other's open assist,
+   call, control or recording event.
+6. Each agent connection pushes at most one assist start and at most one assist end to the stats list, and the
+   end has the start's event ID, even if the agent reconnects or two agents with the same ID watch the
+   session.
 
 What we assume:
 
-5. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
+7. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
    atomic, but a pipeline or a sequence of commands is not a transaction, and other clients can interleave
    between them.
-6. Event handlers and the flush timer run on one Node.js event loop, and the in-process mutex only orders
+8. Event handlers and the flush timer run on one Node.js event loop, and the in-process mutex only orders
    access to the in-memory sets, not the Redis writes that follow.
-7. Browser tabs can disconnect and reconnect at any time, including several times within one flush interval.
+9. Browser tabs can disconnect and reconnect at any time, including several times within one flush interval.
    The same session can be open in several tabs, and the same agent can open the same session in several
    dashboard tabs.
-8. Asking the node's own Socket.IO server for its sockets returns the sockets connected at that moment, and
-   that list may already be out of date when the flush writes it.
-9. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
-   listing a key and reading it.
-10. No Socket.IO adapter is configured, so rooms and socket lists are per Assist node. The load balancer is
+10. Asking the node's own Socket.IO server for its sockets returns the sockets connected at that moment, and
+    that list may already be out of date when the flush writes it.
+11. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
+    listing a key and reading it.
+12. No Socket.IO adapter is configured, so rooms and socket lists are per Assist node. The load balancer is
     assumed to send all tabs and agents of one live session to the same Assist node.
-11. The API reads the online-session entry for each ID listed in a node membership key and treats a missing
+13. The API reads the online-session entry for each ID listed in a node membership key and treats a missing
     entry as 'no data yet', not as an error.
-12. The Socket.IO server sends pings to every connected tracker, so pongs keep arriving while a tab stays
+14. The Socket.IO server sends pings to every connected tracker, so pongs keep arriving while a tab stays
     connected.
+15. The API consumes the assist:stats list in FIFO order and matches a start event to its end event by event
+    ID only.
+16. A browser tab can reload, close or lose its network at any moment. The old socket stays in the room until
+    the server's ping timeout notices it, and no disconnect message is guaranteed.
+17. Several Assist server instances can serve the same room. Peers on different instances see each other only
+    through the shared adapter, and in-memory state such as stats event IDs is per instance.
+18. The Redis list of call, control and recording stats is read by the Go API service, which pairs start and
+    end entries by event ID when writing them to Postgres.
