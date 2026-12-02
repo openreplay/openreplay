@@ -40,6 +40,7 @@ export function buildReplayDigest(messages: any[]): DigestEntry[] {
         if (msg.url) out.push({ time, kind: 'page', text: `page ${clip(path(msg.url), 120)}` });
         break;
       case MType.MouseClick:
+      case MType.MouseClickDeprecated:
         if (msg.label || msg.selector) {
           out.push({ time, kind: 'click', text: `click "${clip(msg.label || msg.selector, 80)}"` });
         }

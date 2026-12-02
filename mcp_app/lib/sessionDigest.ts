@@ -41,6 +41,17 @@ function path(url: unknown): string {
     }
 }
 
+function parseJsonObject(value: unknown): Record<string, any> {
+    if (value && typeof value === "object") return value as Record<string, any>;
+    if (typeof value !== "string") return {};
+    try {
+        const parsed = JSON.parse(value);
+        return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
 function fromEvent(e: any): { kind: TimelineKind; text: string } | null {
     const type = String(e.type ?? "").toUpperCase();
     const label = e.label ?? e.name ?? "";
@@ -86,7 +97,11 @@ export function buildTimeline(events: any, startTs: number): TimelineEntry[] {
     }
     // Mobile sessions report crashes where web ones report errors.
     for (const c of events?.crashes ?? []) {
-        push(c, {kind: "error", text: `error crash ${clip(c.name || "Crash", 60)}: ${clip(c.reason ?? c.message ?? "", 200)}`.replace(/: $/, "")});
+        // The API sends the crash's fields as JSON strings (`properties`, `autoCaptures`), named "CRASH".
+        const d = {...c, ...parseJsonObject(c.autoCaptures), ...parseJsonObject(c.properties)};
+        const name = [d.name, d.exceptionName, d.type].find((v) => typeof v === "string" && v && v !== "CRASH");
+        const reason = d.reason ?? d.message ?? d.exceptionReason ?? d.stacktrace ?? d.stackTrace ?? "";
+        push(c, {kind: "error", text: ["error crash", name && clip(name, 60)].filter(Boolean).join(" ") + (reason ? `: ${clip(reason, 200)}` : "")});
     }
     // A rage click arrives both as an event and as an issue; one line is enough.
     const rageEvents = (events?.events ?? []).filter((e: any) => /^(CLICKRAGE|TAP_RAGE)$/i.test(String(e.type)));

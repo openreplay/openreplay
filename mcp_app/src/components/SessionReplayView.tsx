@@ -211,6 +211,8 @@ export default function SessionReplayView({ replay, callServerTool, app, isFulls
     if (askedAt.current === settledTime) return;
     askedAt.current = null;
     const timer = setTimeout(() => {
+      // Asked about this moment while the update was waiting: its detail stays.
+      if (askedAt.current === settledTime) return;
       const text =
         `${replayLabel}\n` +
         `Player position: ${formatClock(settledTime * 1000)} of ${formatClock(playback.endTime)}.\n` +

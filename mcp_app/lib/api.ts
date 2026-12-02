@@ -1187,15 +1187,17 @@ export async function finishPendingLogin(): Promise<boolean> {
             if (res.status === 408) dropPendingAuthCode(authCode);
             if (!res.ok) return null;
             const parsed = await res.json().catch(() => null);
-            return parsed?.jwt && loginStillWanted(appUrl, authCode) ? String(parsed.jwt) : null;
+            return parsed?.jwt ? {authCode, jwt: String(parsed.jwt)} : null;
         } catch (err) {
             console.error("[SERVER] Pending login check failed:", err);
             return null;
         }
     }));
-    const jwt = tokens.find(Boolean);
-    if (!jwt) return false;
-    await storeLogin(jwt);
+    // Checked here, after every answer is in and with nothing awaited before
+    // the store: a sign-out or instance switch during the wait drops the token.
+    const approved = tokens.find((t) => t && loginStillWanted(appUrl, t.authCode));
+    if (!approved) return false;
+    await storeLogin(approved.jwt);
     console.error("[SERVER] Picked up an approved browser login");
     return true;
 }

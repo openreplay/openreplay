@@ -1022,6 +1022,7 @@ export function registerInternalTools(server: McpServer) {
     },
     guard(async (parsed) => {
       const token = parsed.jwt.trim();
+      const appUrl = state.appUrl;
       let projects;
       try {
         projects = await listProjects(token);
@@ -1034,6 +1035,10 @@ export function registerInternalTools(server: McpServer) {
           "Check the token and that it belongs to this instance (configure_backend switches instance), or use login_browser.",
           "invalid_token",
         );
+      }
+      // The token was checked against `appUrl`; it is not for whatever the instance is now.
+      if (state.appUrl !== appUrl) {
+        throw new UsageError("The instance was switched while the token was being checked. It was not saved.", "Call login_jwt again for the current instance.", "login_cancelled");
       }
       await storeLogin(token);
       state.projects = projects;
@@ -1290,7 +1295,9 @@ export function registerInternalTools(server: McpServer) {
           ? {
               truncated: true,
               matching: selected.length,
-              next: `Continue with from '${formatOffset(selected[shown.length].ms)}', or narrow with types.`,
+              // Milliseconds, not m:ss: a rounded time would return the entries of that second again.
+              nextFrom: selected[shown.length].ms,
+              next: `Continue with from ${selected[shown.length].ms} (${formatOffset(selected[shown.length].ms)}), or narrow with types.`,
             }
           : {}),
       });
@@ -1378,7 +1385,8 @@ export function registerInternalTools(server: McpServer) {
       description:
         "Event feed from product analytics, newest first: page views, clicks and custom events with time, user, session, " +
         "city and OS, plus the total. Use it to see what is tracked or what users did recently. Optional: `filters` " +
-        "(same grammar as sessions), `userId` for one user's activity, `eventId` for one event with all its properties. " +
+        "(same grammar as sessions), `userId` for one user's activity (not together with filters), `eventId` for one " +
+        "event with all its properties. " +
         "Last 24 hours by default.",
       inputSchema: FetchEventsSchema,
     },
@@ -1394,6 +1402,13 @@ export function registerInternalTools(server: McpServer) {
       const page = args.page || 1;
 
       if (args.userId) {
+        // The activity feed takes no filters; answering without them would read as a filtered result.
+        if (args.filters?.length) {
+          throw new UsageError(
+            "fetch_events can't combine userId with filters.",
+            "For one user's events of a kind, call it with userId alone and pick from the feed, or use view_recent_sessions with a userId filter plus the event filter.",
+          );
+        }
         const data = await fetchUserActivity(siteId, args.userId, range.startTs, range.endTs, limit, page);
         return jsonResult({
           siteId, userId: args.userId, ...describeRange(range), total: data?.total ?? 0, page, limit,
