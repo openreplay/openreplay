@@ -300,11 +300,9 @@ def auth_exists(user_id, tenant_id, jwt_iat, skip_iat: bool = False) -> bool:
         )
         r = cur.fetchone()
     return r is not None and (
-            skip_iat or
-            r["service_account"]
-            and not r["has_basic_auth"]
-            or r.get("jwt_iat") is not None
-            and (abs(jwt_iat - r["jwt_iat"]) <= 1)
+            skip_iat
+            or r["service_account"] and not r["has_basic_auth"]
+            or r.get("jwt_iat") is not None and (abs(jwt_iat - r["jwt_iat"]) <= 1)
     )
 
 
