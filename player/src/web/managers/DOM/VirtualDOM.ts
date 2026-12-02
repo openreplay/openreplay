@@ -490,6 +490,9 @@ export class OnloadVRoot extends PromiseQueue<VRoot> {
 
 export type StyleElement = HTMLStyleElement | SVGStyleElement;
 
+const STYLE_SHEET_POLL_INTERVAL_MS = 16;
+const STYLE_SHEET_POLL_TIMEOUT_MS = 10000;
+
 /**
  * CSSStyleSheet wrapper that collects all the insertRule/deleteRule calls
  * and then applies them when the sheet is ready
@@ -498,7 +501,10 @@ export class OnloadStyleSheet extends PromiseQueue<CSSStyleSheet> {
   static fromStyleElement(node: StyleElement) {
     return new OnloadStyleSheet(
       new Promise((resolve, reject) => {
+        let settled = false;
         node.addEventListener('load', () => {
+          if (settled) return;
+          settled = true;
           const { sheet } = node;
           if (sheet) {
             resolve(sheet);
@@ -506,6 +512,28 @@ export class OnloadStyleSheet extends PromiseQueue<CSSStyleSheet> {
             reject('Style node onload: sheet is null');
           }
         });
+        /**
+         * The replay iframe is sandboxed without `allow-scripts`, and WebKit
+         * (Safari) never fires `load` on a <style> inside such a frame, so
+         * waiting only for the event leaves every queued insertRule pending
+         * and CSS-in-JS sheets (styled-components, Emotion) replay empty.
+         * The sheet exists as soon as the node is attached to the document
+         * (the node is still detached when the stylesheet owner is announced),
+         * so also poll for it. The event stays as the primary path.
+         */
+        const startedAt = Date.now();
+        const pollForSheet = () => {
+          if (settled) return;
+          if (node.sheet) {
+            settled = true;
+            resolve(node.sheet);
+            return;
+          }
+          if (Date.now() - startedAt < STYLE_SHEET_POLL_TIMEOUT_MS) {
+            setTimeout(pollForSheet, STYLE_SHEET_POLL_INTERVAL_MS);
+          }
+        };
+        pollForSheet();
       }),
     );
   }
