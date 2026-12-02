@@ -1,12 +1,14 @@
 package cacher
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +20,12 @@ import (
 	"openreplay/backend/pkg/url/assets"
 
 	"github.com/pkg/errors"
+	"golang.org/x/net/http/httpproxy"
 )
 
 const MAX_CACHE_DEPTH = 5
+
+const httpTimeout = 6 * time.Second
 
 type cacher struct {
 	timeoutMap     *timeoutMap                 // Concurrency implemented
@@ -32,6 +37,10 @@ type cacher struct {
 	sizeLimit      int
 	requestHeaders map[string]string
 	workers        *WorkerPool
+	allowPrivate   bool
+	origins        originSet
+	proxy          func(*url.URL) (*url.URL, error)
+	proxyAddrs     map[string]struct{}
 }
 
 func (c *cacher) CanCache() bool {
@@ -80,14 +89,25 @@ func NewCacher(cfg *config.Config, store objectstorage.ObjectStorage, metrics me
 
 	}
 
+	origins, err := parseOrigins(cfg.AssetsAllowedOrigins)
+	if err != nil {
+		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
+	}
+	proxyCfg := httpproxy.FromEnvironment()
+	proxyFn := proxyCfg.ProxyFunc()
+	var exempt map[string]struct{}
+	if !cfg.AssetsAllowPrivate {
+		exempt = proxyAddrs(proxyCfg)
+	}
+
 	c := &cacher{
 		timeoutMap: newTimeoutMap(),
 		objStorage: store,
 		httpClient: &http.Client{
-			Timeout: time.Duration(6) * time.Second,
 			Transport: &http.Transport{
-				Proxy:           http.ProxyFromEnvironment,
+				Proxy:           func(r *http.Request) (*url.URL, error) { return proxyFn(r.URL) },
 				TLSClientConfig: tlsConfig,
+				DialContext:     guardedDialer(cfg.AssetsAllowPrivate, exempt),
 			},
 		},
 		rewriter:       rewriter,
@@ -95,7 +115,12 @@ func NewCacher(cfg *config.Config, store objectstorage.ObjectStorage, metrics me
 		sizeLimit:      cfg.AssetsSizeLimit,
 		requestHeaders: cfg.AssetsRequestHeaders,
 		metrics:        metrics,
+		allowPrivate:   cfg.AssetsAllowPrivate,
+		origins:        origins,
+		proxy:          proxyFn,
+		proxyAddrs:     exempt,
 	}
+	c.httpClient.CheckRedirect = c.checkRedirect
 	c.workers = NewPool(64, c.CacheFile)
 	return c, nil
 }
@@ -107,10 +132,32 @@ func (c *cacher) CacheFile(task *Task) {
 func (c *cacher) cacheURL(t *Task) {
 	t.retries--
 	start := time.Now()
-	req, _ := http.NewRequest("GET", t.requestURL, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), httpTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", t.requestURL, nil)
+	if err != nil {
+		c.Errors <- errors.Wrap(err, t.urlContext)
+		return
+	}
+	if err := checkScheme(req.URL); err != nil {
+		c.Errors <- errors.Wrap(err, t.urlContext)
+		return
+	}
+	if !c.origins.allows(req.URL) {
+		c.Errors <- errors.Wrap(&originNotAllowedError{origin: originKey(req.URL)}, t.urlContext)
+		return
+	}
+	if err := c.checkProxyTarget(req.URL); err != nil {
+		c.Errors <- errors.Wrap(err, t.urlContext)
+		return
+	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:98.0) Gecko/20100101 Firefox/98.0")
 	for k, v := range c.requestHeaders {
 		req.Header.Set(k, v)
+	}
+	if err := c.checkProxiedDestination(req); err != nil {
+		c.Errors <- errors.Wrap(err, t.urlContext)
+		return
 	}
 	res, err := c.httpClient.Do(req)
 	if err != nil {
