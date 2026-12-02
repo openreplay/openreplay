@@ -139,8 +139,9 @@ func (sm *sessionManagerImpl) getNodeIDs() ([]string, error) {
 	return nodeIDs, nil
 }
 
-func (sm *sessionManagerImpl) getAllNodeSessions(nodeIDs []string) map[string]struct{} {
+func (sm *sessionManagerImpl) getAllNodeSessions(nodeIDs []string) (map[string]struct{}, int) {
 	allSessionIDs := make(map[string]struct{})
+	failedNodes := 0
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -151,16 +152,22 @@ func (sm *sessionManagerImpl) getAllNodeSessions(nodeIDs []string) map[string]st
 
 			sessionListJSON, err := sm.client.Get(sm.ctx, id).Result()
 			if err != nil {
-				if errors.Is(err, redis.Nil) {
-					return
+				// The node was listed by SCAN, so a missing key is also an unread node
+				if !errors.Is(err, redis.Nil) {
+					sm.log.Debug(sm.ctx, "Error getting session list for node %s: %v", id, err)
 				}
-				sm.log.Debug(sm.ctx, "Error getting session list for node %s: %v", id, err)
+				mu.Lock()
+				failedNodes++
+				mu.Unlock()
 				return
 			}
 
 			var sessionList []string
 			if err = json.Unmarshal([]byte(sessionListJSON), &sessionList); err != nil {
 				sm.log.Debug(sm.ctx, "Error unmarshalling session list for node %s: %v", id, err)
+				mu.Lock()
+				failedNodes++
+				mu.Unlock()
 				return
 			}
 
@@ -172,22 +179,25 @@ func (sm *sessionManagerImpl) getAllNodeSessions(nodeIDs []string) map[string]st
 		}(nodeID)
 	}
 	wg.Wait()
-	return allSessionIDs
+	return allSessionIDs, failedNodes
 }
 
-func (sm *sessionManagerImpl) getOnlineSessionIDs() (map[string]struct{}, error) {
+func (sm *sessionManagerImpl) getOnlineSessionIDs() (map[string]struct{}, bool, error) {
 	nodeIDs, err := sm.getNodeIDs()
 	if err != nil {
 		sm.log.Debug(sm.ctx, "Error getting node IDs: %v", err)
-		return nil, err
+		return nil, false, err
 	}
 	sm.log.Debug(sm.ctx, "Found %d nodes", len(nodeIDs))
 	sm.metrics.RecordNodes(float64(len(nodeIDs)))
 
-	allSessionIDs := sm.getAllNodeSessions(nodeIDs)
+	allSessionIDs, failedNodes := sm.getAllNodeSessions(nodeIDs)
 	sm.log.Debug(sm.ctx, "Collected %d unique session IDs", len(allSessionIDs))
 	sm.metrics.RecordOnlineSessions(float64(len(allSessionIDs)))
-	return allSessionIDs, nil
+	if failedNodes > 0 {
+		sm.log.Debug(sm.ctx, "Failed to read session list for %d nodes", failedNodes)
+	}
+	return allSessionIDs, failedNodes == 0, nil
 }
 
 func (sm *sessionManagerImpl) getSessionData(sessionIDs []string) map[string]*SessionData {
@@ -272,7 +282,7 @@ func (sm *sessionManagerImpl) loadSessions() {
 	startTime := time.Now()
 	sm.log.Debug(sm.ctx, "Starting session processing cycle")
 
-	sessIDs, err := sm.getOnlineSessionIDs()
+	sessIDs, _, err := sm.getOnlineSessionIDs()
 	if err != nil {
 		sm.log.Debug(sm.ctx, "Error getting online session IDs: %v", err)
 		return
@@ -333,7 +343,7 @@ func (sm *sessionManagerImpl) updateSessions() {
 	startTime := time.Now()
 	sm.log.Debug(sm.ctx, "Starting session processing cycle")
 
-	sessIDs, err := sm.getOnlineSessionIDs()
+	sessIDs, allNodesRead, err := sm.getOnlineSessionIDs()
 	if err != nil {
 		sm.log.Debug(sm.ctx, "Error getting online session IDs: %v", err)
 		return
@@ -360,9 +370,12 @@ func (sm *sessionManagerImpl) updateSessions() {
 	}
 
 	toRemove := make([]string, 0, len(sessIDs)/16)
-	for sessID, _ := range sm.cache {
-		if _, exists := sessIDs[sessID]; !exists {
-			toRemove = append(toRemove, sessID)
+	// Skip removals when a node's session list could not be read this cycle
+	if allNodesRead {
+		for sessID, _ := range sm.cache {
+			if _, exists := sessIDs[sessID]; !exists {
+				toRemove = append(toRemove, sessID)
+			}
 		}
 	}
 	sm.mutex.RUnlock()

@@ -1,0 +1,20 @@
+ee/backend/pkg/sessionmanager in openreplay/openreplay
+
+What must hold:
+
+1. A session that is live on a healthy Assist node never drops out of the live-session list because a node
+   membership key expired, was missing, or could not be read during one refresh cycle.
+2. A transient error or a missing key while reading one node's membership never removes that node's sessions
+   from the in-memory list in that cycle.
+
+What we assume:
+
+3. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
+   atomic, but a pipeline or a sequence of commands is not a transaction, and other clients can interleave
+   between them.
+4. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
+   listing a key and reading it.
+5. Several API instances can run at once. Each one keeps its own in-memory session list and runs its own stats
+   consumer against the same Redis keys.
+6. Each Assist node rewrites its membership key, listing every session connected to it, more often than the
+   key's TTL.
