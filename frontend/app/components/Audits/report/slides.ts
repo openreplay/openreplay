@@ -1056,10 +1056,6 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       frequency: f.frequency ?? 0,
       perPerson: f.perUser ?? 0,
     }));
-    const who =
-      (d.identified ?? 0) >= (d.users ?? 0)
-        ? 'by user ID'
-        : 'by user ID, or by browser when the app sets none';
     X.S.push({
       kind: 'features',
       section: X.sec,
@@ -1067,7 +1063,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Popularity and frequency',
       chart: 'scatter',
       features,
-      foot: `Each bubble is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} people in this report who used it; the key lists it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. People are counted ${who}.`,
+      foot: `Each shape is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. Users are counted by unique user ID.`,
     });
     X.S.push({
       kind: 'features',
@@ -1076,7 +1072,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Intensity of usage',
       chart: 'bars',
       features,
-      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. People are counted ${who}.`,
+      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. Users are counted by unique user ID.`,
     });
   },
   'adoption.retention': (X, s) => {

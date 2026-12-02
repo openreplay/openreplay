@@ -1,15 +1,123 @@
 import type { Feature } from './slides';
 
-export const KIND_COLOR: Record<Feature['kind'], string> = {
+const KIND_COLOR: Record<Feature['kind'], string> = {
   page: 'var(--m-chart-7)',
   event: 'var(--m-chart-1)',
   click: 'var(--m-chart-3)',
 };
-export const KIND_LABEL: Record<Feature['kind'], string> = {
+const KIND_LABEL: Record<Feature['kind'], string> = {
   page: 'Page',
   event: 'Custom event',
   click: 'Click',
 };
+
+/** Page a circle, click a square, custom event a triangle; `r` is the reach from the centre. */
+function KindShape({
+  kind,
+  cx,
+  cy,
+  r,
+}: {
+  kind: Feature['kind'];
+  cx: number;
+  cy: number;
+  r: number;
+}) {
+  const fill = KIND_COLOR[kind];
+  if (kind === 'page') return <circle cx={cx} cy={cy} r={r} fill={fill} />;
+  if (kind === 'click')
+    return (
+      <rect
+        x={cx - r * 0.88}
+        y={cy - r * 0.88}
+        width={r * 1.76}
+        height={r * 1.76}
+        rx={r * 0.22}
+        fill={fill}
+      />
+    );
+  const k = r - 1.25;
+  return (
+    <polygon
+      points={`${cx},${cy - k} ${cx + k},${cy + k * 0.8} ${cx - k},${cy + k * 0.8}`}
+      fill={fill}
+      stroke={fill}
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+    />
+  );
+}
+// a triangle's body sits low, so its number does too
+const labelDy = (kind: Feature['kind']) => (kind === 'event' ? 6 : 4);
+
+function KindLabel({
+  kind,
+  n,
+  cx,
+  cy,
+}: {
+  kind: Feature['kind'];
+  n: number;
+  cx: number;
+  cy: number;
+}) {
+  return (
+    <text
+      x={cx}
+      y={cy + labelDy(kind)}
+      textAnchor="middle"
+      fontSize={11}
+      fontWeight={600}
+      fill="#fff"
+    >
+      {n}
+    </text>
+  );
+}
+
+export function KindBadge({ kind, n }: { kind: Feature['kind']; n: number }) {
+  return (
+    <svg
+      className="m-rep-s__kind"
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <KindShape kind={kind} cx={12} cy={12} r={11} />
+      <KindLabel kind={kind} n={n} cx={12} cy={12} />
+    </svg>
+  );
+}
+
+export function KindLegend({ axes = false }: { axes?: boolean }) {
+  const shapes = (
+    <span className="m-rep-s__legend is-top">
+      {(['page', 'click', 'event'] as const).map((k) => (
+        <span key={k}>
+          <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true">
+            <KindShape kind={k} cx={7} cy={7} r={6.5} />
+          </svg>
+          {KIND_LABEL[k]}
+        </span>
+      ))}
+    </span>
+  );
+  if (!axes) return shapes;
+  return (
+    <div className="m-rep-s__legendbox">
+      {shapes}
+      <span className="m-rep-s__defs">
+        <span>
+          <b>Popularity</b> share of unique users who used it
+        </span>
+        <span>
+          <b>Frequency</b> share of all interactions
+        </span>
+      </span>
+    </div>
+  );
+}
 
 const AXIS = { fill: 'var(--m-chart-axis)', fontSize: 11 } as const;
 
@@ -154,23 +262,19 @@ export function ScatterChart({ features }: { features: Feature[] }) {
       ))}
       {[...features].reverse().map((f) => (
         <g key={f.n}>
-          <title>{`${f.n}. ${f.name}: ${f.popularity}% of people, ${f.frequency}% of interactions`}</title>
-          <circle
+          <title>{`${f.n}. ${f.name}: ${f.popularity}% of unique users, ${f.frequency}% of interactions`}</title>
+          <KindShape
+            kind={f.kind}
             cx={x(f.popularity)}
             cy={y(f.frequency)}
-            r={13}
-            fill={KIND_COLOR[f.kind]}
+            r={14}
           />
-          <text
-            x={x(f.popularity)}
-            y={y(f.frequency) + 4}
-            textAnchor="middle"
-            fontSize={11}
-            fontWeight={600}
-            fill="#fff"
-          >
-            {f.n}
-          </text>
+          <KindLabel
+            kind={f.kind}
+            n={f.n}
+            cx={x(f.popularity)}
+            cy={y(f.frequency)}
+          />
         </g>
       ))}
     </svg>
@@ -229,9 +333,8 @@ export function IntensityChart({ features }: { features: Feature[] }) {
             >
               {num1(f.perPerson)}
             </text>
-            <text x={bx + w / 2} y={H - B + 18} textAnchor="middle" {...AXIS}>
-              {f.n}
-            </text>
+            <KindShape kind={f.kind} cx={bx + w / 2} cy={H - B + 20} r={11} />
+            <KindLabel kind={f.kind} n={f.n} cx={bx + w / 2} cy={H - B + 20} />
           </g>
         );
       })}
