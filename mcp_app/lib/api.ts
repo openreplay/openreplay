@@ -58,15 +58,20 @@ export function buildApiUrl(appUrl: string, endpoint: string): string {
 const API_TIMEOUT_MS = 45_000;
 
 // Helper function to make authenticated API requests
-// `token` is for checking a token before it is adopted; everything else uses the stored one.
-export async function makeApiRequest(endpoint: string, options: RequestInit = {}, token?: string) {
-    if (!token) {
+// A token being checked before it is adopted, with the instance it is for:
+// the request goes there even if the configured instance changes meanwhile.
+export type TokenCheck = {token: string; appUrl: string};
+
+// `check` is for trying a candidate token; everything else uses the stored one.
+export async function makeApiRequest(endpoint: string, options: RequestInit = {}, check?: TokenCheck) {
+    if (!check) {
         // The user may have approved a browser login without the model calling complete_login.
         if (!state.jwt) await finishPendingLogin();
         if (!state.jwt) throw new NotAuthenticatedError();
     }
 
-    const url = buildApiUrl(state.appUrl, endpoint);
+    const token = check?.token;
+    const url = buildApiUrl(check?.appUrl ?? state.appUrl, endpoint);
     const headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
@@ -568,8 +573,8 @@ export async function fetchProjects() {
     return state.projects;
 }
 
-// The account's projects, without touching state when a candidate `token` is given.
-export async function listProjects(token?: string) {
+// The account's projects, without touching state when a candidate token is being checked.
+export async function listProjects(check?: TokenCheck) {
     console.error("[SERVER] Fetching projects...");
 
     // The Go api accepts MCP tokens; chalice's /projects doesn't. Older
@@ -577,12 +582,12 @@ export async function listProjects(token?: string) {
     // JSON), so fall back to chalice there. Anything else is a real failure.
     let data;
     try {
-        ({data} = await makeApiRequest("/v2/api/projects", {}, token));
+        ({data} = await makeApiRequest("/v2/api/projects", {}, check));
     } catch (error) {
         const missing = error instanceof EndpointMissingError || (error instanceof ApiError && error.status === 404);
         if (!missing) throw error;
         console.error(`[SERVER] /v2/api/projects not found, falling back to /projects: ${error}`);
-        ({data} = await makeApiRequest("/projects", {}, token));
+        ({data} = await makeApiRequest("/projects", {}, check));
     }
     console.error(`[SERVER] Found ${data?.length || 0} projects`);
 
@@ -1178,6 +1183,7 @@ export function loginStillWanted(appUrl: string, authCode: string): boolean {
 export async function finishPendingLogin(): Promise<boolean> {
     const clientId = state.clientId;
     const appUrl = state.appUrl;
+    const epoch = state.authEpoch;
     if (state.pendingAuthCodes.length === 0 || !clientId) return false;
 
     const tokens = await Promise.all(state.pendingAuthCodes.map(async (authCode) => {
@@ -1196,7 +1202,7 @@ export async function finishPendingLogin(): Promise<boolean> {
     // Checked here, after every answer is in and with nothing awaited before
     // the store: a sign-out or instance switch during the wait drops the token.
     const approved = tokens.find((t) => t && loginStillWanted(appUrl, t.authCode));
-    if (!approved) return false;
+    if (!approved || state.authEpoch !== epoch) return false;
     await storeLogin(approved.jwt);
     console.error("[SERVER] Picked up an approved browser login");
     return true;

@@ -712,9 +712,10 @@ a transport timeout.
 
 `login_browser` adds its code to `state.pendingAuthCodes` (the model and the widget can each
 have a login out). A token from a login check is adopted only while the instance is the one
-the check was made against and the code is still pending (`loginStillWanted`); switching
-instance and signing out abort every poll. `login_jwt` checks its token with a request that
-carries it explicitly, and stores it only on success. `savePersistedState` queues its writes
+the check was made against and the code is still pending (`loginStillWanted`), and no
+sign-out or instance switch happened while it waited (`state.authEpoch`); both also abort
+every poll. `login_jwt` checks its token with a request that
+carries the token and the instance it is for (`TokenCheck`), and stores it only on success. `savePersistedState` queues its writes
 and replaces the file with a rename: overlapping writes used to leave unparseable JSON, which
 dropped the token and the instance URL on the next launch. State codes and auth-status
 bodies are never logged.

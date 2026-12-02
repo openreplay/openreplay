@@ -14,7 +14,7 @@ Goal: a short, plain account of what the user did and where it went wrong, with 
    - `session`: who, device, location, duration;
    - `problems`: every error and issue with its time, whatever part of the timeline you asked for;
    - `timeline`: one line per event, `m:ss` from session start.
-3. **Zoom in** when the timeline is cut (`truncated: true`) or the session is long: call it again with `from` / `to` around the first problem (start about 30 seconds before it), or `types: ["error", "issue", "page"]` for the skeleton.
+3. **Zoom in** when the timeline is cut (`truncated: true`) or the session is long: call it again with `from` / `to` around the first problem (start about 30 seconds before it), or `types: ["error", "issue", "page"]` for the skeleton. To read on from where it was cut, repeat the call with `offset` set to the result's `nextOffset`.
 4. **Show it**: `view_session_replay` with `startAt` a few seconds before the problem (`startAt: "1:18"` for a failure at 1:22).
 5. **Answer** in this order: what the user was trying to do, what they did just before the failure, what failed (error message, failed request URL and status, rage or dead click target), and what happened after (retry, left the page, ended the session).
 

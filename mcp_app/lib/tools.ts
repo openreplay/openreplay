@@ -1021,11 +1021,11 @@ export function registerInternalTools(server: McpServer) {
       inputSchema: LoginJwtSchema,
     },
     guard(async (parsed) => {
-      const token = parsed.jwt.trim();
-      const appUrl = state.appUrl;
+      const check = { token: parsed.jwt.trim(), appUrl: state.appUrl };
+      const epoch = state.authEpoch;
       let projects;
       try {
-        projects = await listProjects(token);
+        projects = await listProjects(check);
       } catch (err) {
         const info = describeError(err);
         throw new UsageError(
@@ -1036,11 +1036,11 @@ export function registerInternalTools(server: McpServer) {
           "invalid_token",
         );
       }
-      // The token was checked against `appUrl`; it is not for whatever the instance is now.
-      if (state.appUrl !== appUrl) {
-        throw new UsageError("The instance was switched while the token was being checked. It was not saved.", "Call login_jwt again for the current instance.", "login_cancelled");
+      // A sign-out or instance switch while the check was out cancels this login.
+      if (state.authEpoch !== epoch) {
+        throw new UsageError("Signed out or switched instance while the token was being checked. It was not saved.", "Call login_jwt again if the login is still wanted.", "login_cancelled");
       }
-      await storeLogin(token);
+      await storeLogin(check.token);
       state.projects = projects;
       return jsonResult({ type: "auth_success", appUrl: state.appUrl, projects, currentProject: null });
     })
@@ -1101,13 +1101,14 @@ export function registerInternalTools(server: McpServer) {
       if (!state.pendingAuthCodes.includes(authCode)) addPendingAuthCode(authCode);
 
       const appUrl = state.appUrl;
+      const epoch = state.authEpoch;
       const timeoutMs = Math.min(Math.max(parsed.timeoutMs ?? POLL_DEFAULT_MS, 1_000), POLL_MAX_MS);
       const result = await pollForAuth(appUrl, authCode, state.clientId!, timeoutMs);
 
       if (result.jwt) {
         // The instance was switched, or this login was finished or dropped, while waiting:
         // the token belongs to a login nobody is waiting for any more.
-        if (!loginStillWanted(appUrl, authCode)) {
+        if (state.authEpoch !== epoch || !loginStillWanted(appUrl, authCode)) {
           if (state.jwt) return loggedIn();
           throw new UsageError("That login was cancelled while waiting.", "Call login_browser to start again.", "login_cancelled");
         }
@@ -1252,7 +1253,7 @@ export function registerInternalTools(server: McpServer) {
         "What happened in one session. Returns who and where (user, device, location, duration), counts per kind, " +
         "every error and issue with its time, and a timeline of pages, clicks, inputs and custom events, one line each: " +
         "'1:05 click \"Subscribe\"'. Times are m:ss from session start and work as view_session_replay's startAt. " +
-        "Long sessions are cut at `limit` lines: read a part with from/to (e.g. from '1:30'), or only some `types`.",
+        "Long sessions are cut at `limit` lines: continue with `offset`, read a part with from/to (e.g. from '1:30'), or only some `types`.",
       inputSchema: GetSessionDetailsSchema,
     },
     guard(async (parsed) => {
@@ -1277,8 +1278,10 @@ export function registerInternalTools(server: McpServer) {
         (!types || types.has(e.kind)) && (from === null || e.ms >= from) && (to === null || e.ms <= to));
 
       const limit = Math.min(Math.max(parsed.limit || 150, 1), 500);
-      const shown = selected.slice(0, limit);
-      const cut = selected.length > shown.length;
+      const offset = Math.max(Math.floor(parsed.offset || 0), 0);
+      const shown = selected.slice(offset, offset + limit);
+      const nextOffset = offset + shown.length;
+      const cut = selected.length > nextOffset;
 
       // Errors and issues are what "why did it fail" needs, so they are listed
       // in full whatever part of the timeline was asked for.
@@ -1295,9 +1298,9 @@ export function registerInternalTools(server: McpServer) {
           ? {
               truncated: true,
               matching: selected.length,
-              // Milliseconds, not m:ss: a rounded time would return the entries of that second again.
-              nextFrom: selected[shown.length].ms,
-              next: `Continue with from ${selected[shown.length].ms} (${formatOffset(selected[shown.length].ms)}), or narrow with types.`,
+              // A position in the list, not a time: several entries can share one timestamp.
+              nextOffset,
+              next: `Call again with the same arguments and offset ${nextOffset} for the rest, or narrow with from/to or types.`,
             }
           : {}),
       });

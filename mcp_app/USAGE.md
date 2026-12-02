@@ -241,7 +241,8 @@ Project & {
   types?: Array<"page" | "click" | "input" | "error" | "issue" | "custom">,
   from?: string | number,     // "m:ss" or milliseconds
   to?: string | number,
-  limit?: number              // timeline lines, default 150, max 500
+  limit?: number,             // timeline lines, default 150, max 500
+  offset?: number             // skip this many lines: a cut result's nextOffset
 }
 ```
 Returns the session summary, every error and issue with its time, and a timeline with one

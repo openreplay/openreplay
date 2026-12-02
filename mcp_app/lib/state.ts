@@ -87,6 +87,9 @@ export const state = {
   // Logins started by login_browser and not finished yet, newest last (the
   // model and the widget can each have one out). Not persisted — short-lived.
   pendingAuthCodes: [] as string[],
+  // Bumped by every sign-out and instance switch. A login that started under
+  // an earlier value was cancelled while it waited on the network.
+  authEpoch: 0,
 };
 
 const MAX_PENDING_LOGINS = 3;
@@ -125,6 +128,7 @@ export async function setAppUrl(appUrl: string): Promise<boolean> {
   state.userData = null;
   state.lastProjectId = null;
   state.pendingAuthCodes = [];
+  state.authEpoch++;
   // A poll still running would hand the old instance's token to the new one.
   abortAllPolls();
   clearInstanceCaches();
@@ -253,6 +257,7 @@ export async function signOut() {
   state.userData = null;
   state.pendingAuthCodes = [];
   state.lastProjectId = null;
+  state.authEpoch++;
   abortAllPolls();
   clearInstanceCaches();
   await savePersistedState();

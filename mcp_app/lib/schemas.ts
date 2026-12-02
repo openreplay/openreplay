@@ -135,9 +135,10 @@ export const ViewSessionReplaySchema = z.object({
 export const GetSessionDetailsSchema = z.object({
     ...SessionRef,
     types: z.array(z.enum(["page", "click", "input", "error", "issue", "custom"])).optional().describe("Only these timeline entries. Default all."),
-    from: SessionTime.optional().describe("Timeline start: 'm:ss' from session start, or milliseconds (a truncated result's nextFrom)"),
+    from: SessionTime.optional().describe("Timeline start: 'm:ss' from session start, or milliseconds"),
     to: SessionTime.optional().describe("Timeline end, same format"),
     limit: z.number().optional().default(150).describe("Max timeline entries, up to 500"),
+    offset: z.number().optional().default(0).describe("Skip this many matching entries: a cut result's nextOffset, with the other arguments unchanged"),
 });
 
 export const ProjectSchema = z.object({
