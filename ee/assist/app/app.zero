@@ -1,0 +1,33 @@
+ee/assist/app in openreplay/openreplay
+
+What must hold:
+
+1. At most one flush runs at a time, and each queued session change is included in exactly one flush.
+2. A renewal never resurrects or extends the entry of a session that has disconnected. A session that is still
+   connected never loses its entry because a renewal reached a key that was missing.
+3. For each session, the Redis online-session entry ends each flush reflecting the most recent connect or
+   disconnect of that session on this node. A disconnect followed by a reconnect inside one flush never leaves
+   the entry deleted while the session is connected.
+4. Pending session adds, updates, renewals and deletes are cleared from memory only after they have been
+   written to Redis. A failed Redis write in one flush is retried in a later flush, not dropped.
+
+What we assume:
+
+5. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
+   atomic, but a pipeline or a sequence of commands is not a transaction, and other clients can interleave
+   between them.
+6. Event handlers and the flush timer run on one Node.js event loop, and the in-process mutex only orders
+   access to the in-memory sets, not the Redis writes that follow.
+7. Browser tabs can disconnect and reconnect at any time, including several times within one flush interval.
+   The same session can be open in several tabs, and the same agent can open the same session in several
+   dashboard tabs.
+8. Asking the node's own Socket.IO server for its sockets returns the sockets connected at that moment, and
+   that list may already be out of date when the flush writes it.
+9. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
+   listing a key and reading it.
+10. No Socket.IO adapter is configured, so rooms and socket lists are per Assist node. The load balancer is
+    assumed to send all tabs and agents of one live session to the same Assist node.
+11. The API reads the online-session entry for each ID listed in a node membership key and treats a missing
+    entry as 'no data yet', not as an error.
+12. The Socket.IO server sends pings to every connected tracker, so pongs keep arriving while a tab stays
+    connected.

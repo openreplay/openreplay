@@ -70,6 +70,26 @@ const removeSession = async function (sessionID) {
     });
 }
 
+// Puts entries that were not written back into the local cache so the next flush retries them
+const requeue = async function (set, sessionIDs) {
+    if (sessionIDs.length === 0) {
+        return;
+    }
+    await mutex.runExclusive(() => {
+        sessionIDs.forEach((sessionID) => set.add(sessionID));
+    });
+}
+
+const execBatch = async function (pipeline, batch) {
+    try {
+        const results = await pipeline.exec();
+        return batch.filter((_, i) => !results || !results[i] || results[i][0]);
+    } catch (error) {
+        logger.error(`Pipeline error: ${error}`);
+        return batch;
+    }
+}
+
 const updateNodeCache = async function (io) {
     logger.debug('Background refresh triggered');
     try {
@@ -112,7 +132,7 @@ const updateNodeCache = async function (io) {
             for (const sessionID of batch) {
                 pipeline.set(`assist:online_sessions:${sessionID}`, JSON.stringify(toAdd.get(sessionID)), 'EX', pingInterval);
             }
-            await pipeline.exec();
+            await requeue(localCache.addedSessions, await execBatch(pipeline, batch));
         }
         logger.info(`step 1 (toAdd) complete: ${(performance.now() - currStepTs).toFixed(2)}ms, ${toAddArray.length} sockets`);
         currStepTs = performance.now();
