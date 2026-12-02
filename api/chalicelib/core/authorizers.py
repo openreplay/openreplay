@@ -5,6 +5,7 @@ from decouple import config
 
 from chalicelib.core import tenants
 from chalicelib.core import users, spot
+from chalicelib.core.mcp import authorizers as mcp_authorizers
 from chalicelib.utils.TimeUTC import TimeUTC
 from chalicelib.utils.log import sanitize
 
@@ -23,20 +24,8 @@ def is_spot_token(token: str) -> bool:
         audience = decoded_token.get("aud")
         return audience == spot.AUDIENCE
     except jwt.InvalidTokenError:
-        logger.error(f"Invalid token for is_spot_token: {sanitize(token, max_length=16)}...")
-        raise
-
-
-def is_mcp_token(token: str) -> bool:
-    try:
-        if len(token) < 5 or "." not in token:
-            return False
-        decoded_token = jwt.decode(token, options={"verify_signature": False, "verify_exp": False})
-        audience = decoded_token.get("aud")
-        return audience == "mcp:OpenReplay"
-    except jwt.InvalidTokenError:
-        logger.error(f"Invalid token for is_spot_token: {sanitize(token, max_length=16)}...")
-        raise
+        logger.debug(f"Invalid token for is_spot_token: {sanitize(token, max_length=16)}...")
+        return False
 
 
 def jwt_authorizer(scheme: str, token: str, leeway=0) -> dict | None:
@@ -49,7 +38,7 @@ def jwt_authorizer(scheme: str, token: str, leeway=0) -> dict | None:
     algorithm = config("JWT_ALGORITHM")
     if is_spot_token(token):
         key = config("JWT_SPOT_SECRET")
-    elif is_mcp_token(token):
+    elif mcp_authorizers.is_mcp_token(token):
         key = config("JWT_MCP_SECRET")
         algorithm = config("JWT_MCP_ALGORITHM")
     try:

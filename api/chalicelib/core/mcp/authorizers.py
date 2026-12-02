@@ -27,8 +27,8 @@ def is_mcp_token(token: str) -> bool:
         audience = decoded_token.get("aud")
         return audience == AUDIENCE
     except jwt.InvalidTokenError:
-        logger.error(f"Invalid token for is_mcp_token: {sanitize(token, max_length=16)}...")
-        raise
+        logger.debug(f"Invalid token for is_mcp_token: {sanitize(token, max_length=16)}...")
+        return False
 
 
 def jwt_authorizer(scheme: str, token: str, leeway=0) -> dict | None:
@@ -86,6 +86,7 @@ def store_token_request(data: MCP.AuthorizeSchema, cotext: schemas.CurrentContex
 def get_token_by_state(client_id, state):
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(
+            # @formatter:off
             """
             UPDATE public.mcp_authentication_tokens
             SET generated= TRUE
@@ -106,3 +107,15 @@ def get_token_by_state(client_id, state):
         raise HTTPException(status_code=408, detail="Login timed out")
 
     return generate_jwt(user_id=row["user_id"], tenant_id=row["tenant_id"], iat=row["iat"], client_id=client_id, jti=row["jti"])
+
+
+def logout(user_id):
+    with pg_client.PostgresClient() as cur:
+        query = cur.mogrify(
+            """
+            UPDATE public.mcp_authentication_tokens
+            SET iat= NULL
+            WHERE user_id = %(user_id)s;""",
+            {"user_id": user_id},
+        )
+        cur.execute(query=query)

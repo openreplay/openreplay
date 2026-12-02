@@ -18,7 +18,7 @@ rm -rf ./chalicelib/core/issue_tracking
 rm -rf ./chalicelib/core/integrations_manager.py
 rm -rf ./chalicelib/core/jobs.py
 rm -rf ./chalicelib/core/log_tools
-find ./chalicelib/core/mcp -maxdepth 1 -name "*.py" ! -name "authorizers.py" -delete
+find ./chalicelib/core/mcp -maxdepth 1 -name "*.py" ! -name "authorizers_ee.py" ! -name "__init__.py" -delete
 rm -rf ./chalicelib/core/mobile.py
 rm -rf ./chalicelib/core/saved_search.py
 find ./chalicelib/core/sessions -maxdepth 1 -name "*.py" ! -name "sessions_pg.py" -delete
@@ -28,6 +28,7 @@ rm -rf ./chalicelib/core/metrics/modules
 rm -rf ./chalicelib/core/socket_ios.py
 rm -rf ./chalicelib/core/sourcemaps
 rm -rf ./chalicelib/core/tags.py
+rm -rf ./chalicelib/core/users/users.py
 rm -rf ./chalicelib/saml
 rm -rf ./chalicelib/utils/__init__.py
 rm -rf ./chalicelib/utils/args_transformer.py
