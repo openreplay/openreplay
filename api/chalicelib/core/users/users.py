@@ -355,7 +355,7 @@ def auth_exists(user_id, jwt_iat, skip_iat: bool = False) -> bool:
             cur.mogrify(
                 # @formatter:off
                 """SELECT user_id,
-                          EXTRACT(epoch FROM jwt_iat)::BIGINT AS jwt_iat,
+                          EXTRACT(epoch FROM jwt_iat)::BIGINT AS jwt_iat
                    FROM public.users
                    WHERE user_id = %(userId)s
                      AND deleted_at IS NULL
@@ -364,10 +364,10 @@ def auth_exists(user_id, jwt_iat, skip_iat: bool = False) -> bool:
                 {"userId": user_id})
         )
         r = cur.fetchone()
-    return r is not None \
-        and (skip_iat or \
-             r.get("jwt_iat") is not None \
-             and abs(jwt_iat - r["jwt_iat"]) <= 1)
+    return r is not None and (
+            skip_iat
+            or r.get("jwt_iat") is not None and abs(jwt_iat - r["jwt_iat"]) <= 1
+    )
 
 
 def refresh_auth_exists(user_id, jwt_jti=None):
