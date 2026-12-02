@@ -9,6 +9,9 @@ jobs:
   deploy:
     name: Build Patch from main
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write # start helm-publish.yaml
     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.merged == true) || github.event.inputs.services == 'true' }}
     steps:
       - name: Checkout
@@ -36,8 +39,13 @@ jobs:
           git remote set-url origin https://x-access-token:${{ secrets.ACTIONS_COMMMIT_TOKEN }}@github.com/${{ github.repository }}.git
 
       - name: Push main branch to tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --tags
           git checkout main
+          BEFORE=$(git rev-parse "refs/tags/$LATEST_TAG^{commit}")
           echo "Updating tag ${{ env.LATEST_TAG }} to point to latest commit on main"
           git push origin HEAD:refs/tags/${{ env.LATEST_TAG }} --force
+          # Publishes patch charts if scripts/helmcharts changed
+          gh workflow run helm-publish.yaml --ref main -f tag="$LATEST_TAG" -f before="$BEFORE"
