@@ -582,3 +582,97 @@
     opacity: 0;
   }
 }
+
+/* ── Header: whose session, link out ── */
+.replay-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+  border-bottom: 1px solid var(--or-border);
+  min-width: 0;
+}
+
+.replay-header-user {
+  font-weight: 600;
+  color: var(--or-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.replay-header-meta {
+  color: var(--or-text-secondary);
+  white-space: nowrap;
+}
+
+.replay-header-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.replay-header-link {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--or-teal);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.replay-header-link:hover {
+  text-decoration: underline;
+}
+
+.replay-error-detail {
+  max-width: 80%;
+  font-size: 0.8125rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Clock held while stylesheets load */
+.replay-stalled {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.replay-stalled .replay-spinner {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+
+.replay-ask-btn {
+  white-space: nowrap;
+}
+
+.replay-container.is-fullscreen {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 560px) {
+  .replay-header-id,
+  .replay-skip-inactivity-btn span,
+  .replay-back-btn span {
+    display: none;
+  }
+
+  .replay-buttons {
+    flex-wrap: wrap;
+  }
+}
+
+/* Under a host height limit the stage gives way, so the controls stay in view */
+.app-container.has-max-height .replay-screen {
+  min-height: min(400px, max(160px, calc(var(--host-max-height) - 150px)));
+}

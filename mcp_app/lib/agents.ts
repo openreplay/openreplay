@@ -8,12 +8,6 @@ import {makeApiRequest} from "./api.js";
 
 const enc = encodeURIComponent;
 
-function requireAuth() {
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
-}
-
 function withQuery(endpoint: string, params: Record<string, string | number | boolean | undefined>): string {
     const qs = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
@@ -106,7 +100,6 @@ export interface SmartIssueListOptions {
 }
 
 export async function fetchSmartIssues(siteId: string, opts: SmartIssueListOptions) {
-    requireAuth();
     const json = await makeApiRequest(issuesBase(siteId), {
         method: "POST",
         body: JSON.stringify({
@@ -141,7 +134,6 @@ export async function fetchSmartIssue(
     range: [number, number],
     sessions: {limit: number; query?: string},
 ) {
-    requireAuth();
     const [issueJson, sessionsJson] = await Promise.all([
         makeApiRequest(withQuery(`${issuesBase(siteId)}/issue`, {id: issueId, startMs: range[0], endMs: range[1]})),
         makeApiRequest(`${issuesBase(siteId)}/search`, {
@@ -251,7 +243,6 @@ export interface SmartTestListOptions {
 }
 
 export async function fetchSmartTests(siteId: string, opts: SmartTestListOptions) {
-    requireAuth();
     const [json, envs] = await Promise.all([
         makeApiRequest(withQuery(`${testsBase(siteId)}/tests`, {
             limit: opts.limit,
@@ -273,7 +264,6 @@ export async function fetchSmartTests(siteId: string, opts: SmartTestListOptions
 }
 
 export async function fetchSmartTest(siteId: string, testId: string, runsLimit: number) {
-    requireAuth();
     const base = testsBase(siteId);
     const [t, runs, envs] = await Promise.all([
         makeApiRequest(`${base}/tests/${enc(testId)}`),
@@ -313,7 +303,6 @@ export interface SmartTestRunListOptions {
 }
 
 export async function fetchSmartTestRuns(siteId: string, opts: SmartTestRunListOptions) {
-    requireAuth();
     const [json, envs] = await Promise.all([
         makeApiRequest(withQuery(`${testsBase(siteId)}/runs`, {
             limit: opts.limit,
@@ -384,7 +373,6 @@ function failedRequests(results: any) {
 }
 
 export async function fetchSmartTestRun(siteId: string, runId: string) {
-    requireAuth();
     const [d, envs] = await Promise.all([
         makeApiRequest(`${testsBase(siteId)}/runs/${enc(runId)}`),
         fetchEnvironments(siteId),
@@ -407,7 +395,6 @@ export async function fetchSmartTestRun(siteId: string, runId: string) {
 }
 
 export async function triggerSmartTestRun(siteId: string, testId: string) {
-    requireAuth();
     return makeApiRequest(`${testsBase(siteId)}/tests/${enc(testId)}/trigger`, {
         method: "POST",
         body: "{}",

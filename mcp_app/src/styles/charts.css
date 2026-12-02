@@ -56,7 +56,6 @@
   border: 1px solid var(--or-border);
   max-height: 620px;
   overflow: auto;
-  min-width: 600px;
 }
 
 .sankey-empty {
@@ -499,4 +498,42 @@
 .funnel-summary-pct {
   font-size: 0.75rem;
   color: var(--or-text-secondary);
+}
+
+/* Loading state built from the tool call's arguments */
+.view-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  padding: 24px;
+  text-align: center;
+}
+
+.view-loading-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--or-text-primary);
+}
+
+.view-loading-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.view-loading-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--or-border);
+  border-radius: 10px;
+  font-size: 0.8125rem;
+  color: var(--or-text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

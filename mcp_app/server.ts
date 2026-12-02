@@ -9,25 +9,34 @@ import { fileURLToPath } from "node:url";
 import { loadPersistedState, abortAllPolls } from "./lib/state.js";
 import { APP_VERSION } from "./lib/version.js";
 import { registerUITools, registerInternalTools, registerAgentTools, uiConnectDomains } from "./lib/tools.js";
+import { registerPrompts, SERVER_INSTRUCTIONS } from "./lib/prompts.js";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 
 const __dirname = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = existsSync(path.join(__dirname, "dist", "index.html"))
   ? path.join(__dirname, "dist")
   : path.join(__dirname, "..", "dist");
+const SKILLS_DIR = existsSync(path.join(__dirname, "skills"))
+  ? path.join(__dirname, "skills")
+  : path.join(__dirname, "..", "skills");
 const resourceUri = "ui://openreplay/app";
 
 // Create MCP server
 console.error("[SERVER] Creating MCP server instance...");
-const server = new McpServer({
-  name: "openreplay-mcp-app",
-  version: APP_VERSION,
-});
+const server = new McpServer(
+  {
+    name: "openreplay-mcp-app",
+    version: APP_VERSION,
+  },
+  { instructions: SERVER_INSTRUCTIONS },
+);
 console.error("[SERVER] MCP server instance created");
 
 // Register all tools
 registerUITools(server, resourceUri);
 registerInternalTools(server);
 registerAgentTools(server);
+registerPrompts(server);
 
 // Register the UI resource
 console.error("[SERVER] Registering UI resource...");
@@ -66,6 +75,19 @@ async function main() {
 
   // Load persisted authentication
   await loadPersistedState();
+
+  // Skills (SEP-2640): workflows a host can load on demand. A host without
+  // the extension never asks for them, and a broken skill must not stop the server.
+  try {
+    const skills = await loadSkills(SKILLS_DIR, {
+      prefix: "openreplay",
+      onWarning: (warning) => console.error("[SERVER] skill skipped:", JSON.stringify(warning)),
+    });
+    skills.attach(server);
+    console.error(`[SERVER] Skills: ${skills.entries.map((s) => s.frontmatter.name).join(", ") || "none"}`);
+  } catch (err) {
+    console.error("[SERVER] Skills not loaded:", err);
+  }
 
   const transport = new StdioServerTransport();
   console.error("[SERVER] Connecting to stdio transport...");

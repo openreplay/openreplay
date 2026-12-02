@@ -34,23 +34,24 @@ export function isMobUrlAllowed(url: string): boolean {
   return mobUrlAllowlist.has(url);
 }
 
-// Abort controller for cancelling in-flight polls on shutdown
-export let pollAbortController: AbortController | null = null;
+// Login polls in flight. Each has its own controller, so a widget poll and a
+// model poll don't cancel each other; switching instance, signing out and
+// shutdown stop them all.
+const pollControllers = new Set<AbortController>();
 
 export function createPollAbortController(): AbortController {
-  // Abort any existing poll before starting a new one
-  if (pollAbortController) {
-    pollAbortController.abort();
-  }
-  pollAbortController = new AbortController();
-  return pollAbortController;
+  const controller = new AbortController();
+  pollControllers.add(controller);
+  return controller;
+}
+
+export function releasePollAbortController(controller: AbortController) {
+  pollControllers.delete(controller);
 }
 
 export function abortAllPolls() {
-  if (pollAbortController) {
-    pollAbortController.abort();
-    pollAbortController = null;
-  }
+  for (const controller of pollControllers) controller.abort();
+  pollControllers.clear();
 }
 
 // One URL only — the OpenReplay instance the user types into their browser
@@ -81,9 +82,22 @@ export const state = {
   userData: null as any,
   projects: [] as Project[],
   projectFilters: {} as Record<string, any>,
-  // Set by login_browser, consumed by complete_login. Not persisted — short-lived.
-  pendingAuthCode: null as string | null,
+  // Project the last successful call used; tools fall back to it when none is named.
+  lastProjectId: null as string | null,
+  // Logins started by login_browser and not finished yet, newest last (the
+  // model and the widget can each have one out). Not persisted — short-lived.
+  pendingAuthCodes: [] as string[],
 };
+
+const MAX_PENDING_LOGINS = 3;
+
+export function addPendingAuthCode(code: string) {
+  state.pendingAuthCodes = [...state.pendingAuthCodes, code].slice(-MAX_PENDING_LOGINS);
+}
+
+export function dropPendingAuthCode(code: string) {
+  state.pendingAuthCodes = state.pendingAuthCodes.filter((c) => c !== code);
+}
 
 // Projects and filter definitions belong to one instance and account; anything
 // that switches either must drop them, or lookups resolve against the old one.
@@ -109,9 +123,19 @@ export async function setAppUrl(appUrl: string): Promise<boolean> {
   state.appUrl = appUrl;
   state.jwt = null;
   state.userData = null;
+  state.lastProjectId = null;
+  state.pendingAuthCodes = [];
+  // A poll still running would hand the old instance's token to the new one.
+  abortAllPolls();
   clearInstanceCaches();
   await savePersistedState();
   return true;
+}
+
+export async function setLastProject(projectId: string) {
+  if (state.lastProjectId === projectId) return;
+  state.lastProjectId = projectId;
+  await savePersistedState();
 }
 
 // Load persisted state from disk
@@ -140,10 +164,13 @@ export async function loadPersistedState() {
         `[SERVER] Launcher URL differs from persisted (env=${ENV_APP_URL} disk=${diskAppUrl}); ` +
         `discarding stored JWT`
       );
-    } else if (config.jwt) {
-      state.jwt = config.jwt;
-      state.userData = config.userData || null;
-      console.error("[SERVER] Loaded persisted authentication from disk");
+    } else {
+      state.lastProjectId = config.lastProjectId || null;
+      if (config.jwt) {
+        state.jwt = config.jwt;
+        state.userData = config.userData || null;
+        console.error("[SERVER] Loaded persisted authentication from disk");
+      }
     }
   } catch (err) {
     // File doesn't exist or is invalid - that's fine
@@ -164,27 +191,37 @@ export async function loadPersistedState() {
   }
 }
 
-// Save state to disk
-export async function savePersistedState() {
+// Save state to disk. Saves run one after another and replace the file in one
+// step: two overlapping writes of different lengths left a file that no longer
+// parsed, and the next launch then dropped the token and the instance URL.
+let saveQueue: Promise<void> = Promise.resolve();
+
+export function savePersistedState(): Promise<void> {
+  saveQueue = saveQueue.then(writeConfig);
+  return saveQueue;
+}
+
+async function writeConfig() {
+  const tmpFile = `${CONFIG_FILE}.${process.pid}.tmp`;
   try {
     // The config file holds the JWT — keep the directory and file owner-only.
     await fs.mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
     await fs.writeFile(
-      CONFIG_FILE,
+      tmpFile,
       JSON.stringify({
         clientId: state.clientId,
         jwt: state.jwt,
         appUrl: state.appUrl,
         userData: state.userData,
+        lastProjectId: state.lastProjectId,
       }, null, 2),
       { mode: 0o600 }
     );
-    // `mode` on writeFile only applies when the file is created; enforce it on
-    // every write so an existing 0644 file from an older version gets tightened.
-    await fs.chmod(CONFIG_FILE, 0o600);
+    await fs.rename(tmpFile, CONFIG_FILE);
     console.error("[SERVER] Saved authentication to disk");
   } catch (err) {
     console.error("[SERVER] Failed to save state:", err);
+    await fs.unlink(tmpFile).catch(() => {});
   }
 }
 
@@ -209,12 +246,14 @@ export function assertHttpsUrl(raw: string): string {
   return u.toString().replace(/\/+$/, "");
 }
 
-// Clear persisted state
-export async function clearPersistedState() {
-  try {
-    await fs.unlink(CONFIG_FILE);
-    console.error("[SERVER] Cleared persisted authentication");
-  } catch (err) {
-    // File might not exist, that's fine
-  }
+// Sign out but keep the instance URL and client id: dropping the file would
+// send a self-hosted setup back to the SaaS default on the next launch.
+export async function signOut() {
+  state.jwt = null;
+  state.userData = null;
+  state.pendingAuthCodes = [];
+  state.lastProjectId = null;
+  abortAllPolls();
+  clearInstanceCaches();
+  await savePersistedState();
 }

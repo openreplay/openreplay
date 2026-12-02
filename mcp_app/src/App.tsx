@@ -1,5 +1,6 @@
-import { useState, useMemo, useCallback } from 'react';
-import { useApp, useHostStyles, useAutoResize, useHostStyleVariables } from '@modelcontextprotocol/ext-apps/react';
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useApp, useHostStyles, useAutoResize } from '@modelcontextprotocol/ext-apps/react';
+import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import ChartView from './components/ChartView';
 import SessionList from './components/SessionList';
 import SankeyView from './components/SankeyView';
@@ -7,16 +8,37 @@ import WebVitalsView from './components/WebVitalsView';
 import TableChartView from './components/TableChartView';
 import FunnelView from './components/FunnelView';
 import SessionReplayView from './components/SessionReplayView';
-import AuthOverlay from './components/AuthOverlay';
+import ErrorView, { type LoginState } from './components/ErrorView';
 import IdleView from './components/IdleView';
+import LoadingView from './components/LoadingView';
+import { setHostLocale } from './utils/hostFormat';
 import { useOpenReplayApp } from './hooks/useOpenReplayApp';
 import { createDebugger } from './utils/debugger';
+
+const LOGIN_POLL_MS = 20_000;
+const LOGIN_DEADLINE_MS = 5 * 60_000;
+
+function parseToolResult(result: any): any {
+  const text = result?.content?.[0]?.text;
+  if (typeof text !== 'string') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 function App() {
   const { state, setState, handleToolResult } = useOpenReplayApp();
   const [appReady, setAppReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [appUrl, setAppUrl] = useState('https://app.openreplay.com');
+  const [login, setLogin] = useState<LoginState>({ status: 'idle' });
+  const [displayMode, setDisplayMode] = useState<string>('inline');
+  // What the host says about where the widget is shown; changes arrive as partial updates.
+  const [host, setHost] = useState<McpUiHostContext>({});
+  const [signedIn, setSignedIn] = useState(false);
+  // Bumped to abandon a login the user cancelled or restarted.
+  const loginRun = useRef(0);
 
   const { app, isConnected, error: appError } = useApp({
     appInfo: {
@@ -27,24 +49,29 @@ function App() {
     onAppCreated: async (createdApp) => {
       try {
         const debugLogger = createDebugger(createdApp);
-        await debugLogger.info('OpenReplay MCP App initialized');
 
-        createdApp.ontoolinput = async () => {
-          // Tool input received - can be used for loading states
+        // The model has started (partial) or issued (input) the call this widget belongs to.
+        const showInput = (params: { arguments?: Record<string, unknown> }) => {
+          setState(prev => ({ ...prev, pendingInput: params.arguments ?? {}, error: null }));
+        };
+        createdApp.ontoolinputpartial = showInput;
+        createdApp.ontoolinput = showInput;
+        createdApp.ontoolcancelled = (params) => {
+          setState(prev => ({
+            ...prev,
+            pendingInput: null,
+            error: prev.currentView === 'idle'
+              ? { message: `The request was cancelled${params.reason ? ` (${params.reason})` : ''}.`, isAuth: false }
+              : prev.error,
+          }));
         };
 
         createdApp.ontoolresult = async (result: any) => {
           try {
-            await handleToolResult(result, createdApp);
-            await debugLogger.info('Tool result processed successfully');
+            handleToolResult(result, createdApp);
           } catch (err) {
             await debugLogger.error(`Tool result processing failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
-            throw err;
           }
-        };
-
-        createdApp.onhostcontextchanged = () => {
-          // Reserved for future host context handling
         };
 
         createdApp.onteardown = async () => {
@@ -60,10 +87,8 @@ function App() {
     },
   });
 
-  // Create debugger for logging to host
   const logger = useMemo(() => createDebugger(app), [app]);
 
-  // Stable reference to callServerTool for child components
   const callServerTool = useCallback(
     (req: { name: string; arguments: Record<string, unknown> }) => {
       if (!app) throw new Error('App not initialized');
@@ -78,104 +103,98 @@ function App() {
   const callServerToolAndApply = useCallback(
     async (req: { name: string; arguments: Record<string, unknown> }) => {
       if (!app) throw new Error('App not initialized');
-      const result = await app.callServerTool(req);
-      // Hand the call back as a retry thunk so an auth failure can be replayed
-      // once the user logs in.
-      await handleToolResult(result, app, async () => {
-        const retried = await app.callServerTool(req);
-        await handleToolResult(retried, app);
-      });
-      return result;
+      const run = async () => {
+        try {
+          handleToolResult(await app.callServerTool(req), app, run);
+        } catch (err) {
+          // transport failure (timeout, host refused the call)
+          handleToolResult(
+            { isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }] },
+            app,
+            run,
+          );
+        }
+      };
+      await run();
     },
     [app, handleToolResult],
   );
 
-  // Apply host styles and theme
-  useHostStyles(app);
-  useHostStyleVariables(app);
+  // The context the host sent at connect carries the theme; without it the
+  // app stays light until the host next changes something.
+  useHostStyles(app, app?.getHostContext());
   useAutoResize(app);
 
-  const parseToolResult = (result: any): any => {
-    const firstContent = result?.content?.[0];
-    if (firstContent && 'text' in firstContent) {
-      try {
-        return JSON.parse(firstContent.text);
-      } catch {
-        return null;
-      }
-    }
-    return null;
+  useEffect(() => {
+    if (!app) return;
+    const apply = (ctx: McpUiHostContext) => {
+      if (ctx.displayMode) setDisplayMode(ctx.displayMode);
+      setHost(prev => {
+        const next = { ...prev, ...ctx };
+        // Formatters read these outside React; set them before the re-render this triggers.
+        setHostLocale(next.locale, next.timeZone);
+        return next;
+      });
+    };
+    apply(app.getHostContext() ?? {});
+    app.addEventListener('hostcontextchanged', apply);
+    return () => app.removeEventListener('hostcontextchanged', apply);
+  }, [app]);
+
+  const openLink = useCallback((url: string) => {
+    app?.openLink({ url }).catch(() => { /* host without link support: the URL is shown as text */ });
+  }, [app]);
+
+  const cancelLogin = () => {
+    loginRun.current++;
+    setLogin({ status: 'idle' });
   };
 
-  const handleBrowserLogin = async (browserAppUrl: string) => {
+  // Logs in to the instance the server is configured for. The link is opened
+  // through the host and shown as text; approval is polled in short calls.
+  const handleLogin = async () => {
+    if (!app) return;
+    const run = ++loginRun.current;
     try {
-      if (!app) throw new Error('App not initialized');
-
-      await logger.info('Starting browser login...');
-
-      await app.callServerTool({
-        name: 'configure_backend',
-        arguments: { appUrl: browserAppUrl },
-      });
-
-      // Step 1 — start the flow. login_browser opens the browser and returns immediately.
-      const startResult = await app.callServerTool({
-        name: 'login_browser',
-        arguments: {},
-      });
-
-      const startData = parseToolResult(startResult);
-      if (!startData || startData.type === 'error') {
-        throw new Error(startData?.error || 'login_browser did not return a valid response');
+      const startData = parseToolResult(await app.callServerTool({ name: 'login_browser', arguments: {} }));
+      if (!startData?.authorizeUrl) {
+        throw new Error(startData?.error || 'Could not start the sign-in.');
       }
+      if (run !== loginRun.current) return;
+      setLogin({ status: 'waiting', authorizeUrl: startData.authorizeUrl });
+      openLink(startData.authorizeUrl);
 
-      await logger.info(`Browser opened. Polling for approval...`);
-
-      // Step 2 — poll complete_login. Each call waits up to 60s on the server.
-      // Loop here in case the user is slow to confirm; pollForAuth is short-lived
-      // so we re-issue rather than blocking for 5 minutes inside one tool call.
-      const overallDeadline = Date.now() + 5 * 60_000;
-      while (Date.now() < overallDeadline) {
-        const completeResult = await app.callServerTool({
+      const deadline = Date.now() + LOGIN_DEADLINE_MS;
+      while (Date.now() < deadline) {
+        const asked = Date.now();
+        const done = parseToolResult(await app.callServerTool({
           name: 'complete_login',
-          arguments: { state: startData.state },
-        });
-
-        const completeData = parseToolResult(completeResult);
-        if (completeData?.type === 'auth_success') {
-          await logger.info('Browser login successful');
-
-          setState(prev => ({
-            ...prev,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-
-          if (state.lastFailedRequest) {
-            await state.lastFailedRequest();
-            setState(prev => ({ ...prev, lastFailedRequest: null }));
-          }
+          arguments: { state: startData.state, timeoutMs: LOGIN_POLL_MS },
+        }));
+        if (run !== loginRun.current) return;
+        if (done?.type === 'auth_success') {
+          setLogin({ status: 'idle' });
+          const retry = state.retry;
+          setState(prev => ({ ...prev, error: null, retry: null }));
+          if (retry) await retry();
+          else setSignedIn(true);
           return;
         }
-
-        if (completeData?.type === 'error') {
-          throw new Error(completeData.error);
+        if (done?.type === 'error') {
+          throw new Error(done.error);
         }
-        // auth_pending — loop and poll again
+        // An instance that is briefly unreachable answers at once; don't spin on it.
+        if (Date.now() - asked < 1000) await new Promise((r) => setTimeout(r, 2000));
       }
-
-      throw new Error('Browser login timed out after 5 minutes');
+      throw new Error('Sign-in timed out.');
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Browser login failed';
-      await logger.error(`Browser login failed: ${errorMsg}`);
-      setState(prev => ({
-        ...prev,
-        authError: errorMsg,
-      }));
+      if (run !== loginRun.current) return;
+      const message = err instanceof Error ? err.message : 'Sign-in failed.';
+      await logger.error(`Sign-in failed: ${message}`);
+      setLogin({ status: 'failed', message });
     }
   };
 
-  // Error state
   if (error || appError) {
     return (
       <div className="app-container">
@@ -188,8 +207,7 @@ function App() {
     );
   }
 
-  // Connecting state
-  if (!isConnected) {
+  if (!isConnected || !appReady) {
     return (
       <div className="app-container">
         <div className="content">
@@ -201,38 +219,61 @@ function App() {
     );
   }
 
-  // Loading state
-  if (!appReady) {
-    return (
-      <div className="app-container">
-        <div className="content">
-          <div className="loading">
-            <p>Initializing OpenReplay MCP App...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const retry = state.retry;
+  const isFullscreen = displayMode === 'fullscreen';
+
+  const dimensions = (host.containerDimensions ?? {}) as { height?: number; maxHeight?: number };
+  // A fixed height means the host sized the frame and the view fills it;
+  // a maximum means the view sizes itself and must stay under it.
+  const fill = isFullscreen || typeof dimensions.height === 'number';
+  const maxHeight = !fill && dimensions.maxHeight ? dimensions.maxHeight : undefined;
+  const touch = host.deviceCapabilities?.touch === true || host.platform === 'mobile';
+  const insets = host.safeAreaInsets;
+  const containerStyle = {
+    ...(insets ? {
+      paddingTop: insets.top,
+      paddingRight: insets.right,
+      paddingBottom: insets.bottom,
+      paddingLeft: insets.left,
+    } : {}),
+    ...(maxHeight ? { '--host-max-height': `${maxHeight}px` } : {}),
+  } as React.CSSProperties;
+  const containerClass = [
+    'app-container',
+    fill ? 'is-fullscreen' : '',
+    maxHeight ? 'has-max-height' : '',
+    touch ? 'is-touch' : '',
+  ].filter(Boolean).join(' ');
+  const pendingTool = host.toolInfo?.tool?.name;
 
   return (
-    <div className="app-container">
-      {state.showAuthOverlay && (
-        <AuthOverlay
-          authError={state.authError}
-          appUrl={appUrl}
-          setAppUrl={setAppUrl}
-          onBrowserLogin={handleBrowserLogin}
-        />
-      )}
-
+    <div className={containerClass} style={containerStyle}>
       <div className="content">
-        {state.currentView === 'idle' && <IdleView />}
+        {state.error && (
+          <ErrorView
+            error={state.error}
+            login={login}
+            onLogin={handleLogin}
+            onCancelLogin={cancelLogin}
+            onOpenLink={openLink}
+            onRetry={retry ? () => { void retry(); } : undefined}
+            onDismiss={state.currentView !== 'idle' ? () => setState(prev => ({ ...prev, error: null, retry: null })) : undefined}
+          />
+        )}
+
+        {state.currentView === 'idle' && !state.error && (
+          state.pendingInput
+            ? <LoadingView tool={pendingTool} args={state.pendingInput} />
+            : <IdleView signedIn={signedIn} />
+        )}
 
         {state.currentView === 'session_list' && state.sessionListData && (
           <SessionList
-            sessions={state.sessionListData.sessions}
-            siteId={state.sessionListData.siteId}
-            callServerTool={callServerToolAndApply}
+            {...state.sessionListData}
+            onPlay={(sessionId) => callServerToolAndApply({
+              name: 'view_session_replay',
+              arguments: { sessionId, siteId: state.sessionListData!.siteId },
+            })}
           />
         )}
 
@@ -258,15 +299,13 @@ function App() {
 
         {state.currentView === 'session_replay' && state.replayData && (
           <SessionReplayView
-            fileUrls={state.replayData.fileUrls}
-            startTs={state.replayData.startTs}
-            duration={state.replayData.duration}
-            sessionId={state.replayData.sessionId}
-            siteId={state.replayData.siteId}
-            fileKey={state.replayData.fileKey}
-            trackerVersion={state.replayData.trackerVersion}
+            key={state.replayData.sessionId}
+            replay={state.replayData}
             callServerTool={callServerTool}
             app={app}
+            isFullscreen={isFullscreen}
+            fill={fill}
+            onDisplayMode={setDisplayMode}
             onBack={
               state.sessionListData
                 ? () => setState(prev => ({ ...prev, currentView: 'session_list' }))

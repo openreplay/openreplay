@@ -14,6 +14,7 @@ import {
 } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import { formatDateRange } from '../utils/formatDate';
+import { formatChartLabel } from '../utils/hostFormat';
 
 echarts.use([
   LineChart,
@@ -201,7 +202,13 @@ function readThemeColors() {
 }
 
 function buildChartOptions(chartData: ChartData, isDark: boolean): any {
-  const categories = chartData.chart.map((item) => item.time);
+  // Labels in the host's locale and time zone; the server's `time` is the fallback.
+  const range = (chartData as any).range;
+  const rangeHours = range ? (new Date(range.end).getTime() - new Date(range.start).getTime()) / 3_600_000 : NaN;
+  const categories = chartData.chart.map((item) =>
+    Number.isFinite(rangeHours) && typeof item.timestamp === 'number'
+      ? formatChartLabel(item.timestamp, rangeHours) || item.time
+      : item.time);
 
   const dimensions = ['idx', ...chartData.namesMap];
   const source = chartData.chart.map((item, idx) => {

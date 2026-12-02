@@ -4,11 +4,16 @@ import {z} from "zod";
 // what the model sees and what the handler receives can't drift apart. Keep
 // descriptions short: they ship in every conversation's tool list, and the
 // filter grammar is spelled out once, in get_available_filters.
+//
+// Examples go in `.meta({examples})`: it lands in the JSON schema, which hosts
+// hand to the model. A tool's `_meta.examples` is read by no host.
 
-const SiteId = z.string().optional().describe("Project ID. Either siteId or projectName is required.");
-const ProjectName = z.string().optional().describe("Project name, resolved to its ID automatically.");
-const StartDate = z.string().describe("ISO 8601 date, e.g. '2026-02-10'. Convert relative references ('last week') to dates.");
-const EndDate = z.string().describe("ISO 8601 date. A bare date includes that whole day; use today for 'until now'.");
+const SiteId = z.string().optional().describe("Project ID, when known. Wins over projectName.");
+const ProjectName = z.string().optional().describe("Project name. Omit to stay on the project of the previous call (or the account's only project).");
+const Period = (fallback: string) => z.string().optional()
+    .describe(`Range ending now: 24h, 7d, 2w, 3mo, today, yesterday. Default ${fallback}.`);
+const StartDate = z.string().optional().describe("ISO 8601 date for an explicit range instead of period, e.g. '2026-02-10'.");
+const EndDate = z.string().optional().describe("ISO 8601 date; a bare date includes that whole day. Defaults to now.");
 
 // What backend/pkg/analytics/model Filter.Operator accepts; anything else is a 400.
 const Operator = z.enum(["is", "isNot", "isAny", "isUndefined", "contains", "notContains", "startsWith", "endsWith", "regex", "=", "<", ">", "<=", ">="])
@@ -29,16 +34,30 @@ export const FilterItemSchema = z.object({
 
 const Filters = z.array(FilterItemSchema).optional();
 
+// Examples ride on one tool only: the schema is inlined per tool, so repeating
+// them on every `filters` would ship the same block seven times.
+const FiltersWithExamples = Filters.meta({
+    examples: [
+        [{name: "userId", value: ["jane@acme.com"]}],
+        [{name: "userCountry", value: ["France", "Germany"]}, {name: "userDeviceType", value: ["mobile"]}],
+        [{name: "LOCATION", properties: [{name: "urlPath", value: ["/signup"], operator: "contains"}]}],
+        [{name: "REQUEST", properties: [{name: "urlPath", value: ["/api/users"]}, {name: "status", value: [400], operator: ">="}]}],
+        [{name: "duration", value: [1200]}],
+    ],
+});
+
 export const ViewRecentSessionsSchema = z.object({
     siteId: SiteId,
     projectName: ProjectName,
     limit: z.number().optional().default(10).describe("Max 50"),
-    startDate: StartDate.optional().describe("ISO 8601 date. Defaults to 24 hours before endDate."),
-    endDate: EndDate.optional().describe("ISO 8601 date, a bare date includes that day. Defaults to now."),
-    filters: Filters,
+    period: Period("24h"),
+    startDate: StartDate,
+    endDate: EndDate,
+    filters: FiltersWithExamples,
 });
 
 export const ViewSessionsChartSchema = z.object({
+    period: Period("7d"),
     startDate: StartDate,
     endDate: EndDate,
     siteId: SiteId,
@@ -47,6 +66,7 @@ export const ViewSessionsChartSchema = z.object({
 });
 
 export const ViewUserJourneySchema = z.object({
+    period: Period("7d"),
     startDate: StartDate,
     endDate: EndDate,
     siteId: SiteId,
@@ -56,6 +76,7 @@ export const ViewUserJourneySchema = z.object({
 });
 
 export const ViewWebVitalsSchema = z.object({
+    period: Period("7d"),
     startDate: StartDate,
     endDate: EndDate,
     siteId: SiteId,
@@ -64,9 +85,10 @@ export const ViewWebVitalsSchema = z.object({
 });
 
 export const ViewTableChartSchema = z.object({
+    period: Period("7d"),
     startDate: StartDate,
     endDate: EndDate,
-    metricOf: z.string().describe("What to rank: LOCATION (pages), REQUEST, referrer, userId, userBrowser, userCountry, userDevice, screenResolution"),
+    metricOf: z.string().describe("What to rank: LOCATION (pages), REQUEST (network requests), referrer, userId, userBrowser, userOs, userCountry, userDevice, screenResolution"),
     siteId: SiteId,
     projectName: ProjectName,
     limit: z.number().optional().default(20),
@@ -83,23 +105,40 @@ export const FunnelStepSchema = z.union([
 ]);
 
 export const ViewFunnelSchema = z.object({
+    period: Period("7d"),
     startDate: StartDate,
     endDate: EndDate,
-    steps: z.array(FunnelStepSchema).min(2).describe("Ordered steps, e.g. ['/pricing', {type:'CLICK', value:'Subscribe'}, {type:'purchase_completed'}]"),
+    steps: z.array(FunnelStepSchema).min(2).describe("Ordered steps").meta({
+        examples: [
+            ["/cart", "/checkout", "/confirm"],
+            ["/pricing", {type: "CLICK", value: "Subscribe"}, {type: "purchase_completed"}],
+        ],
+    }),
     siteId: SiteId,
     projectName: ProjectName,
     filters: Filters,
 });
 
 const SessionRef = {
-    sessionId: z.string().describe("From an earlier session list, also when the user refers to one by position"),
+    sessionId: z.string().describe("Exactly as returned by a session list or Smart Issue; also when the user refers to one by position"),
     siteId: SiteId,
     projectName: ProjectName,
 };
 
-export const ViewSessionReplaySchema = z.object(SessionRef);
+const SessionTime = z.union([z.string(), z.number()]);
 
-export const GetSessionDetailsSchema = z.object(SessionRef);
+export const ViewSessionReplaySchema = z.object({
+    ...SessionRef,
+    startAt: SessionTime.optional().describe("Where to open the replay: 'm:ss' from session start, or milliseconds (a Smart Issue's issueAtMs)"),
+});
+
+export const GetSessionDetailsSchema = z.object({
+    ...SessionRef,
+    types: z.array(z.enum(["page", "click", "input", "error", "issue", "custom"])).optional().describe("Only these timeline entries. Default all."),
+    from: SessionTime.optional().describe("Timeline start: 'm:ss' from session start, or milliseconds"),
+    to: SessionTime.optional().describe("Timeline end, same format"),
+    limit: z.number().optional().default(150).describe("Max timeline entries, up to 500"),
+});
 
 export const ProjectSchema = z.object({
     siteId: SiteId,
@@ -109,8 +148,12 @@ export const ProjectSchema = z.object({
 export const FetchEventsSchema = z.object({
     siteId: SiteId,
     projectName: ProjectName,
-    startDate: z.string().optional().describe("ISO 8601 date. Defaults to 24 hours ago."),
-    endDate: z.string().optional().describe("ISO 8601 date. Defaults to now."),
+    period: Period("24h"),
+    startDate: StartDate,
+    endDate: EndDate,
+    filters: Filters,
+    userId: z.string().optional().describe("Only this user's events (their activity feed)"),
+    eventId: z.string().optional().describe("Return this one event with all its properties; other arguments are ignored"),
     limit: z.number().optional().default(50).describe("Max 200"),
     page: z.number().optional().default(1),
 });
@@ -118,21 +161,22 @@ export const FetchEventsSchema = z.object({
 export const FetchUsersSchema = z.object({
     siteId: SiteId,
     projectName: ProjectName,
-    startDate: z.string().optional().describe("ISO 8601 date. Defaults to 7 days ago."),
-    endDate: z.string().optional().describe("ISO 8601 date. Defaults to now."),
+    period: Period("7d"),
+    startDate: StartDate,
+    endDate: EndDate,
     query: z.string().optional().default("").describe("Matches name, email or user ID"),
+    userId: z.string().optional().describe("Return this one user's full profile and latest events instead of a list"),
     limit: z.number().optional().default(50).describe("Max 200"),
     page: z.number().optional().default(1),
 });
 
 export const FetchChartDataSchema = z.object({
-    endpoint: z.string().describe("API path, e.g. /v2/api/{siteId}/..."),
+    endpoint: z.string().describe("API path, e.g. /v2/api/{projectId}/..."),
     params: z.looseRecord(z.string(), z.any()).optional().describe("Query parameters"),
-    siteId: z.string().optional(),
 });
 
 export const SearchDocsSchema = z.object({
-    query: z.string().optional().describe("Keywords or the user's question. Omit for the full docs index."),
+    query: z.string().optional().describe("Keywords or the user's question, e.g. 'react sdk install'. Omit for the list of sections."),
 });
 
 export const ConfigureBackendSchema = z.object({
@@ -141,11 +185,11 @@ export const ConfigureBackendSchema = z.object({
 
 export const CompleteLoginSchema = z.object({
     state: z.string().optional().describe("State code from login_browser; defaults to the latest"),
-    timeoutMs: z.number().optional().describe("How long to wait for approval. Default 60000."),
+    timeoutMs: z.number().optional().describe("How long to wait for approval. Default 40000, max 50000."),
 });
 
 export const LoginJwtSchema = z.object({
-    jwt: z.string(),
+    jwt: z.string().describe("Token the user pasted"),
 });
 
 // Called by the UI only (registered app-only, hidden from the model).
@@ -158,13 +202,19 @@ export const FetchUrlSchema = z.object({
     url: z.string(),
 });
 
+export const FetchMobChunkSchema = z.object({
+    url: z.string(),
+    offset: z.number().int().min(0).optional().default(0),
+});
+
 // Smart Issues / Smart Tests (the UI's "Agents" section).
-const AgentStartDate = z.string().optional().describe("ISO 8601 date. Defaults to 7 days before endDate.");
+const AgentStartDate = z.string().optional().describe("ISO 8601 date for an explicit range instead of period");
 const AgentEndDate = z.string().optional().describe("ISO 8601 date, a bare date includes that day. Defaults to now.");
 
 export const ListSmartIssuesSchema = z.object({
     siteId: SiteId,
     projectName: ProjectName,
+    period: Period("7d"),
     startDate: AgentStartDate,
     endDate: AgentEndDate,
     query: z.string().optional().describe("Matches issue names"),
@@ -180,6 +230,7 @@ export const GetSmartIssueSchema = z.object({
     issueId: z.string().describe("From list_smart_issues"),
     siteId: SiteId,
     projectName: ProjectName,
+    period: Period("7d"),
     startDate: AgentStartDate,
     endDate: AgentEndDate,
     sessionsLimit: z.number().optional().default(10).describe("Example sessions to include, max 50"),
@@ -219,7 +270,8 @@ export const ListSmartTestRunsSchema = z.object({
     testId: z.string().optional().describe("Only runs of this test"),
     status: z.array(RunStatus).optional().describe("Any of these, e.g. ['failed','error','timeout'] for all failures"),
     name: z.string().optional().describe("Matches test names"),
-    startDate: z.string().optional().describe("ISO 8601 date; bounds run start. Omit both dates for all time."),
+    period: z.string().optional().describe("Range ending now: 24h, 7d, 2w, 3mo, today, yesterday. Omit it and the dates for all time."),
+    startDate: z.string().optional().describe("ISO 8601 date; bounds run start"),
     endDate: z.string().optional().describe("ISO 8601 date, a bare date includes that day"),
     limit: z.number().optional().default(25).describe("Max 100"),
     page: z.number().optional().default(1),

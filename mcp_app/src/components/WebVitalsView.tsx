@@ -23,12 +23,6 @@ interface WebVitalsViewProps {
   };
 }
 
-const defaultStats: Stats = {
-  Min: 0, Avg: 0, Max: 0, P50: 0, P75: 0, P90: 0,
-  MinStatus: 'good', AvgStatus: 'good', MaxStatus: 'good',
-  P50Status: 'good', P75Status: 'good', P90Status: 'good',
-};
-
 const metrics = [
   { key: 'domBuildingTime', abbr: 'DOM', name: 'DOM Complete' },
   { key: 'ttfb', abbr: 'TTFB', name: 'Time to First Byte' },
@@ -63,6 +57,26 @@ function WebVitalsView({ data }: WebVitalsViewProps) {
   // API may return { series: { ... } } or flat vitals object
   const rawData = data?.data;
   const vitals = (rawData?.series ? Object.values(rawData.series)[0] : rawData) || {};
+  const hasAny = metrics.some(({ key }) => (vitals as any)[key]);
+
+  if (!hasAny) {
+    return (
+      <div>
+        <div className="view-header">
+          <span className="view-title">
+            Web Vitals
+            {formatDateRange(data.startDate, data.endDate) && (
+              <span className="view-title-date">{formatDateRange(data.startDate, data.endDate)}</span>
+            )}
+          </span>
+        </div>
+        <div className="view-empty">
+          <div className="view-empty-title">No data</div>
+          <div className="view-empty-text">No page loads were measured for this period and these filters.</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -79,8 +93,8 @@ function WebVitalsView({ data }: WebVitalsViewProps) {
       <div className="view-container">
         <div className="vitals-grid">
           {metrics.map(({ key, abbr, name }) => {
-            const stats: Stats = { ...defaultStats, ...(vitals as any)[key] };
-            const status = stats.P50Status;
+            const stats: Stats | undefined = (vitals as any)[key];
+            const status = stats?.P50Status ?? '';
             const colorVar = statusToVar[status] || 'var(--or-text-secondary)';
             const cardClass = statusToClass[status] || '';
 
@@ -91,7 +105,7 @@ function WebVitalsView({ data }: WebVitalsViewProps) {
                   <div className="vitals-card-name">{name}</div>
                 </div>
                 <div className="vitals-card-value" style={{ color: colorVar }}>
-                  {formatValue(stats.P50, key)}
+                  {stats ? formatValue(stats.P50, key) : 'No data'}
                 </div>
               </div>
             );
@@ -113,7 +127,15 @@ function WebVitalsView({ data }: WebVitalsViewProps) {
           </thead>
           <tbody>
             {metrics.map(({ key, abbr }) => {
-              const stats: Stats = { ...defaultStats, ...(vitals as any)[key] };
+              const stats: Stats | undefined = (vitals as any)[key];
+              if (!stats) {
+                return (
+                  <tr key={key}>
+                    <td>{abbr}</td>
+                    <td colSpan={4}>No data</td>
+                  </tr>
+                );
+              }
               return (
                 <tr key={key}>
                   <td>{abbr}</td>

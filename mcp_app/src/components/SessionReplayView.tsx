@@ -2,19 +2,24 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import ReplayEngine from '../player/ReplayEngine';
 import type { PlaybackState } from '../player/ReplayEngine';
 import { fetchAndParseMobFiles } from '../player/fetchAndParseMobFiles';
+import { buildReplayDigest, describeMoment, formatClock, type DigestEntry } from '../player/replayDigest';
+import type { ReplayData, ReplayFiles } from '../hooks/useOpenReplayApp';
+import { formatMoment } from '../utils/hostFormat';
 
 interface SessionReplayViewProps {
-  fileUrls: string[];
-  startTs: number;
-  duration: number;
-  sessionId: string;
-  siteId: string;
-  /** Present when the instance encrypts recording files. */
-  fileKey?: string;
-  trackerVersion?: string;
+  replay: ReplayData;
   callServerTool: (req: { name: string; arguments: Record<string, unknown> }) => Promise<any>;
   app?: any;
+  isFullscreen: boolean;
+  /** The host fixed the height (fullscreen, or a fixed-height container): fill it. */
+  fill: boolean;
+  onDisplayMode: (mode: string) => void;
   onBack?: () => void;
+}
+
+function formatStarted(iso?: string): string | null {
+  if (!iso) return null;
+  return formatMoment(iso, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) || null;
 }
 
 function formatTime(ms: number): string {
@@ -34,18 +39,17 @@ const OR_ICON_SVG = `<svg viewBox="0 0 52 59" xmlns="http://www.w3.org/2000/svg"
   </g>
 </svg>`;
 
-export default function SessionReplayView({ fileUrls, startTs, duration, sessionId, siteId, fileKey, trackerVersion, callServerTool, app, onBack }: SessionReplayViewProps) {
+export default function SessionReplayView({ replay, callServerTool, app, isFullscreen, fill, onDisplayMode, onBack }: SessionReplayViewProps) {
+  const { sessionId, siteId, startAtMs } = replay;
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ReplayEngine | null>(null);
+  const digestRef = useRef<DigestEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [urls, setUrls] = useState(fileUrls);
-  const [currentStartTs, setCurrentStartTs] = useState(startTs);
-  const [currentDuration, setCurrentDuration] = useState(duration);
-  const [currentFileKey, setCurrentFileKey] = useState(fileKey);
-  const [expired, setExpired] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [files, setFiles] = useState<ReplayFiles | null>(replay.files);
   const [playback, setPlayback] = useState<PlaybackState>({
     time: 0,
     playing: false,
@@ -60,47 +64,54 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
   const [speedOpen, setSpeedOpen] = useState(false);
   const [intervalOpen, setIntervalOpen] = useState(false);
   const [skipInterval, setSkipInterval] = useState(10);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const handleStateChange = useCallback((state: PlaybackState) => {
     setPlayback(state);
   }, []);
 
-
-  // Re-request fresh signed URLs from the server and reload
-  const handleRetry = useCallback(async () => {
-    setRetrying(true);
+  // Ask the server for fresh signed URLs. Returns whether they arrived.
+  const refreshFiles = useCallback(async (): Promise<boolean> => {
     try {
       const result = await callServerTool({
         name: '_refresh_replay_urls',
         arguments: { sessionId, siteId },
       });
       const text = result?.content?.[0]?.text;
-      if (!text || result.isError) {
-        const errMsg = text ? JSON.parse(text).error : 'Failed to refresh replay URLs';
-        setError(errMsg || 'Failed to refresh replay URLs');
-        setRetrying(false);
-        return;
+      const data = text ? JSON.parse(text) : null;
+      if (!data?.fileUrls?.length || result.isError) {
+        setError(data?.error || 'Could not get the recording files.');
+        return false;
       }
-      const data = JSON.parse(text);
-      // Reset state and trigger reload with fresh URLs
-      setStarted(false);
       setError(null);
-      setExpired(false);
-      setCurrentStartTs(data.startTs);
-      setCurrentDuration(data.duration);
-      setCurrentFileKey(data.fileKey);
-      setUrls(data.fileUrls);
+      setFiles(data);
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to refresh replay URLs');
-    } finally {
-      setRetrying(false);
+      setError(err instanceof Error ? err.message : 'Could not get the recording files.');
+      return false;
     }
   }, [callServerTool, sessionId, siteId]);
 
+  const handleRetry = useCallback(async () => {
+    setRetrying(true);
+    setStarted(false);
+    await refreshFiles();
+    setRetrying(false);
+  }, [refreshFiles]);
+
+  // The host didn't hand over the files (it dropped the result's _meta): fetch them.
+  useEffect(() => {
+    if (files) return;
+    setLoading(true);
+    void refreshFiles().then((ok) => { if (!ok) setLoading(false); });
+  }, [files, refreshFiles]);
+
+  // One automatic refresh when the URLs turn out stale, so an old widget or a
+  // restarted server doesn't need a click.
+  const autoRefreshed = useRef(false);
+
   // Fetch mob files and initialize engine
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || !files) return;
 
     let cancelled = false;
     const engine = new ReplayEngine({ onStateChange: handleStateChange });
@@ -132,29 +143,36 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
       try {
         setLoading(true);
         setError(null);
+        setLoadProgress(0);
 
         const { messages, error: parseError, expired: urlsExpired } = await fetchAndParseMobFiles(
-          urls,
-          currentStartTs,
+          files.fileUrls,
+          files.startTs,
           callServerTool,
-          currentFileKey,
-          trackerVersion,
+          files.fileKey,
+          files.trackerVersion,
+          (fraction) => { if (!cancelled) setLoadProgress(fraction); },
         );
 
         if (cancelled) return;
 
         if (parseError || messages.length === 0) {
-          setExpired(!!urlsExpired);
-          setError(parseError || 'No messages parsed from recording');
+          if (urlsExpired && !autoRefreshed.current) {
+            autoRefreshed.current = true;
+            if (await refreshFiles()) return;
+            if (cancelled) return;
+          } else {
+            setError(parseError || 'The recording is empty.');
+          }
           setLoading(false);
           return;
         }
 
-        engine.loadMessages(messages, currentDuration);
+        digestRef.current = buildReplayDigest(messages);
+        engine.loadMessages(messages, files.duration);
         setLoading(false);
 
-        // Apply first frame
-        engine.jump(0);
+        engine.jump(startAtMs ?? 0);
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -167,7 +185,39 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
       engine.clean();
       engineRef.current = null;
     };
-  }, [urls, currentStartTs, currentDuration, currentFileKey, trackerVersion, handleStateChange, callServerTool]);
+  }, [files, startAtMs, handleStateChange, callServerTool, refreshFiles]);
+
+  // Keep the recorded viewport fitted when the stage changes size (fullscreen, host resize).
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => engineRef.current?.refit());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  // Tell the model where the user is and what the recording shows there, so
+  // "what happened here?" has something to answer from. Sent when the player
+  // settles (loaded, paused, sought, finished), never per frame.
+  const settledTime = playback.playing ? null : Math.round(playback.time / 1000);
+  useEffect(() => {
+    if (!app?.updateModelContext || !playback.ready || settledTime === null) return;
+    const timer = setTimeout(() => {
+      const who = replay.user ? `, user ${replay.user}` : '';
+      const text =
+        `OpenReplay replay open: session ${sessionId} (project ${siteId}${who}).\n` +
+        describeMoment(digestRef.current, settledTime * 1000, playback.endTime) +
+        `\nget_session_details has the full event list for this session.`;
+      app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => { /* host without model context */ });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [app, playback.ready, playback.endTime, settledTime, sessionId, siteId, replay.user]);
+
+  // Leaving the replay (back to the list, another session) must not leave the model thinking it is still open.
+  useEffect(() => () => {
+    app?.updateModelContext?.({ content: [{ type: 'text', text: `OpenReplay replay of session ${sessionId} was closed.` }] })
+      ?.catch?.(() => {});
+  }, [app, sessionId]);
 
   // Track playing state in a ref so the IntersectionObserver callback reads
   // fresh values without re-registering the observer on every frame.
@@ -210,7 +260,20 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
 
   const handleTogglePlay = () => {
     pausedByScrollRef.current = false;
+    setStarted(true);
     engineRef.current?.togglePlay();
+  };
+
+  const handleAsk = () => {
+    engineRef.current?.pause();
+    app?.sendMessage({
+      role: 'user',
+      content: [{ type: 'text', text: `What happened around ${formatClock(playback.time)} in this session?` }],
+    }).catch(() => { /* host without message support */ });
+  };
+
+  const handleOpenExternal = () => {
+    if (replay.replayUrl) app?.openLink({ url: replay.replayUrl }).catch(() => {});
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -247,18 +310,29 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
   const handleToggleFullscreen = async () => {
     if (!app) return;
     try {
-      const newMode = isFullscreen ? 'inline' : 'fullscreen';
-      const result = await app.requestDisplayMode({ mode: newMode });
-      setIsFullscreen(result.mode === 'fullscreen');
+      const result = await app.requestDisplayMode({ mode: isFullscreen ? 'inline' : 'fullscreen' });
+      onDisplayMode(result.mode);
     } catch {
       // Host may not support fullscreen
     }
   };
 
+  const startedLabel = formatStarted(replay.startedAt);
+
   const progress = playback.endTime > 0 ? (playback.time / playback.endTime) * 100 : 0;
 
   return (
-    <div className="replay-container">
+    <div className={`replay-container${fill ? ' is-fullscreen' : ''}`}>
+      <div className="replay-header">
+        <span className="replay-header-user" title={replay.user}>{replay.user || 'Session'}</span>
+        {startedLabel && <span className="replay-header-meta">{startedLabel}</span>}
+        <span className="replay-header-meta replay-header-id" title={sessionId}>#{sessionId}</span>
+        {replay.replayUrl && (
+          <button type="button" className="replay-header-link" onClick={handleOpenExternal} title={replay.replayUrl}>
+            Open in OpenReplay
+          </button>
+        )}
+      </div>
       <div className="replay-screen">
         <div ref={containerRef} className="replay-view" />
         {/* Click-to-start overlay */}
@@ -278,25 +352,25 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
         {loading && (
           <div className="replay-loading">
             <div className="replay-spinner" />
-            <p>Loading session replay...</p>
+            <p>Loading session replay{loadProgress > 0 ? ` ${Math.round(loadProgress * 100)}%` : '...'}</p>
           </div>
         )}
-        {error && (
+        {started && playback.stalled && !loading && !error && (
+          <div className="replay-stalled">
+            <div className="replay-spinner" />
+          </div>
+        )}
+        {error && !loading && (
           <div className="replay-error">
-            {expired ? (
-              <>
-                <p>Session recording URLs have expired</p>
-                <button
-                  className="replay-retry-btn"
-                  onClick={handleRetry}
-                  disabled={retrying}
-                >
-                  {retrying ? 'Refreshing...' : 'Reload replay'}
-                </button>
-              </>
-            ) : (
-              <p>Failed to load replay: {error}</p>
-            )}
+            <p>Couldn't load the replay.</p>
+            <p className="replay-error-detail">{error}</p>
+            <button
+              className="replay-retry-btn"
+              onClick={handleRetry}
+              disabled={retrying}
+            >
+              {retrying ? 'Reloading...' : 'Reload replay'}
+            </button>
           </div>
         )}
       </div>
@@ -443,6 +517,15 @@ export default function SessionReplayView({ fileUrls, startTs, duration, session
               </svg>
             )}
             <span>Skip Inactivity</span>
+          </button>
+
+          <button
+            className="replay-ctrl-btn replay-ask-btn"
+            onClick={handleAsk}
+            disabled={!playback.ready}
+            title="Ask the assistant what happened at this moment"
+          >
+            <span>Ask about this moment</span>
           </button>
 
           {/* Back to session list */}

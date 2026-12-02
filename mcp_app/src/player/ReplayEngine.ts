@@ -272,6 +272,12 @@ export default class ReplayEngine {
     this.emitState();
   }
 
+  /** Fit the recorded viewport to the container again after it changed size. */
+  refit() {
+    const dimensions = this.screen.getLastDimensions();
+    if (dimensions) this.screen.scale(dimensions);
+  }
+
   clean() {
     cancelAnimationFrame(this.animFrameId);
     this.screen.clean();

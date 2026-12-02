@@ -1,29 +1,69 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { App } from '@modelcontextprotocol/ext-apps/react';
+
+export interface ReplayFiles {
+  fileUrls: string[];
+  startTs: number;
+  duration: number;
+  fileKey?: string;
+  trackerVersion?: string;
+}
+
+export interface ReplayData {
+  sessionId: string;
+  siteId: string;
+  /** Absent when the host didn't pass the result's _meta on; the view fetches them itself. */
+  files: ReplayFiles | null;
+  startAtMs?: number;
+  user?: string;
+  startedAt?: string;
+  replayUrl?: string;
+}
+
+export interface ViewError {
+  message: string;
+  nextStep?: string;
+  code?: string;
+  isAuth: boolean;
+}
 
 interface AppState {
   currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'session_replay' | 'idle';
   sessionListData: {
     sessions: any[];
     siteId: string;
+    total?: number;
+    startDate?: string;
+    endDate?: string;
   } | null;
   chartData: any | null;
   sankeyData: any | null;
   webVitalsData: any | null;
   tableChartData: any | null;
   funnelData: any | null;
-  replayData: {
-    fileUrls: string[];
-    startTs: number;
-    duration: number;
-    sessionId: string;
-    siteId: string;
-    fileKey?: string;
-    trackerVersion?: string;
-  } | null;
-  showAuthOverlay: boolean;
-  authError: string | null;
-  lastFailedRequest: (() => Promise<void>) | null;
+  replayData: ReplayData | null;
+  error: ViewError | null;
+  retry: (() => Promise<void>) | null;
+  /** Arguments of the call the host is running for this widget, until its result arrives. */
+  pendingInput: Record<string, unknown> | null;
+}
+
+const VIEW_BY_TYPE: Record<string, { view: AppState['currentView']; field: keyof AppState }> = {
+  chart: { view: 'chart', field: 'chartData' },
+  user_journey: { view: 'sankey', field: 'sankeyData' },
+  web_vitals: { view: 'web_vitals', field: 'webVitalsData' },
+  table_chart: { view: 'table_chart', field: 'tableChartData' },
+  funnel: { view: 'funnel', field: 'funnelData' },
+};
+
+function parseResult(result: any): any | null {
+  const text = result?.content?.find?.((c: any) => c?.type === 'text')?.text;
+  if (typeof text !== 'string') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 export function useOpenReplayApp() {
@@ -36,150 +76,95 @@ export function useOpenReplayApp() {
     tableChartData: null,
     funnelData: null,
     replayData: null,
-    showAuthOverlay: false,
-    authError: null,
-    lastFailedRequest: null,
+    error: null,
+    retry: null,
+    pendingInput: null,
   });
 
   // `retry` re-issues the call that produced this result. Only app-initiated
   // calls can supply one — host-driven results (ontoolresult) aren't ours to
   // replay — so it stays null for those and no stale retry is queued.
-  const handleToolResult = async (
+  const handleToolResult = useCallback((
     result: any,
-    app: App,
+    _app: App,
     retry?: () => Promise<void>,
   ) => {
-    try {
-      if (result.content?.[0]?.type === 'text') {
-        const data = JSON.parse(result.content[0].text);
+    const data = parseResult(result);
 
-        // Handle auth errors
-        if (data.type === 'error' && data.isAuthError) {
-          setState(prev => ({
-            ...prev,
-            showAuthOverlay: true,
-            authError: data.error,
-            lastFailedRequest: retry ?? null,
-          }));
-          return;
-        }
-
-        // Handle session list data
-        if (data.type === 'session_list') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'session_list',
-            sessionListData: {
-              sessions: data.sessions,
-              siteId: data.siteId,
-            },
-            showAuthOverlay: false,
-            authError: null,
-          }));
-
-          // Update model context
-          if (app.updateModelContext) {
-            const sessionSummary = data.sessions.map((s: any) =>
-              `- Session ${s.sessionId.slice(0, 8)}... by ${s.userId || s.userAnonymousId || 'Anonymous'} (${s.eventsCount || 0} events)`
-            ).join('\n');
-
-            await app.updateModelContext({
-              content: [{
-                type: 'text',
-                text: `Loaded ${data.sessions.length} recent sessions from site ${data.siteId}:\n${sessionSummary}`
-              }]
-            });
-          }
-        }
-
-        // Handle chart data
-        if (data.type === 'chart') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'chart',
-            chartData: data,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-        }
-
-        // Handle user journey (sankey) data
-        if (data.type === 'user_journey') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'sankey',
-            sankeyData: data,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-        }
-
-        // Handle web vitals data
-        if (data.type === 'web_vitals') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'web_vitals',
-            webVitalsData: data,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-        }
-
-        // Handle table chart data (top pages, browsers, countries, etc.)
-        if (data.type === 'table_chart') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'table_chart',
-            tableChartData: data,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-        }
-
-        // Handle funnel data
-        if (data.type === 'funnel') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'funnel',
-            funnelData: data,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-        }
-
-        // Handle session replay — pass mob file URLs to UI for direct fetch+parse
-        if (data.type === 'session_replay') {
-          setState(prev => ({
-            ...prev,
-            currentView: 'session_replay',
-            replayData: {
-              fileUrls: data.fileUrls,
-              startTs: data.startTs,
-              duration: data.duration,
-              sessionId: data.sessionId,
-              siteId: data.siteId,
-              fileKey: data.fileKey,
-              trackerVersion: data.trackerVersion,
-            },
-            showAuthOverlay: false,
-            authError: null,
-          }));
-
-          if (app.updateModelContext) {
-            await app.updateModelContext({
-              content: [{
-                type: 'text',
-                text: `Showing session replay for ${data.sessionId} (${Math.round(data.duration / 1000)}s duration)`
-              }]
-            });
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to parse tool result:', err);
-      throw err;
+    if (data?.type === 'error' || result?.isError) {
+      // Anything that failed says so in the widget; a silent failure reads as "still loading".
+      const fallback = result?.content?.find?.((c: any) => c?.type === 'text')?.text;
+      setState(prev => ({
+        ...prev,
+        error: {
+          message: data?.error || (typeof fallback === 'string' && fallback) || 'The request failed.',
+          nextStep: data?.nextStep,
+          code: data?.code,
+          isAuth: !!data?.isAuthError,
+        },
+        retry: retry ?? null,
+        pendingInput: null,
+      }));
+      return;
     }
-  };
+    if (!data) return;
+
+    if (data.type === 'session_list') {
+      setState(prev => ({
+        ...prev,
+        currentView: 'session_list',
+        sessionListData: {
+          sessions: data.sessions ?? [],
+          siteId: data.siteId,
+          total: data.total,
+          startDate: data.startDate,
+          endDate: data.endDate,
+        },
+        error: null,
+        retry: null,
+        pendingInput: null,
+      }));
+      return;
+    }
+
+    if (data.type === 'session_replay') {
+      // Signed URLs travel in the result's _meta so they stay out of the model's context.
+      const files: ReplayFiles | null = result?._meta?.replay?.fileUrls?.length
+        ? result._meta.replay
+        : data.fileUrls?.length
+          ? { fileUrls: data.fileUrls, startTs: data.startTs, duration: data.duration, fileKey: data.fileKey, trackerVersion: data.trackerVersion }
+          : null;
+      setState(prev => ({
+        ...prev,
+        currentView: 'session_replay',
+        replayData: {
+          sessionId: data.sessionId,
+          siteId: data.siteId,
+          files,
+          startAtMs: data.startAtMs,
+          user: data.user,
+          startedAt: data.startedAt,
+          replayUrl: data.replayUrl,
+        },
+        error: null,
+        retry: null,
+        pendingInput: null,
+      }));
+      return;
+    }
+
+    const target = VIEW_BY_TYPE[data.type];
+    if (target) {
+      setState(prev => ({
+        ...prev,
+        currentView: target.view,
+        [target.field]: data,
+        error: null,
+        retry: null,
+        pendingInput: null,
+      }));
+    }
+  }, []);
 
   return {
     state,
