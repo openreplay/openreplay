@@ -6,11 +6,14 @@ import {
   agentIssuesEnabled,
   agentTestsEnabled,
 } from 'App/utils/split-utils';
+
 interface Route {
   path: string;
   component: React.LazyExoticComponent<React.ComponentType<any>>;
   withId: boolean;
   canChangeId: boolean;
+  /** the <Route> path when it differs from `path`, which the site-id checks match on */
+  pattern?: string;
   /** read at render time, not at module scope — see saasRoutes below */
   enabled: () => boolean;
 }
@@ -25,6 +28,7 @@ export const smartIssueSession = (
 
 export const testAgents = () => '/test-agents';
 export const audits = () => '/audits';
+export const audit = (id: string = ':auditId') => `/audits/${id}`;
 
 const siteIdToUrl = (
   siteId: string | string[] | null | undefined = ':siteId',
@@ -87,6 +91,7 @@ const testAgentsRoutes: Route[] = [
 const auditsRoutes: Route[] = [
   {
     path: audits(),
+    pattern: audit(':auditId?'),
     component: React.lazy(() => import('Saas/audits/AuditsPage')),
     withId: true,
     canChangeId: true,

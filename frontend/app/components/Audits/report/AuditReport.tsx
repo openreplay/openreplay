@@ -35,7 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { SectionIcon } from '../SectionIcon';
 import { errorStatus } from '../api';
 import { CHAPTERS, reportLink } from '../model';
-import { useAuditReport } from '../queries';
+import { useAuditReport, useProjectId } from '../queries';
 import { ReportSlide } from './ReportSlide';
 import { addTextLayer } from './pdfText';
 import './report.css';
@@ -459,6 +459,7 @@ function SharePanel({
   slideName: string;
 }) {
   const { t } = useTranslation();
+  const projectId = useProjectId();
   const report = useCopy();
   const slide = useCopy();
   const rows = [
@@ -467,14 +468,14 @@ function SharePanel({
       copier: report,
       title: t('Copy link to the report'),
       hint: t('Opens on the cover'),
-      url: () => reportLink(auditId),
+      url: () => reportLink(projectId, auditId),
     },
     {
       key: 'slide',
       copier: slide,
       title: t('Copy link to this slide'),
       hint: `${pad2(index + 1)} · ${slideName}`,
-      url: () => reportLink(auditId, index + 1),
+      url: () => reportLink(projectId, auditId, index + 1),
     },
   ];
   return (

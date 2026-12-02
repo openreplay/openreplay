@@ -1,3 +1,5 @@
+import { audit, withSiteId } from 'App/saasComponents';
+
 import {
   ArtifactKind,
   Audit,
@@ -451,11 +453,15 @@ export const canEstimate = (draft: AuditDraft): boolean =>
   draft.scope === 'full' || draft.segmentIds.length > 0;
 
 /** The address that opens an audit's report; `slide` is 1-based. */
-export function reportLink(auditId: string, slide?: number): string {
-  const url = new URL(window.location.href);
-  url.hash = '';
-  url.search = '';
-  url.searchParams.set('audit', auditId);
+export function reportLink(
+  projectId: string,
+  auditId: string,
+  slide?: number,
+): string {
+  const url = new URL(
+    withSiteId(audit(encodeURIComponent(auditId)), projectId),
+    window.location.origin,
+  );
   if (slide != null) url.searchParams.set('slide', String(slide));
   return url.toString();
 }

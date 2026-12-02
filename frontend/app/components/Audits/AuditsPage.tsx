@@ -47,7 +47,8 @@ import { useTranslation } from 'react-i18next';
 import { useQueryParam } from 'App/components/Client/SmartTests/components/shared/useUrlState';
 import useDebouncedValue from 'App/hooks/useDebouncedValue';
 import { useStore } from 'App/mstore';
-import { useHistory } from 'App/routing';
+import { useHistory, useParams } from 'App/routing';
+import { audit, audits, withSiteId } from 'App/saasComponents';
 
 import AuditsFilterMenu, { useAuditFilters } from './AuditsFilterMenu';
 import NewAuditDrawer from './NewAuditDrawer';
@@ -112,7 +113,12 @@ function AuditsPage() {
   }, [pastEnd, total, pageSize]);
 
   const history = useHistory();
-  const [openId] = useQueryParam('audit');
+  const { siteId = projectId, auditId } = useParams<{
+    siteId?: string;
+    auditId?: string;
+  }>();
+  const openId = auditId ?? null;
+  const [legacyId] = useQueryParam('audit');
   const [slideParam, setSlide] = useQueryParam('slide');
   // kept out of the URL so a reload doesn't export again
   const [exportFor, setExportFor] = React.useState<string | null>(null);
@@ -121,12 +127,24 @@ function AuditsPage() {
   const setReport = (id: string | null) => {
     const params = new URLSearchParams(window.location.search);
     ['audit', 'slide', 'export'].forEach((k) => params.delete(k));
-    if (id) params.set('audit', id);
-    else setExportFor(null);
-    const to = { search: params.toString() };
+    if (!id) setExportFor(null);
+    const to = {
+      pathname: withSiteId(id ? audit(id) : audits(), siteId),
+      search: params.toString(),
+    };
     if (id) history.push(to);
     else history.replace(to);
   };
+  // links from before reports had their own path: ?audit=<id>
+  React.useEffect(() => {
+    if (!legacyId) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('audit');
+    history.replace({
+      pathname: withSiteId(audit(legacyId), siteId),
+      search: params.toString(),
+    });
+  }, [legacyId]);
   const [creating, setCreating] = React.useState(false);
   const [draftKey, setDraftKey] = React.useState(0);
   const [renaming, setRenaming] = React.useState<AuditItem | null>(null);
@@ -180,7 +198,7 @@ function AuditsPage() {
   };
 
   const copyLink = (a: AuditItem) =>
-    void copyWithToast(reportLink(a.id), t('Link copied'));
+    void copyWithToast(reportLink(projectId, a.id), t('Link copied'));
 
   const doRerun = (a: AuditItem) =>
     rerun.mutate(a.id, {
