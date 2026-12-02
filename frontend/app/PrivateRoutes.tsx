@@ -111,7 +111,7 @@ const SPOTS_LIST_PATH = routes.spotsList();
 const SPOT_PATH = routes.spot();
 
 const SAAS_ROUTES = saasRoutes.map((route) => ({
-  path: route.path,
+  path: route.pattern ?? route.path,
   enabled: route.enabled,
   Component: withSiteIdUpdater(route.component),
 }));
