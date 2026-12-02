@@ -63,6 +63,10 @@ processors:
           - merge_maps(log.attributes, log.body, "upsert") where IsMap(log.body)
       - context: log
         error_mode: ignore
+        statements:
+          - set(log.severity_number, SEVERITY_NUMBER_UNSPECIFIED) where log.severity_number > 24
+      - context: log
+        error_mode: ignore
         conditions:
           - severity_number == 0 and severity_text == ""
         statements:
@@ -93,20 +97,6 @@ processors:
           - set(log.severity_text, log.attributes["log.level"]) where
             log.severity_text == "" and IsString(log.attributes["log.level"])
             and Len(log.attributes["log.level"]) > 0
-          - set(log.severity_number, SEVERITY_NUMBER_FATAL) where
-            IsMatch(log.severity_text, "(?i)(alert|crit|emerg|fatal)")
-          - set(log.severity_number, SEVERITY_NUMBER_ERROR) where
-            IsMatch(log.severity_text, "(?i)(error|err)")
-          - set(log.severity_number, SEVERITY_NUMBER_WARN)  where
-            IsMatch(log.severity_text, "(?i)(warn|notice)")
-          - set(log.severity_number, SEVERITY_NUMBER_INFO)  where
-            IsMatch(log.severity_text, "(?i)(info)")
-          - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where
-            IsMatch(log.severity_text, "(?i)(debug|dbug)")
-          - set(log.severity_number, SEVERITY_NUMBER_TRACE) where
-            IsMatch(log.severity_text, "(?i)(trace)")
-          - set(log.severity_number, SEVERITY_NUMBER_INFO) where
-            log.severity_number == 0 and log.severity_text != ""
       - context: log
         error_mode: ignore
         conditions:
@@ -120,31 +110,43 @@ processors:
             "(?i)(?P<0>\\b(alert|crit|emerg|fatal|error|err|warn|notice|debug|dbug|trace))"))
           - set(log.severity_number, SEVERITY_NUMBER_FATAL) where
             IsMatch(log.cache["0"], "(?i)(alert|crit|emerg|fatal)")
-          - set(log.severity_text, "fatal") where log.severity_number ==
-            SEVERITY_NUMBER_FATAL
           - set(log.severity_number, SEVERITY_NUMBER_ERROR) where
             IsMatch(log.cache["0"], "(?i)(error|err)")
-          - set(log.severity_text, "error") where log.severity_number ==
-            SEVERITY_NUMBER_ERROR
           - set(log.severity_number, SEVERITY_NUMBER_WARN) where
             IsMatch(log.cache["0"], "(?i)(warn|notice)")
-          - set(log.severity_text, "warn") where log.severity_number ==
-            SEVERITY_NUMBER_WARN
           - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where
             IsMatch(log.cache["0"], "(?i)(debug|dbug)")
-          - set(log.severity_text, "debug") where log.severity_number ==
-            SEVERITY_NUMBER_DEBUG
           - set(log.severity_number, SEVERITY_NUMBER_TRACE) where
             IsMatch(log.cache["0"], "(?i)(trace)")
-          - set(log.severity_text, "trace") where log.severity_number ==
-            SEVERITY_NUMBER_TRACE
-          - set(log.severity_text, "info") where log.severity_number == 0
-          - set(log.severity_number, SEVERITY_NUMBER_INFO) where
-            log.severity_number == 0
+      # The number is the source of truth: it is inferred from the text when only the
+      # text was sent, and the text is rewritten to the canonical lowercase name of
+      # the number. A sent text that differs from it is kept in log.level.original.
       - context: log
         error_mode: ignore
         statements:
-          - set(log.severity_text, ConvertCase(log.severity_text, "lower"))
+          - set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\b(alert|crit|emerg|fatal)")
+          - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\berr")
+          - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\b(warn|notice)")
+          - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\binfo")
+          - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\b(debug|dbug)")
+          - set(log.severity_number, SEVERITY_NUMBER_TRACE) where log.severity_number == 0
+            and IsMatch(log.severity_text, "(?i)\\btrace")
+          - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_number == 0
+          - set(log.cache["severity"], ConvertCase(log.severity_text, "lower"))
+          - set(log.cache["severity"], "trace") where log.severity_number >= 1 and log.severity_number <= 4
+          - set(log.cache["severity"], "debug") where log.severity_number >= 5 and log.severity_number <= 8
+          - set(log.cache["severity"], "info") where log.severity_number >= 9 and log.severity_number <= 12
+          - set(log.cache["severity"], "warn") where log.severity_number >= 13 and log.severity_number <= 16
+          - set(log.cache["severity"], "error") where log.severity_number >= 17 and log.severity_number <= 20
+          - set(log.cache["severity"], "fatal") where log.severity_number >= 21 and log.severity_number <= 24
+          - set(log.attributes["log.level.original"], log.severity_text) where log.severity_text != ""
+            and ConvertCase(log.severity_text, "lower") != log.cache["severity"]
+          - set(log.severity_text, log.cache["severity"])
 
   batch:
     send_batch_size: 10000
