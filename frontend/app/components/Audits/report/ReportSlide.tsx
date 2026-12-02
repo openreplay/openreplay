@@ -385,64 +385,71 @@ function Rows({ rows, start = 0 }: { rows: ReportRow[]; start?: number }) {
               {done?.titles[i] ?? r.title}
             </span>
           );
+        const lead = r.mark != null || r.critical;
         return (
           <li
             key={`${r.title}-${i}`}
             className={`m-rep-s__row${issue ? ' is-issue' : ''}`}
           >
             <span className="in num">{pad2(start + i + 1)}</span>
-            <div>
-              <b className={`m-rep-s__rt${r.mono ? ' is-mono' : ''}`}>
-                {r.mark && <Mark mark={r.mark} />}
-                {r.critical && (
-                  <TriangleAlert
-                    className="m-rep-s__crit"
-                    size={18}
-                    role="img"
-                    aria-label="Flagged critical"
+            <div className={lead ? 'has-lead' : undefined}>
+              {lead && (
+                <span className="m-rep-s__lead">
+                  {r.mark && <Mark mark={r.mark} />}
+                  {r.critical && (
+                    <TriangleAlert
+                      className="m-rep-s__crit"
+                      size={18}
+                      role="img"
+                      aria-label="Flagged critical"
+                    />
+                  )}
+                </span>
+              )}
+              <div className="m-rep-s__rtext">
+                <b className={`m-rep-s__rt${r.mono ? ' is-mono' : ''}`}>
+                  {r.code ? (
+                    <span className={`m-rep-s__tc${r.wrap ? ' is-wrap' : ''}`}>
+                      {title}
+                      <Middle as="code" text={r.code} />
+                    </span>
+                  ) : (
+                    title
+                  )}
+                  {r.effort && <Effort n={r.effort} />}
+                  {r.tag && (
+                    <Chip
+                      kind="status"
+                      tone={
+                        r.tag.tone === 'bad'
+                          ? 'danger'
+                          : r.tag.tone === 'good'
+                            ? 'success'
+                            : 'neutral'
+                      }
+                    >
+                      {r.tag.text}
+                    </Chip>
+                  )}
+                </b>
+                {r.description &&
+                  (issue ? (
+                    <Tooltip title={r.description}>
+                      <p tabIndex={0}>{r.description}</p>
+                    </Tooltip>
+                  ) : (
+                    <p title={r.description} data-i={i}>
+                      {done?.texts[i] ?? r.description}
+                    </p>
+                  ))}
+                {r.lines?.map((l, k) => (
+                  <Line
+                    key={k}
+                    line={l}
+                    journeys={l.kind === 'impact' ? r.journeys : undefined}
                   />
-                )}
-                {r.code ? (
-                  <span className={`m-rep-s__tc${r.wrap ? ' is-wrap' : ''}`}>
-                    {title}
-                    <Middle as="code" text={r.code} />
-                  </span>
-                ) : (
-                  title
-                )}
-                {r.effort && <Effort n={r.effort} />}
-                {r.tag && (
-                  <Chip
-                    kind="status"
-                    tone={
-                      r.tag.tone === 'bad'
-                        ? 'danger'
-                        : r.tag.tone === 'good'
-                          ? 'success'
-                          : 'neutral'
-                    }
-                  >
-                    {r.tag.text}
-                  </Chip>
-                )}
-              </b>
-              {r.description &&
-                (issue ? (
-                  <Tooltip title={r.description}>
-                    <p tabIndex={0}>{r.description}</p>
-                  </Tooltip>
-                ) : (
-                  <p title={r.description} data-i={i}>
-                    {done?.texts[i] ?? r.description}
-                  </p>
                 ))}
-              {r.lines?.map((l, k) => (
-                <Line
-                  key={k}
-                  line={l}
-                  journeys={l.kind === 'impact' ? r.journeys : undefined}
-                />
-              ))}
+              </div>
             </div>
           </li>
         );
