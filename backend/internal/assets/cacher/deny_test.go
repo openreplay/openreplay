@@ -18,7 +18,7 @@ func newDenyCacher(t *testing.T, l *recLog, deny string) *cacher {
 		AssetsOrigin: "https://cdn.example", AssetsSizeLimit: 1 << 20, AssetsRetries: 1,
 		AssetsRetryBaseMs: 10, AssetsRetryMaxMs: 10, AssetsRetryHeapLimit: 10,
 		AssetsWorkerCount: 1, AssetsQueueSize: 4, AssetsPerHostLimit: 4, AssetsHTTPTimeout: 2,
-		AssetsDenyHosts: deny,
+		AssetsDenyHosts: deny, AssetsAllowPrivate: true, // httptest listens on 127.0.0.1
 	}, nopStore{}, assets.New("t"))
 	if err != nil {
 		t.Fatal(err)
