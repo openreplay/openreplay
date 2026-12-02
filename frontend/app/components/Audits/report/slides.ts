@@ -1457,7 +1457,7 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
   if (gaps.length || pg.length)
     notes.push([
       'Days with no sessions',
-      `${[pg.length ? `${pg.join(', ')} in this period` : '', gaps.length ? `${gaps.join(', ')} in the comparison period` : ''].filter(Boolean).join(' and ')} had no sessions, likely a recording gap. Totals such as sessions and users read ${gaps.length && !pg.length ? 'high' : 'low'} against it; rates and averages hardly move. Daily lines leave the day out.`,
+      `${[pg.length ? `${pg.join(', ')} in this period` : '', gaps.length ? `${gaps.join(', ')} in the comparison period` : ''].filter(Boolean).join(' and ')} had no sessions. Totals such as sessions and users read ${gaps.length && !pg.length ? 'high' : 'low'} against it; rates and averages hardly move. Daily lines leave the day out.`,
     ]);
   const aiParts = R.sections
     .filter(
