@@ -110,5 +110,33 @@ kafka_containers() {
 [[ $(kafka_containers --set kafkaMigration.enabled=false) -eq 0 ]] &&
   ok "e3/kafkaMigration.enabled=false skips kafka" || ko "e3/kafkaMigration.enabled=false still runs kafka"
 
+# (f) S3 endpoint per auth mode. With IAM roles (IRSA) endpoint and keys
+# are empty. AWS_ENDPOINT must stay empty then: aws-sdk-go v1 applies it to
+# the STS client too, so AssumeRoleWithWebIdentity hits S3 and gets 405.
+s3_env() {
+  or_render --set vault.enabled=true "$@" |
+    yq '(.spec.template.spec.containers[].env[]?, .spec.jobTemplate.spec.template.spec.containers[].env[]?)
+        | select(.name == "AWS_ENDPOINT" or .name == "S3_HOST" or .name == "ASSETS_ORIGIN")
+        | .name + "=" + (.value // "")' | grep =
+}
+irsa=(--set global.s3.endpoint= --set global.s3.accessKey= --set global.s3.secretKey=)
+out=$(s3_env "${irsa[@]}")
+bad=$(grep -E '^(AWS_ENDPOINT|S3_HOST)=.+' <<<"$out" | sort -u)
+[[ -n $out && -z $bad ]] && ok "f1/IRSA renders empty S3 endpoint" ||
+  ko "f1/IRSA renders S3 endpoint: $(tr '\n' ' ' <<<"$bad")"
+[[ $(grep -c '^ASSETS_ORIGIN=https://s3.us-east-1.amazonaws.com/sessions-assets$' <<<"$out") -ge 1 &&
+  $(grep -c '^ASSETS_ORIGIN=' <<<"$out") -eq $(grep -c '^ASSETS_ORIGIN=https://s3.us-east-1' <<<"$out") ]] &&
+  ok "f2/IRSA keeps regional ASSETS_ORIGIN" || ko "f2/IRSA ASSETS_ORIGIN: $(grep ASSETS <<<"$out" | sort -u | tr '\n' ' ')"
+vault=$(or_render --set vault.enabled=true --set global.enterpriseEditionLicense=x "${irsa[@]}" |
+  yq 'select(.kind == "Job") | .spec.template.spec.containers[] | select(.name == "vault-s3-upload") | .args[0] // .command[-1]')
+grep -q 'aws s3 cp' <<<"$vault" && ! grep -q -- '--endpoint \${AWS_ENDPOINT}' <<<"$vault" &&
+  ok "f3/IRSA vault upload skips empty --endpoint" || ko "f3/vault upload passes --endpoint unguarded"
+out=$(s3_env --set global.s3.endpoint=https://s3.example.com)
+[[ -z $(grep -E '^(AWS_ENDPOINT|S3_HOST)=' <<<"$out" | grep -v '=https://s3.example.com$') ]] &&
+  ok "f4/explicit endpoint passes through" || ko "f4/explicit endpoint not used everywhere"
+out=$(s3_env --set global.s3.endpoint= --set global.s3.accessKey=k --set global.s3.secretKey=s)
+[[ -z $(grep -E '^AWS_ENDPOINT=' <<<"$out" | grep -v '=https://s3.us-east-1.amazonaws.com$') ]] &&
+  ok "f5/static keys keep regional AWS_ENDPOINT" || ko "f5/static keys AWS_ENDPOINT changed"
+
 echo "---"
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

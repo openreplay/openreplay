@@ -35,12 +35,10 @@ ingress-nginx: &ingress-nginx
   {{- else -}}
     {{-  .Values.global.s3.endpoint -}}
   {{- end -}}
-{{/* Endpoint wil be empty if used with aws iam roles*/}}
 {{- else if and .Values.global.s3.accessKey .Values.global.s3.secretKey -}}
   {{- printf "https://s3.%s.amazonaws.com" .Values.global.s3.region -}}
-{{- else -}}
-  {{- printf "https://s3.%s.amazonaws.com" .Values.global.s3.region -}}
 {{- end -}}
+{{/* Empty with IAM roles (IRSA): aws-sdk-go v1 would send STS calls to it. */}}
 {{- end -}}
 
 {{/*

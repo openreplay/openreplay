@@ -556,7 +556,7 @@ spec:
         - |
           while true; do
           [[ -f /opt/openreplay/vault_creds.txt ]] && {
-            aws s3 cp --endpoint ${AWS_ENDPOINT} /opt/openreplay/vault_creds.txt s3://${VAULT_BUCKET}/vault/
+            aws s3 cp ${AWS_ENDPOINT:+--endpoint $AWS_ENDPOINT} /opt/openreplay/vault_creds.txt s3://${VAULT_BUCKET}/vault/
             exit 0
           } || {
             [[ -f /opt/openreplay/err.txt ]] && {
