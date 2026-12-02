@@ -139,6 +139,8 @@ export interface Audit {
   error?: string;
   health: number | null;
   notify: boolean;
+  /** Who gets the ready email; missing on older APIs. */
+  notifyUserIds?: number[];
   artifacts: Artifacts;
   createdAt: string;
   startedAt?: string | null;
@@ -207,17 +209,20 @@ export interface CreateAuditRequest {
   sections?: ChapterKey[];
   /** Optional for `type: analytics` (500 read when an AI section is chosen). */
   sampleSize?: SampleSize;
-  /** Defaults to false. */
+  /** Legacy: `true` emails the creator alone; ignored when `notifyUserIds` is sent. */
   notify?: boolean | null;
+  /** Users emailed when the report is ready (creator included), at most 20. */
+  notifyUserIds?: number[];
   /** Omitted = analytics. */
   type?: ReportType;
   inputs?: TypeInputs;
 }
 
-export interface PatchAuditRequest {
-  name?: string;
-  notify?: boolean;
-}
+/** The recipients go as `notifyUserIds` or the legacy `notify`, never both. */
+export type PatchAuditRequest = { name?: string } & (
+  | { notify?: boolean; notifyUserIds?: never }
+  | { notifyUserIds?: number[]; notify?: never }
+);
 
 export interface Estimate {
   /** null = the count could not be produced in time. */

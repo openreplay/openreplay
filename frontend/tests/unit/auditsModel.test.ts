@@ -4,11 +4,13 @@ import {
   ALL_CHAPTERS,
   AuditDraft,
   AuditItem,
+  MAX_RECIPIENTS,
   MAX_SEGMENTS,
   chapterOfGroup,
   chaptersOfSections,
   clampCustomRange,
   draftProblem,
+  eligibleTeammates,
   emptyDraft,
   orderChapters,
   rangeLabel,
@@ -124,6 +126,48 @@ describe('toCreateRequest', () => {
 
   it('sends notify off when the email is switched off', () => {
     expect(toCreateRequest(draft({ notify: false }), true).notify).toBe(false);
+  });
+
+  it('lists the creator first when teammates get the email too', () => {
+    const req = toCreateRequest(
+      draft({ creatorId: 7, alsoNotify: [12, 7, 30] }),
+      true,
+    );
+    expect(req.notifyUserIds).toEqual([7, 12, 30]);
+    expect(req.notify).toBe(true);
+  });
+
+  it('sends no recipients list without teammates, or with the email off', () => {
+    expect(
+      toCreateRequest(draft({ creatorId: 7 }), true).notifyUserIds,
+    ).toBeUndefined();
+    expect(
+      toCreateRequest(
+        draft({ creatorId: 7, alsoNotify: [12], notify: false }),
+        true,
+      ).notifyUserIds,
+    ).toBeUndefined();
+    // without the creator's id the list would leave them out
+    expect(
+      toCreateRequest(draft({ alsoNotify: [12] }), true).notifyUserIds,
+    ).toBeUndefined();
+  });
+
+  it('sends each recipient once', () => {
+    expect(
+      toCreateRequest(draft({ creatorId: 7, alsoNotify: [12, 12] }), true)
+        .notifyUserIds,
+    ).toEqual([7, 12]);
+  });
+
+  it('caps the recipients at the API limit', () => {
+    const many = Array.from({ length: 30 }, (_, i) => i + 100);
+    const ids = toCreateRequest(
+      draft({ creatorId: 7, alsoNotify: many }),
+      true,
+    ).notifyUserIds!;
+    expect(ids).toHaveLength(MAX_RECIPIENTS);
+    expect(ids[0]).toBe(7);
   });
 
   it('sends segments without the full-traffic filters', () => {
@@ -297,5 +341,79 @@ describe('AuditItem', () => {
     const ready = new AuditItem(audit({ status: 'ready', progress: 99 }));
     expect(ready.progress).toBe(100);
     expect(ready.canRerun).toBe(true);
+  });
+});
+
+describe('eligibleTeammates', () => {
+  const members = [
+    { userId: '7', name: 'Me', email: 'me@x.io', joined: true, roleId: 1 },
+    { userId: '12', name: 'Zoe', email: 'zoe@x.io', joined: true, roleId: 1 },
+    { userId: '13', name: 'Ann', email: 'ann@x.io', joined: true, roleId: 2 },
+    { userId: '14', name: 'Bob', email: 'bob@x.io', joined: true, roleId: 3 },
+    {
+      userId: '15',
+      name: 'Pending',
+      email: 'p@x.io',
+      joined: false,
+      roleId: 1,
+    },
+    { userId: '16', name: 'Nobody', email: 'n@x.io', joined: true, roleId: 9 },
+  ];
+  const roles = [
+    { roleId: 1, allProjects: true, permissions: ['AUDITS'] },
+    { roleId: 2, allProjects: false, projects: [65], permissions: ['AUDITS'] },
+    { roleId: 3, allProjects: false, projects: [65], permissions: [] },
+  ];
+  const ids = (list: { id: number }[]) => list.map((m) => m.id);
+
+  it('offers joined members whose role opens the project, minus the creator', () => {
+    expect(
+      ids(
+        eligibleTeammates(members, roles, {
+          me: 7,
+          projectId: '65',
+          enterprise: false,
+        }),
+      ),
+    ).toEqual([13, 14, 12]);
+  });
+
+  it('needs AUDITS on an enterprise plan', () => {
+    expect(
+      ids(
+        eligibleTeammates(members, roles, {
+          me: 7,
+          projectId: '65',
+          enterprise: true,
+        }),
+      ),
+    ).toEqual([13, 12]);
+  });
+
+  it('leaves out roles that list other projects', () => {
+    expect(
+      ids(
+        eligibleTeammates(members, roles, {
+          me: 7,
+          projectId: '66',
+          enterprise: false,
+        }),
+      ),
+    ).toEqual([12]);
+  });
+
+  it('leaves out members without a role, reads ids from id too', () => {
+    expect(
+      ids(
+        eligibleTeammates(
+          [
+            { id: 20, name: 'By id', email: 'i@x.io', joined: true, roleId: 1 },
+            { userId: 21, name: 'No role', email: 'r@x.io', joined: true },
+          ],
+          roles,
+          { me: 7, projectId: '65', enterprise: false },
+        ),
+      ),
+    ).toEqual([20]);
   });
 });

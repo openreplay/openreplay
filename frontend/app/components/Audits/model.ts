@@ -329,6 +329,9 @@ export interface AuditDraft {
   chapters: ChapterKey[];
   /** email the creator when the report is ready */
   notify: boolean;
+  /** teammates emailed along with the creator, while `notify` is on */
+  alsoNotify: number[];
+  creatorId?: number;
 }
 
 export const emptyDraft = (hasAi: boolean): AuditDraft => ({
@@ -339,7 +342,61 @@ export const emptyDraft = (hasAi: boolean): AuditDraft => ({
   periodDays: DEFAULT_PERIOD,
   chapters: usableChapters(hasAi),
   notify: true,
+  alsoNotify: [],
 });
+
+/** The API's cap on `notifyUserIds`, the creator included. */
+export const MAX_RECIPIENTS = 20;
+
+export interface Teammate {
+  id: number;
+  name: string;
+  email: string;
+}
+
+interface MemberRow {
+  userId?: string | number;
+  id?: string | number;
+  name?: string;
+  email?: string;
+  joined?: boolean;
+  roleId?: string | number | null;
+}
+
+interface RoleRow {
+  roleId: string | number;
+  permissions?: string[];
+  allProjects?: boolean;
+  projects?: Array<string | number>;
+}
+
+/**
+ * Who POST /audits accepts in `notifyUserIds` besides the creator: joined members with an
+ * email whose role covers the project and, on an enterprise plan, holds AUDITS.
+ */
+export function eligibleTeammates(
+  members: MemberRow[],
+  roles: RoleRow[],
+  ctx: { me: number; projectId: string | number; enterprise: boolean },
+): Teammate[] {
+  const roleOf = new Map(roles.map((r) => [String(r.roleId), r]));
+  const allowed = (m: MemberRow) => {
+    const role = roleOf.get(String(m.roleId));
+    if (!role) return false;
+    const covers =
+      role.allProjects ||
+      (role.projects ?? []).some((p) => String(p) === String(ctx.projectId));
+    return (
+      covers && (!ctx.enterprise || !!role.permissions?.includes('AUDITS'))
+    );
+  };
+  return members
+    .map((m) => ({ ...m, id: Number(m.userId ?? m.id) }))
+    .filter((m) => m.joined && m.email && m.id && m.id !== ctx.me)
+    .filter(allowed)
+    .map((m) => ({ id: m.id, name: m.name || m.email || '', email: m.email! }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** The analytics report; also the estimate's body. */
 export function toCreateRequest(
@@ -348,11 +405,19 @@ export function toCreateRequest(
 ): CreateAuditRequest {
   const segments = draft.scope === 'segments';
   const filters = segments ? [] : draft.filters;
+  // without teammates the legacy flag alone emails the creator
+  const also =
+    draft.notify && draft.creatorId && draft.alsoNotify.length
+      ? [...new Set(draft.alsoNotify)].filter((id) => id !== draft.creatorId)
+      : [];
   return {
     name: draft.name.trim() || undefined,
     type: 'analytics',
     periodDays: draft.periodDays,
     notify: draft.notify,
+    notifyUserIds: also.length
+      ? [draft.creatorId!, ...also].slice(0, MAX_RECIPIENTS)
+      : undefined,
     segmentIds:
       segments && draft.segmentIds.length
         ? draft.segmentIds.slice(0, MAX_SEGMENTS)
