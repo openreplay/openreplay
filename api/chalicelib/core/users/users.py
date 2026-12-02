@@ -1,18 +1,20 @@
 import json
+import logging
 import secrets
 from typing import Optional
 
+from cachetools import TTLCache, cached
 from decouple import config
 from pydantic import BaseModel, model_validator
 
 import schemas
 from chalicelib.core import authorizers
+from chalicelib.core.mcp import authorizers as mcp_authorizers
 from chalicelib.core import spot
-from chalicelib.utils import helper
-from chalicelib.utils import pg_client
+from chalicelib.utils import helper, pg_client
 from chalicelib.utils.TimeUTC import TimeUTC
-from cachetools import TTLCache, cached
 
+logger = logging.getLogger(__name__)
 AUDIENCE = "front:OpenReplay"
 
 
@@ -23,17 +25,20 @@ def __generate_invitation_token():
 def generate_new_invitation(user_id):
     invitation_token = __generate_invitation_token()
     with pg_client.PostgresClient() as cur:
-        query = cur.mogrify(""" \
-                            UPDATE public.basic_authentication
-                            SET invitation_token     = %(invitation_token)s,
-                                invited_at           = timezone('utc'::text, now()),
-                                change_pwd_expire_at = NULL,
-                                change_pwd_token     = NULL
-                            WHERE user_id = %(user_id)s RETURNING invitation_token;""",
-                            {"user_id": user_id, "invitation_token": invitation_token})
-        cur.execute(
-            query
+        query = cur.mogrify(
+            # @formatter:off
+            """ \
+            UPDATE public.basic_authentication
+            SET invitation_token     = %(invitation_token)s,
+                invited_at           = timezone('utc'::text, now()),
+                change_pwd_expire_at = NULL,
+                change_pwd_token     = NULL
+            WHERE user_id = %(user_id)s 
+            RETURNING invitation_token;""",
+            # @formatter:on
+            {"user_id": user_id, "invitation_token": invitation_token}
         )
+        cur.execute(query)
         return __get_invitation_link(cur.fetchone().pop("invitation_token"))
 
 
@@ -56,18 +61,22 @@ def update(tenant_id, user_id, changes, output=True):
 
     with pg_client.PostgresClient() as cur:
         if len(sub_query_users) > 0:
-            query = cur.mogrify(f"""\
-                            UPDATE public.users
-                            SET {" ,".join(sub_query_users)}
-                            WHERE users.user_id = %(user_id)s;""",
-                                {"user_id": user_id, **changes})
+            query = cur.mogrify(
+                f"""\
+                UPDATE public.users
+                SET {" ,".join(sub_query_users)}
+                WHERE users.user_id = %(user_id)s;""",
+                {"user_id": user_id, **changes}
+            )
             cur.execute(query)
         if len(sub_query_bauth) > 0:
-            query = cur.mogrify(f"""\
-                            UPDATE public.basic_authentication
-                            SET {" ,".join(sub_query_bauth)}
-                            WHERE basic_authentication.user_id = %(user_id)s;""",
-                                {"user_id": user_id, **changes})
+            query = cur.mogrify(
+                f"""\
+                UPDATE public.basic_authentication
+                SET {" ,".join(sub_query_bauth)}
+                WHERE basic_authentication.user_id = %(user_id)s;""",
+                {"user_id": user_id, **changes}
+            )
             cur.execute(query)
     if not output:
         return None
@@ -81,14 +90,14 @@ def __get_invitation_link(invitation_token):
 def allow_password_change(user_id, delta_min=10):
     pass_token = secrets.token_urlsafe(8)
     with pg_client.PostgresClient() as cur:
-        query = cur.mogrify(f"""UPDATE public.basic_authentication 
-                                SET change_pwd_expire_at =  timezone('utc'::text, now()+INTERVAL '%(delta)s MINUTES'),
-                                    change_pwd_token = %(pass_token)s
-                                WHERE user_id = %(user_id)s""",
-                            {"user_id": user_id, "delta": delta_min, "pass_token": pass_token})
-        cur.execute(
-            query
+        query = cur.mogrify(
+            """UPDATE public.basic_authentication
+               SET change_pwd_expire_at = timezone('utc'::text, now() + INTERVAL '%(delta)s MINUTES'),
+                   change_pwd_token     = %(pass_token)s
+               WHERE user_id = %(user_id)s""",
+            {"user_id": user_id, "delta": delta_min, "pass_token": pass_token}
         )
+        cur.execute(query)
     return pass_token
 
 
@@ -100,21 +109,23 @@ def get_user(user_id, tenant_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        users.user_id,
-                        email, 
-                        role, 
-                        users.name,
-                        (CASE WHEN role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                        (CASE WHEN role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                        (CASE WHEN role = 'member' THEN TRUE ELSE FALSE END) AS member,
-                        TRUE AS has_password,
-                        settings
-                    FROM public.users  
-                    WHERE users.user_id = %(userId)s
-                     AND deleted_at IS NULL
-                    LIMIT 1;""",
-                {"userId": user_id})
+                # @formatter:off
+                """SELECT users.user_id,
+                          1 AS tenant_id,
+                          email,
+                          role,
+                          users.name,
+                          (CASE WHEN role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
+                          (CASE WHEN role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
+                          (CASE WHEN role = 'member' THEN TRUE ELSE FALSE END) AS member,
+                          TRUE AS has_password,
+                          settings
+                   FROM public.users
+                   WHERE users.user_id = %(userId)s
+                     AND users.deleted_at IS NULL
+                   LIMIT 1;""",
+                {"userId": user_id}
+            )
         )
         r = cur.fetchone()
         result = helper.dict_to_camel_case(r)
@@ -130,36 +141,14 @@ def generate_new_api_key(user_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
+                # @formatter:off
                 f"""UPDATE public.users
                     SET api_key=generate_api_key(20)
                     WHERE users.user_id = %(userId)s
                             AND deleted_at IS NULL
                     RETURNING api_key;""",
+                # @formatter:on
                 {"userId": user_id})
-        )
-        r = cur.fetchone()
-    return helper.dict_to_camel_case(r)
-
-
-def get_by_email_only(email):
-    with pg_client.PostgresClient() as cur:
-        cur.execute(
-            cur.mogrify(
-                f"""SELECT 
-                        users.user_id,
-                        1 AS tenant_id,
-                        users.email, 
-                        users.role, 
-                        users.name,
-                        (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                        (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                        (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
-                        TRUE AS has_password
-                    FROM public.users LEFT JOIN public.basic_authentication ON users.user_id=basic_authentication.user_id
-                    WHERE users.email = %(email)s                     
-                     AND users.deleted_at IS NULL
-                    LIMIT 1;""",
-                {"email": email})
         )
         r = cur.fetchone()
     return helper.dict_to_camel_case(r)
@@ -169,23 +158,27 @@ def get_member(tenant_id, user_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        users.user_id,
-                        users.email, 
-                        users.role, 
-                        users.name, 
-                        users.created_at,
-                        (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                        (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                        (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
-                        DATE_PART('day',timezone('utc'::text, now()) \
-                            - COALESCE(basic_authentication.invited_at,'2000-01-01'::timestamp ))>=1 AS expired_invitation,
-                        basic_authentication.password IS NOT NULL AS joined,
-                        invitation_token
-                    FROM public.users LEFT JOIN public.basic_authentication ON users.user_id=basic_authentication.user_id 
-                    WHERE users.deleted_at IS NULL AND users.user_id=%(user_id)s
-                    ORDER BY name, user_id""",
-                {"user_id": user_id})
+                # @formatter:off
+                """SELECT users.user_id,
+                          users.email,
+                          users.role,
+                          users.name,
+                          users.created_at,
+                          (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END) AS super_admin,
+                          (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END) AS admin,
+                          (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
+                          DATE_PART('day', timezone('utc'::text, now()) \
+                              - COALESCE(basic_authentication.invited_at, '2000-01-01'::timestamp)) >=1 AS expired_invitation,
+                          invitation_token,
+                          basic_authentication.password IS NOT NULL AS joined
+                   FROM public.users
+                            LEFT JOIN public.basic_authentication ON users.user_id = basic_authentication.user_id
+                   WHERE users.deleted_at IS NULL
+                     AND users.user_id = %(user_id)s
+                   ORDER BY name, user_id""",
+                # @formatter:on
+                {"user_id": user_id}
+            )
         )
         u = helper.dict_to_camel_case(cur.fetchone())
         if u:
@@ -202,22 +195,27 @@ def get_member(tenant_id, user_id):
 def get_members(tenant_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
-            f"""SELECT 
-                        users.user_id,
-                        users.email, 
-                        users.role, 
-                        users.name, 
-                        users.created_at,
-                        (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                        (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                        (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
-                        DATE_PART('day',timezone('utc'::text, now()) \
-                            - COALESCE(basic_authentication.invited_at,'2000-01-01'::timestamp ))>=1 AS expired_invitation,
-                        basic_authentication.password IS NOT NULL AS joined,
-                        invitation_token
-                    FROM public.users LEFT JOIN public.basic_authentication ON users.user_id=basic_authentication.user_id 
-                    WHERE users.deleted_at IS NULL
-                    ORDER BY name, user_id"""
+            cur.mogrify(
+                # @formatter:off
+                """SELECT users.user_id,
+                          users.email,
+                          users.role,
+                          users.name,
+                          users.created_at,
+                          (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
+                          (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
+                          (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
+                          DATE_PART('day',timezone('utc'::text, now()) \
+                              - COALESCE(basic_authentication.invited_at,'2000-01-01'::timestamp ))>=1 AS expired_invitation,
+                          basic_authentication.password IS NOT NULL AS joined,
+                          invitation_token
+                   FROM public.users
+                            LEFT JOIN public.basic_authentication ON users.user_id = basic_authentication.user_id
+                   WHERE users.deleted_at IS NULL
+                   ORDER BY name, user_id""",
+                # @formatter:on
+                {},
+            )
         )
         r = cur.fetchall()
         if len(r):
@@ -245,7 +243,8 @@ def change_password(tenant_id, user_id, email, old_password, new_password):
         return {"errors": ["wrong password"]}
     changes = {"password": new_password}
     user = update(tenant_id=tenant_id, user_id=user_id, changes=changes)
-    r = authenticate(user['email'], new_password)
+    mcp_authorizers.logout(user_id=user_id)
+    r = authenticate(user["email"], new_password)
 
     return {
         "jwt": r.pop("jwt"),
@@ -260,8 +259,8 @@ def change_password(tenant_id, user_id, email, old_password, new_password):
 def set_password_invitation(user_id, new_password):
     changes = {"password": new_password}
     user = update(tenant_id=-1, user_id=user_id, changes=changes)
-    r = authenticate(user['email'], new_password)
-
+    r = authenticate(user["email"], new_password)
+    mcp_authorizers.logout(user_id=user_id)
     return {
         "jwt": r.pop("jwt"),
         "refreshToken": r.pop("refreshToken"),
@@ -277,31 +276,55 @@ def email_exists(email):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        count(user_id)                        
-                    FROM public.users
-                    WHERE
-                     email = %(email)s
+                # @formatter:off
+                """SELECT count(user_id)
+                   FROM public.users
+                   WHERE email = %(email)s
                      AND deleted_at IS NULL
+                   LIMIT 1;""",
+                # @formatter:on
+                {"email": email}
+            )
+        )
+        r = cur.fetchone()
+    return r["count"] > 0
+
+
+def get_by_email_only(email):
+    with pg_client.PostgresClient() as cur:
+        cur.execute(
+            cur.mogrify(
+                f"""SELECT 
+                        users.user_id,
+                        1 AS tenant_id,
+                        users.email, 
+                        users.role, 
+                        users.name,
+                        (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
+                        (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
+                        (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member,
+                        TRUE AS has_password
+                    FROM public.users LEFT JOIN public.basic_authentication ON users.user_id=basic_authentication.user_id
+                    WHERE users.email = %(email)s                     
+                     AND users.deleted_at IS NULL
                     LIMIT 1;""",
                 {"email": email})
         )
         r = cur.fetchone()
-    return r["count"] > 0
+    return helper.dict_to_camel_case(r)
 
 
 def get_deleted_user_by_email(email):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        *                        
-                    FROM public.users
-                    WHERE
-                     email = %(email)s
+                """SELECT *
+                   FROM public.users
+                   WHERE email = %(email)s
                      AND deleted_at NOTNULL
                     LIMIT 1;""",
-                {"email": email})
+                {"email": email},
+            )
         )
         r = cur.fetchone()
     return helper.dict_to_camel_case(r)
@@ -311,8 +334,7 @@ def get_by_invitation_token(token, pass_token=None):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        *,
+                f"""SELECT *,
                         DATE_PART('day',timezone('utc'::text, now()) \
                             - COALESCE(basic_authentication.invited_at,'2000-01-01'::timestamp ))>=1 AS expired_invitation,
                         change_pwd_expire_at <= timezone('utc'::text, now()) AS expired_change,
@@ -320,7 +342,8 @@ def get_by_invitation_token(token, pass_token=None):
                     FROM public.users INNER JOIN public.basic_authentication USING(user_id)
                     WHERE invitation_token = %(token)s {"AND change_pwd_token = %(pass_token)s" if pass_token else ""}
                     LIMIT 1;""",
-                {"token": token, "pass_token": pass_token})
+                {"token": token, "pass_token": pass_token},
+            )
         )
         r = cur.fetchone()
     return helper.dict_to_camel_case(r)
@@ -329,12 +352,16 @@ def get_by_invitation_token(token, pass_token=None):
 def auth_exists(user_id, jwt_iat, skip_iat: bool = False) -> bool:
     with pg_client.PostgresClient() as cur:
         cur.execute(
-            cur.mogrify(f"""SELECT user_id, EXTRACT(epoch FROM jwt_iat)::BIGINT AS jwt_iat 
-                            FROM public.users  
-                            WHERE user_id = %(userId)s 
-                                AND deleted_at IS NULL
-                            LIMIT 1;""",
-                        {"userId": user_id})
+            cur.mogrify(
+                # @formatter:off
+                """SELECT user_id,
+                          EXTRACT(epoch FROM jwt_iat)::BIGINT AS jwt_iat,
+                   FROM public.users
+                   WHERE user_id = %(userId)s
+                     AND deleted_at IS NULL
+                   LIMIT 1;""",
+                # @formatter:on
+                {"userId": user_id})
         )
         r = cur.fetchone()
     return r is not None \
@@ -390,21 +417,25 @@ class RefreshSpotJWTs(FullLoginJWTs):
 
 def change_jwt_iat_jti(user_id):
     with pg_client.PostgresClient() as cur:
-        query = cur.mogrify(f"""UPDATE public.users
-                                SET jwt_iat = timezone('utc'::text, now()-INTERVAL '10s'),
-                                    jwt_refresh_jti = 0, 
-                                    jwt_refresh_iat = timezone('utc'::text, now()-INTERVAL '10s'),
-                                    spot_jwt_iat = timezone('utc'::text, now()-INTERVAL '10s'),
-                                    spot_jwt_refresh_jti = 0, 
-                                    spot_jwt_refresh_iat = timezone('utc'::text, now()-INTERVAL '10s')
-                                WHERE user_id = %(user_id)s 
-                                RETURNING EXTRACT (epoch FROM jwt_iat)::BIGINT AS jwt_iat, 
-                                          jwt_refresh_jti, 
-                                          EXTRACT (epoch FROM jwt_refresh_iat)::BIGINT AS jwt_refresh_iat,
-                                          EXTRACT (epoch FROM spot_jwt_iat)::BIGINT AS spot_jwt_iat, 
-                                          spot_jwt_refresh_jti, 
-                                          EXTRACT (epoch FROM spot_jwt_refresh_iat)::BIGINT AS spot_jwt_refresh_iat;""",
-                            {"user_id": user_id})
+        query = cur.mogrify(
+            # @formatter:off
+            """UPDATE public.users
+               SET jwt_iat              = timezone('utc'::text, now() - INTERVAL '10s'),
+                   jwt_refresh_jti      = 0,
+                   jwt_refresh_iat      = timezone('utc'::text, now() - INTERVAL '10s'),
+                   spot_jwt_iat         = timezone('utc'::text, now() - INTERVAL '10s'),
+                   spot_jwt_refresh_jti = 0,
+                   spot_jwt_refresh_iat = timezone('utc'::text, now() - INTERVAL '10s')
+               WHERE user_id = %(user_id)s 
+               RETURNING EXTRACT (epoch FROM jwt_iat)::BIGINT AS jwt_iat,
+                         jwt_refresh_jti,
+                         EXTRACT (epoch FROM jwt_refresh_iat)::BIGINT AS jwt_refresh_iat,
+                         EXTRACT (epoch FROM spot_jwt_iat)::BIGINT AS spot_jwt_iat,
+                         spot_jwt_refresh_jti,
+                         EXTRACT (epoch FROM spot_jwt_refresh_iat)::BIGINT AS spot_jwt_refresh_iat;""",
+            # @formatter:on
+            {"user_id": user_id},
+        )
         cur.execute(query)
         row = cur.fetchone()
         return FullLoginJWTs(**row)
@@ -412,14 +443,16 @@ def change_jwt_iat_jti(user_id):
 
 def refresh_jwt_iat_jti(user_id):
     with pg_client.PostgresClient() as cur:
-        query = cur.mogrify(f"""UPDATE public.users
-                                SET jwt_iat = timezone('utc'::text, now()-INTERVAL '10s'),
-                                    jwt_refresh_jti = jwt_refresh_jti + 1 
-                                WHERE user_id = %(user_id)s 
-                                RETURNING EXTRACT (epoch FROM jwt_iat)::BIGINT AS jwt_iat, 
-                                          jwt_refresh_jti, 
-                                          EXTRACT (epoch FROM jwt_refresh_iat)::BIGINT AS jwt_refresh_iat;""",
-                            {"user_id": user_id})
+        query = cur.mogrify(
+            """UPDATE public.users
+               SET jwt_iat         = timezone('utc'::text, now() - INTERVAL '10s'),
+                   jwt_refresh_jti = jwt_refresh_jti + 1
+               WHERE user_id = %(user_id)s RETURNING EXTRACT (epoch FROM jwt_iat)::BIGINT AS jwt_iat,
+                         jwt_refresh_jti,
+                         EXTRACT (epoch FROM jwt_refresh_iat)::BIGINT AS jwt_refresh_iat;""",
+            # @formatter:on
+            {"user_id": user_id},
+        )
         cur.execute(query)
         row = cur.fetchone()
         return RefreshLoginJWTs(**row)
@@ -428,20 +461,25 @@ def refresh_jwt_iat_jti(user_id):
 def authenticate(email, password, for_change_password=False) -> dict | None:
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(
-            f"""SELECT 
-                    users.user_id,
-                    1 AS tenant_id,
-                    users.role,
-                    users.name,
-                    (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                    (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                    (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member
-                FROM public.users INNER JOIN public.basic_authentication USING(user_id)
-                WHERE users.email = %(email)s 
-                    AND basic_authentication.password = crypt(%(password)s, basic_authentication.password)
-                    AND basic_authentication.user_id = (SELECT su.user_id FROM public.users AS su WHERE su.email=%(email)s AND su.deleted_at IS NULL LIMIT 1)
-                LIMIT 1;""",
-            {"email": email, "password": password})
+            # @formatter:off
+            """SELECT users.user_id,
+                      1                                                          AS tenant_id,
+                      users.role,
+                      users.name,
+                      (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
+                      (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
+                      (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member
+               FROM public.users
+                        INNER JOIN public.basic_authentication USING (user_id)
+               WHERE users.email = %(email)s
+                 AND basic_authentication.password = crypt(%(password)s, basic_authentication.password)
+                 AND basic_authentication.user_id =
+                     (SELECT su.user_id FROM public.users AS su WHERE su.email = %(email)s AND su.deleted_at IS NULL
+                   LIMIT 1)
+                   LIMIT 1;""",
+            # @formatter:on
+            {"email": email, "password": password}
+        )
 
         cur.execute(query)
         r = cur.fetchone()
@@ -489,41 +527,27 @@ def logout(user_id: int):
                    spot_jwt_refresh_jti = NULL,
                    spot_jwt_refresh_iat = NULL
                WHERE user_id = %(user_id)s;""",
-            {"user_id": user_id})
+            {"user_id": user_id}
+        )
         cur.execute(query)
 
 
 def refresh(user_id: int, tenant_id: int = -1) -> dict:
     j = refresh_jwt_iat_jti(user_id=user_id)
     return {
-        "jwt": authorizers.generate_jwt(user_id=user_id, tenant_id=tenant_id, iat=j.jwt_iat,
-                                        aud=AUDIENCE),
-        "refreshToken": authorizers.generate_jwt_refresh(user_id=user_id, tenant_id=tenant_id, iat=j.jwt_refresh_iat,
-                                                         aud=AUDIENCE, jwt_jti=j.jwt_refresh_jti),
-        "refreshTokenMaxAge": config("JWT_REFRESH_EXPIRATION", cast=int) - (j.jwt_iat - j.jwt_refresh_iat),
+        "jwt": authorizers.generate_jwt(
+            user_id=user_id, tenant_id=tenant_id, iat=j.jwt_iat, aud=AUDIENCE
+        ),
+        "refreshToken": authorizers.generate_jwt_refresh(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            iat=j.jwt_refresh_iat,
+            aud=AUDIENCE,
+            jwt_jti=j.jwt_refresh_jti
+        ),
+        "refreshTokenMaxAge": config("JWT_REFRESH_EXPIRATION", cast=int)
+                              - (j.jwt_iat - j.jwt_refresh_iat),
     }
-
-
-def get_user_role(tenant_id, user_id):
-    with pg_client.PostgresClient() as cur:
-        cur.execute(
-            cur.mogrify(
-                f"""SELECT 
-                        users.user_id,
-                        users.email, 
-                        users.role, 
-                        users.name, 
-                        users.created_at,
-                        (CASE WHEN users.role = 'owner' THEN TRUE ELSE FALSE END)  AS super_admin,
-                        (CASE WHEN users.role = 'admin' THEN TRUE ELSE FALSE END)  AS admin,
-                        (CASE WHEN users.role = 'member' THEN TRUE ELSE FALSE END) AS member
-                    FROM public.users 
-                    WHERE users.deleted_at IS NULL 
-                        AND users.user_id=%(user_id)s
-                    LIMIT 1""",
-                {"user_id": user_id})
-        )
-        return helper.dict_to_camel_case(cur.fetchone())
 
 
 def get_user_settings(user_id):
@@ -531,13 +555,15 @@ def get_user_settings(user_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""SELECT 
-                        settings
-                    FROM public.users 
-                    WHERE users.deleted_at IS NULL 
-                        AND users.user_id=%(user_id)s
-                    LIMIT 1""",
-                {"user_id": user_id})
+                # @formatter:off
+                """SELECT settings
+                   FROM public.users
+                   WHERE users.deleted_at IS NULL
+                     AND users.user_id = %(user_id)s 
+                   LIMIT 1""",
+                # @formatter:on
+                {"user_id": user_id},
+            )
         )
         return helper.dict_to_camel_case(cur.fetchone())
 
@@ -573,11 +599,14 @@ def update_user_settings(user_id, settings):
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""UPDATE public.users
-                    SET settings = %(settings)s
-                    WHERE users.user_id = %(user_id)s
-                            AND deleted_at IS NULL
-                    RETURNING settings;""",
-                {"user_id": user_id, "settings": json.dumps(settings)})
+                # @formatter:off
+                """UPDATE public.users
+                   SET settings = %(settings)s
+                   WHERE users.user_id = %(user_id)s
+                     AND deleted_at IS NULL 
+                   RETURNING settings;""",
+                # @formatter:on
+                {"user_id": user_id, "settings": json.dumps(settings)},
+            )
         )
         return helper.dict_to_camel_case(cur.fetchone())

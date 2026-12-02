@@ -195,7 +195,7 @@ Pipfile.lock
 /chalicelib/core/issue_tracking/*
 /chalicelib/core/jobs.py
 /chalicelib/core/log_tools/*
-/chalicelib/core/mcp/__init__.py
+/chalicelib/core/mcp/authorizers.py
 /chalicelib/core/mcp/tracer.py
 /chalicelib/core/mobile.py
 /chalicelib/core/saved_search.py
@@ -254,3 +254,4 @@ Pipfile.lock
 /chalicelib/core/errors/
 /chalicelib/core/notes.py
 /chalicelib/utils/log.py
+/chalicelib/core/users/users.py
