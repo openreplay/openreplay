@@ -32,10 +32,38 @@
       "description": "JS dependencies: security fixes only, no routine update PRs.",
       "matchManagers": ["npm"],
       "enabled": false
-    }
+    },
+    {
+      "description": "One PR per area and base branch instead of one per dependency. Files outside the areas below go to misc.",
+      "matchFileNames": ["**"],
+      "groupName": "misc"
+    },
+    { "matchFileNames": ["frontend/**", "player/**"], "groupName": "frontend", "addLabels": ["frontend"] },
+    { "matchFileNames": ["tracker/**", "networkProxy/**", "snippet/**"], "groupName": "tracker", "addLabels": ["tracker"] },
+    { "matchFileNames": ["spot/**"], "groupName": "spot", "addLabels": ["spot"] },
+    { "matchFileNames": ["mcp_app/**"], "groupName": "mcp", "addLabels": ["mcp"] },
+    {
+      "matchFileNames": ["assist/**", "assist-server/**", "ee/assist/**", "ee/assist-server/**", "sourcemapreader/**", "sourcemap-uploader/**"],
+      "groupName": "node",
+      "addLabels": ["node"]
+    },
+    {
+      "matchFileNames": ["api/**", "ee/api/**", "ee/connectors/**", "ee/intelligent_search/**", "ee/recommendation/**"],
+      "groupName": "python",
+      "addLabels": ["python"]
+    },
+    { "matchFileNames": ["backend/**", "ee/backend/**"], "groupName": "go", "addLabels": ["go"] },
+    {
+      "matchFileNames": ["scripts/**", "min-stack/**", "otel-collector/**", ".oss-scanner/**"],
+      "groupName": "infra",
+      "addLabels": ["infra"]
+    },
+    { "matchFileNames": [".github/**"], "groupName": "ci", "addLabels": ["ci"] }
   ],
   "vulnerabilityAlerts": {
+    "description": "Security fixes are grouped per area too; the area is the label added by the matching rule above.",
     "enabled": true,
-    "labels": ["security"]
+    "labels": ["security"],
+    "groupName": "{{#if addLabels}}{{{lookup addLabels 0}}}{{else}}misc{{/if}} security fixes"
   }
 }
