@@ -2,8 +2,7 @@ import json
 import logging
 from typing import Callable
 
-from fastapi import HTTPException, Depends
-from fastapi import Security
+from fastapi import HTTPException, Depends, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.security import SecurityScopes
@@ -36,8 +35,15 @@ class ORRoute(APIRoute):
                 response: Response = await original_route_handler(request)
             except RequestValidationError as exc:
                 # 422 validation exception
-                logger.warning(f"!!! 422 exception when calling: {sanitize(request.method, max_length=16)} {sanitize(str(request.url))}")
-                logger.warning(exc.errors())
+                logger.warning(
+                    f"!!! 422 exception when calling: {sanitize(request.method, max_length=16)} {sanitize(str(request.url))}")
+                # "input"/"ctx" hold the raw request payload (before SecretStr wrapping), never log them
+                logger.warning([{k: v for k, v in e.items() if k not in ("input", "ctx")}
+                                for e in exc.errors()])
+                for e in exc.errors():
+                    if e.get("msg", "").endswith("must be alphanumeric"):
+                        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                            content={"errors": [e["msg"][18:]], "detail": str(exc)})
                 raise exc
             except HTTPException as e:
                 if e.status_code // 100 == 4:
