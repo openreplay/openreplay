@@ -348,8 +348,6 @@ export function emphasise(text: string, em?: string[] | null): InsightPart[] {
 
 // ---- builder ----
 
-const VISION = 'Melonade’s vision model';
-
 const INSIGHT_ART: Partial<
   Record<SectionKey | 'summary' | 'groups', SubjectKind>
 > = {
@@ -547,8 +545,8 @@ const sampleNote = (
   const matched = s ? s.matched : M.sessions;
   const read = s ? s.read : d?.read;
   return read
-    ? `Based on ${fmt(read)} of the ${fmt(matched)} sessions, read by ${VISION}.`
-    : `Read by ${VISION}.`;
+    ? `Based on ${fmt(read)} of the ${fmt(matched)} sessions, read by AI.`
+    : 'Read by AI.';
 };
 
 function issueRows(d: IssuesData): ReportRow[] {
@@ -605,7 +603,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Traffic',
       title: 'Traffic and engagement',
       kpis: s.data.metrics.map((m) => kpiOf(m, X.cmp)),
-      foot: `Unique users: distinct user IDs the app set; sessions per user count sessions with a user ID.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}${gaps.length ? ` ${gaps.join(', ')} had no sessions in the comparison period, likely a recording gap: totals such as sessions and users read high against it; rates and averages hardly move.` : ''}`,
+      foot: `Unique users: distinct user IDs the app set; sessions per user count sessions with a user ID.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}${gaps.length ? ` ${gaps.join(', ')} had no sessions in the comparison period, so totals such as sessions and users read high against it; rates and averages hardly move.` : ''}`,
     });
   },
   'web.tops': (X, s) => {
@@ -806,7 +804,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Error rates',
       title: 'Error rates',
       kpis: s.data.metrics.map((m) => kpiOf(m, X.cmp)),
-      foot: `Rates are shares of all sessions in scope${X.cmp.available ? `, against ${range(X.cmp.start, X.cmp.end)}` : ''}.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}`,
+      foot: `Rates are shares of all sessions in this report${X.cmp.available ? `, against ${range(X.cmp.start, X.cmp.end)}` : ''}.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}`,
     });
   },
   'errors.tops': (X, s) => {
@@ -950,8 +948,8 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       };
     };
     const vs = X.cmp.available
-      ? ` Average and change against ${range(X.cmp.start, X.cmp.end)};`
-      : ' Average;';
+      ? ` Average and change are against ${range(X.cmp.start, X.cmp.end)}.`
+      : '';
     (['desktop', 'mobile'] as const).forEach((dev) => {
       const loads = d.loads?.[dev] ?? 0;
       X.S.push({
@@ -961,7 +959,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
         short: `Web Vitals: ${dev}`,
         title: `Web Vitals on ${dev}`,
         vitals: ms.map((m) => card(m, dev)),
-        foot: `First page load of each ${dev} session: ${fmt(loads)} page views${dev === 'mobile' && loads < 30 ? ', too few to rely on; read the direction, not the figure' : ''}.${vs} P75 is the 75th percentile. Thresholds match ${d.thresholdsFrom || 'the dashboard Web Vitals widget'}. Bars: share of loads in each rating.`,
+        foot: `First page load of each ${dev} session: ${fmt(loads)} page views.${dev === 'mobile' && loads < 30 ? ' That is too few to rely on, so read the direction, not the figure.' : ''}${vs} P75 is the 75th percentile. The rating is the average’s. Thresholds match ${d.thresholdsFrom || 'the dashboard Web Vitals widget'}. Bars show the share of loads in each rating.`,
       });
     });
   },
@@ -973,7 +971,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Signs of struggle',
       title: 'Signs of struggle',
       kpis: s.data.metrics.map((m) => kpiOf(m, X.cmp)),
-      foot: `Shares of all ${fmt(X.M.sessions)} sessions in scope.`,
+      foot: `Shares of all ${fmt(X.M.sessions)} sessions in this report.`,
     });
   },
   'ux.frustrations': (X, s) => {
@@ -1004,7 +1002,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       'Encountered frustrations',
       facts(d.facts),
       issueRows(d),
-      `Found by ${VISION} in ${fmt(d.analysed)} sessions of this period, highest impact first. ${ISSUE_FOOT}`,
+      `Found by AI in ${fmt(d.analysed)} sessions of this period, highest impact first. ${ISSUE_FOOT}`,
       { ai: true },
     );
   },
@@ -1034,7 +1032,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
         description: w.do,
         effort: w.effort ? EFFORT[w.effort] : undefined,
       })),
-      `Suggested by a model from this report’s numbers and ${VISION}’s frictions, smallest effort first. Effort is a rough guess from the outside: small is a copy or config change, medium one feature area, high cross-team work.`,
+      `Suggested by AI from this report’s numbers and the product’s frictions, smallest effort first. Effort is a rough guess, shown in dots: more dots is less effort. Small is a copy or config change, medium one feature area, high cross-team work.`,
       { ai: true, effortLegend: true, unverified: unverifiedOf(d.unverified) },
     );
   },
@@ -1069,7 +1067,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Popularity and frequency',
       chart: 'scatter',
       features,
-      foot: `Each bubble is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} people in scope who used it; the key lists it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. People are counted ${who}.`,
+      foot: `Each bubble is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} people in this report who used it; the key lists it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. People are counted ${who}.`,
     });
     X.S.push({
       kind: 'features',
@@ -1119,7 +1117,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       'Journeys',
       { text: d.text!, em: [], basis: '' },
       INSIGHT_ART['journeys.overview'],
-      `${sampleNote(d, X.M)} Weighted to all sessions in scope.${unv.length ? ` Check: ${unv.join(', ')} could not be matched to the counted shares.` : ''}`,
+      `${sampleNote(d, X.M)} Weighted to all sessions in this report.${unv.length ? ` Check: ${unv.join(', ')} could not be matched to the counted shares.` : ''}`,
     );
   },
   'journeys.popular': (X, s) => {
@@ -1137,7 +1135,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       return;
     }
     const top = Math.max(1, ...d.journeys.map((j) => j.visitsPct ?? 0));
-    const foot = `${sampleNote(d, X.M)} Journeys named by a model from the sessions’ one-line descriptions. Shares of visits are weighted to all sessions in scope. How each ended is per person, by their best session.${d.restPct ? ` ${d.more ? `${d.more} smaller journey${d.more === 1 ? '' : 's'} and sessions` : 'Sessions'} that matched none: ${share(d.restPct)} of visits.` : ''}`;
+    const foot = `${sampleNote(d, X.M)} Journeys named by AI from the sessions’ one-line descriptions. Shares of visits are weighted to all sessions in this report. How each ended is per person, by their best session.${d.restPct ? ` ${d.more ? `${d.more} smaller journey${d.more === 1 ? '' : 's'} and sessions` : 'Sessions'} that matched none: ${share(d.restPct)} of visits.` : ''}`;
     const rows: ReportRow[] = d.journeys.map((j) => ({
       title: j.name ?? '',
       description: j.means || j.text,
@@ -1270,7 +1268,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
           },
         ],
       })),
-      `Steps ${VISION} noted in ${fmt(d.read)} sessions read, merged into named actions by a model and weighted to all ${fmt(d.matched)} sessions in scope.`,
+      `Steps AI noted in ${fmt(d.read)} sessions read, merged into named actions by AI and weighted to all ${fmt(d.matched)} sessions in this report.`,
       { ai: true },
     );
   },
@@ -1302,7 +1300,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       'Most impactful issues',
       facts(d.facts),
       issueRows(d),
-      `Found by ${VISION} in the ${fmt(d.analysed)} sessions it read (${fmt(d.seen)} distinct), sorted by impact. ${ISSUE_FOOT}`,
+      `Found by AI in the ${fmt(d.analysed)} sessions it read (${fmt(d.seen)} distinct), sorted by impact. ${ISSUE_FOOT}`,
       { ai: true },
     );
   },
@@ -1466,11 +1464,11 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
   if (aiParts.length)
     notes.push([
       'AI-assisted sections',
-      `${aiParts.join(', ')}. They come from ${VISION} reading ${M.sample ? `${fmt(M.sample.read)} of the ${fmt(M.sample.matched)}` : 'a share of the'} sessions; journeys and actions are named by a model, and their shares are weighted to all sessions in scope. Quick wins and insights are a model’s suggestions; every number in them is checked against the report’s figures.`,
+      `${aiParts.join(', ')}. They come from AI reading ${M.sample ? `${fmt(M.sample.read)} of the ${fmt(M.sample.matched)}` : 'a share of the'} sessions; journeys and actions are named by AI, and their shares are weighted to all sessions in this report. Quick wins and insights are AI suggestions; every number in them is checked against the report’s figures.`,
     ]);
   notes.push([
     'Derived figures',
-    'Every figure is counted over the sessions in scope. Figures beside a list that are sums or ratios of its numbers say how they were made in the slide’s note.',
+    'Every figure is counted over the sessions in this report. Figures beside a list that are sums or ratios of its numbers say how they were made in the slide’s note.',
   ]);
   S.push({
     kind: 'notes',
