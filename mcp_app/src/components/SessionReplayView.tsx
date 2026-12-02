@@ -196,22 +196,29 @@ export default function SessionReplayView({ replay, callServerTool, app, isFulls
     return () => observer.disconnect();
   }, []);
 
-  // Tell the model where the user is and what the recording shows there, so
-  // "what happened here?" has something to answer from. Sent when the player
-  // settles (loaded, paused, sought, finished), never per frame.
-  const settledTime = playback.playing ? null : Math.round(playback.time / 1000);
+  // Tell the model where the user is, so a question about "here" has a time
+  // to work from. Position only: text from the recording is written by
+  // whoever visited the recorded site, and goes to the model only when the
+  // user asks about a moment (handleAsk). Sent when the player settles
+  // (loaded, paused, sought, finished), never per frame.
+  const who = replay.user ? `, user ${replay.user}` : '';
+  const replayLabel = `OpenReplay replay open: session ${sessionId} (project ${siteId}${who}).`;
+  const settledTime = playback.playing ? null : Math.floor(playback.time / 1000);
+  // The moment the user last asked about: its detail stays in context until they move on.
+  const askedAt = useRef<number | null>(null);
   useEffect(() => {
     if (!app?.updateModelContext || !playback.ready || settledTime === null) return;
+    if (askedAt.current === settledTime) return;
+    askedAt.current = null;
     const timer = setTimeout(() => {
-      const who = replay.user ? `, user ${replay.user}` : '';
       const text =
-        `OpenReplay replay open: session ${sessionId} (project ${siteId}${who}).\n` +
-        describeMoment(digestRef.current, settledTime * 1000, playback.endTime) +
-        `\nget_session_details has the full event list for this session.`;
+        `${replayLabel}\n` +
+        `Player position: ${formatClock(settledTime * 1000)} of ${formatClock(playback.endTime)}.\n` +
+        `get_session_details with from/to around that time shows what happened there.`;
       app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => { /* host without model context */ });
     }, 600);
     return () => clearTimeout(timer);
-  }, [app, playback.ready, playback.endTime, settledTime, sessionId, siteId, replay.user]);
+  }, [app, playback.ready, playback.endTime, settledTime, replayLabel]);
 
   // Leaving the replay (back to the list, another session) must not leave the model thinking it is still open.
   useEffect(() => () => {
@@ -264,11 +271,23 @@ export default function SessionReplayView({ replay, callServerTool, app, isFulls
     engineRef.current?.togglePlay();
   };
 
-  const handleAsk = () => {
+  // The user asked about this moment: now the recording's own text goes along.
+  const handleAsk = async () => {
     engineRef.current?.pause();
+    const time = playback.time;
+    askedAt.current = Math.floor(time / 1000);
+    try {
+      await app?.updateModelContext?.({
+        content: [{
+          type: 'text',
+          text: `${replayLabel}\n${describeMoment(digestRef.current, time, playback.endTime)}\n` +
+            `get_session_details has the full event list for this session.`,
+        }],
+      });
+    } catch { /* host without model context: the question still goes out */ }
     app?.sendMessage({
       role: 'user',
-      content: [{ type: 'text', text: `What happened around ${formatClock(playback.time)} in this session?` }],
+      content: [{ type: 'text', text: `What happened around ${formatClock(time)} in this session?` }],
     }).catch(() => { /* host without message support */ });
   };
 
@@ -521,7 +540,7 @@ export default function SessionReplayView({ replay, callServerTool, app, isFulls
 
           <button
             className="replay-ctrl-btn replay-ask-btn"
-            onClick={handleAsk}
+            onClick={() => { void handleAsk(); }}
             disabled={!playback.ready}
             title="Ask the assistant what happened at this moment"
           >

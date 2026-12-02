@@ -800,8 +800,8 @@ export function registerUITools(server: McpServer, resourceUri: string) {
         "Takes a sessionId from a session list, a Smart Issue or the user. `startAt` opens it at a moment, e.g. '2:05', " +
         "an error's time from get_session_details, or a Smart Issue's issueAtMs. " +
         "Returns who the session belongs to and a link to it in OpenReplay, not the recording: read get_session_details " +
-        "to say what happened. While the user watches, the player tells you where they paused and what happened around " +
-        "that moment, so 'what happened here?' can be answered. Web sessions only.",
+        "to say what happened. While the user watches, the player tells you where they paused; use that time with " +
+        "get_session_details (from/to) to answer 'what happened here?'. Web sessions only.",
       inputSchema: ViewSessionReplaySchema,
       _meta: ui(["model", "app"]),
     },

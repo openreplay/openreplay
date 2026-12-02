@@ -530,9 +530,12 @@ All view components use these shared classes for consistent layout:
   shows the reason and a "Reload replay" button
 - Header: user, start time, "Open in OpenReplay" (`app.openLink`)
 - Opens at `startAtMs` when the tool call gave `startAt`
-- When the player settles (loaded, paused, sought, finished) it sends the position and what
-  the recording shows around it through `updateModelContext`; "Ask about this moment" posts
-  the question with `app.sendMessage`
+- When the player settles (loaded, paused, sought, finished) it sends its position, and
+  only that, through `updateModelContext`. Text from the recording (click labels, console
+  errors, request paths) is written by whoever visited the recorded site, so it goes to the
+  model only when the user clicks "Ask about this moment": that sends the nearby events
+  (`describeMoment`) and then the question with `app.sendMessage`. Don't add recorded text
+  to the automatic update
 - Pauses when scrolled offscreen and resumes on return — but only if *it* paused; a
   manual pause is remembered via `pausedByScrollRef`
 - CSS proxy for external stylesheets goes through `_fetch_css`, not `_fetch_mob_file`
@@ -721,7 +724,7 @@ bodies are never logged.
 `app.updateModelContext()` tells the model something without triggering a response; each
 call replaces the previous one. Only for what the model can't already see: a host-driven
 tool result is in its context, so the session list sends nothing. The replay view uses it
-for the player position.
+for the player position. Nothing a recorded page controls goes into an automatic update.
 
 ---
 
