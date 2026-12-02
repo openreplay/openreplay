@@ -1,6 +1,9 @@
 package assets
 
 import (
+	"context"
+	"strings"
+
 	"openreplay/backend/internal/config/common"
 	"openreplay/backend/internal/config/configurator"
 	"openreplay/backend/internal/config/objectstorage"
@@ -15,6 +18,8 @@ type Config struct {
 	AssetsOrigin         string            `env:"ASSETS_ORIGIN,required"`
 	AssetsSizeLimit      int               `env:"ASSETS_SIZE_LIMIT,required"`
 	AssetsRequestHeaders map[string]string `env:"ASSETS_REQUEST_HEADERS"`
+	AssetsAllowPrivate   bool              `env:"ASSETS_ALLOW_PRIVATE_NETWORKS,default=false"`
+	AssetsAllowedOrigins string            `env:"ASSETS_ALLOWED_GLOBAL_ORIGINS,default="` // comma-separated scheme://host[:port]; empty = any origin
 	UseProfiler          bool              `env:"PROFILER_ENABLED,default=false"`
 	ClientKeyFilePath    string            `env:"CLIENT_KEY_FILE_PATH"`
 	CaCertFilePath       string            `env:"CA_CERT_FILE_PATH"`
@@ -24,5 +29,8 @@ type Config struct {
 func New(log logger.Logger) *Config {
 	cfg := &Config{}
 	configurator.Process(log, cfg)
+	if len(cfg.AssetsRequestHeaders) > 0 && strings.TrimSpace(cfg.AssetsAllowedOrigins) == "" {
+		log.Fatal(context.Background(), "ASSETS_REQUEST_HEADERS requires ASSETS_ALLOWED_GLOBAL_ORIGINS, otherwise the headers go to every origin")
+	}
 	return cfg
 }
