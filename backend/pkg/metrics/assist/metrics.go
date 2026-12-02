@@ -9,6 +9,7 @@ const (
 	DropInsert       = "insert"
 	DropUpdate       = "update"
 	DropUnknownState = "unknown_state"
+	DropNoStartEvent = "no_start_event"
 )
 
 type Assist interface {
@@ -17,6 +18,7 @@ type Assist interface {
 	RecordStatsQueueDepth(count float64)
 	IncreaseStatsEvents(eventType, eventState string)
 	IncreaseStatsDropped(reason string)
+	IncreaseStatsRetried(reason string)
 	List() []prometheus.Collector
 }
 
@@ -30,3 +32,4 @@ func (a *assistImpl) RecordNodes(count float64)                        {}
 func (a *assistImpl) RecordStatsQueueDepth(count float64)              {}
 func (a *assistImpl) IncreaseStatsEvents(eventType, eventState string) {}
 func (a *assistImpl) IncreaseStatsDropped(reason string)               {}
+func (a *assistImpl) IncreaseStatsRetried(reason string)               {}

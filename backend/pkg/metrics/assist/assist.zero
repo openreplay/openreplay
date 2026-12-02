@@ -1,0 +1,27 @@
+backend/pkg/metrics/assist in openreplay/openreplay
+
+What must hold:
+
+1. A stats event popped from the Redis queue is never lost when the Postgres write fails or the API crashes
+   before writing it. It stays in Redis or is retried until it is applied once.
+2. Stats events are removed from the Redis queue only after they have been written to Postgres, so a crash or
+   a failed write never loses them.
+3. Every event popped from the queue is either applied to Postgres or kept for a retry. An event is dropped
+   only if it cannot be parsed or has an unknown state.
+4. The API consumes the assist:stats list in FIFO order and matches a start event to its end event by event ID
+   only.
+
+What we assume:
+
+5. Any Assist node or API instance can crash or restart at any point, including between two Redis writes or
+   between a Redis pop and a Postgres write. In-memory state (pending session batches, open stats event IDs,
+   the API session list) is lost when that happens.
+6. Postgres writes can fail on their own, and the assist_events table has a unique constraint on event_id.
+7. Several API instances can run at once. Each one keeps its own in-memory session list and runs its own stats
+   consumer against the same Redis keys.
+8. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
+   atomic, but a pipeline or a sequence of commands is not a transaction, and other clients can interleave
+   between them.
+9. Commands sent on one Redis connection are applied in the order they were sent. Commands from different
+   Assist nodes or different connections have no ordering between them.
+10. Popping several items at once from a Redis list is atomic, so two consumers never receive the same item.

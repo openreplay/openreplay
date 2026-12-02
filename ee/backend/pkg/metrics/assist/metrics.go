@@ -9,6 +9,7 @@ const (
 	DropInsert       = "insert"
 	DropUpdate       = "update"
 	DropUnknownState = "unknown_state"
+	DropNoStartEvent = "no_start_event"
 )
 
 type Assist interface {
@@ -17,6 +18,7 @@ type Assist interface {
 	RecordStatsQueueDepth(count float64)
 	IncreaseStatsEvents(eventType, eventState string)
 	IncreaseStatsDropped(reason string)
+	IncreaseStatsRetried(reason string)
 	List() []prometheus.Collector
 }
 
@@ -26,6 +28,7 @@ type assistImpl struct {
 	statsQueueDepth prometheus.Gauge
 	statsEvents     *prometheus.CounterVec
 	statsDropped    *prometheus.CounterVec
+	statsRetried    *prometheus.CounterVec
 }
 
 func New(serviceName string) Assist {
@@ -35,6 +38,7 @@ func New(serviceName string) Assist {
 		statsQueueDepth: newStatsQueueDepth(serviceName),
 		statsEvents:     newStatsEvents(serviceName),
 		statsDropped:    newStatsDropped(serviceName),
+		statsRetried:    newStatsRetried(serviceName),
 	}
 }
 
@@ -45,6 +49,7 @@ func (a *assistImpl) List() []prometheus.Collector {
 		a.statsQueueDepth,
 		a.statsEvents,
 		a.statsDropped,
+		a.statsRetried,
 	}
 }
 
@@ -118,4 +123,19 @@ func newStatsDropped(serviceName string) *prometheus.CounterVec {
 
 func (a *assistImpl) IncreaseStatsDropped(reason string) {
 	a.statsDropped.WithLabelValues(reason).Inc()
+}
+
+func newStatsRetried(serviceName string) *prometheus.CounterVec {
+	return prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: serviceName,
+			Name:      "stats_events_retried_total",
+			Help:      "A counter displaying assist stats events put back on the Redis queue after a failed write, by reason.",
+		},
+		[]string{"reason"},
+	)
+}
+
+func (a *assistImpl) IncreaseStatsRetried(reason string) {
+	a.statsRetried.WithLabelValues(reason).Inc()
 }
