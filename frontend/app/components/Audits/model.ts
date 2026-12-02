@@ -372,17 +372,15 @@ interface RoleRow {
 
 /**
  * Who POST /audits accepts in `notifyUserIds` besides the creator: joined members with an
- * email whose role covers the project and, on an enterprise plan, holds AUDITS. Without
- * the roles (not loaded), every joined member is offered and the API has the last word.
+ * email whose role covers the project and, on an enterprise plan, holds AUDITS.
  */
 export function eligibleTeammates(
   members: MemberRow[],
-  roles: RoleRow[] | null,
+  roles: RoleRow[],
   ctx: { me: number; projectId: string | number; enterprise: boolean },
 ): Teammate[] {
-  const roleOf = new Map((roles ?? []).map((r) => [String(r.roleId), r]));
+  const roleOf = new Map(roles.map((r) => [String(r.roleId), r]));
   const allowed = (m: MemberRow) => {
-    if (!roles) return true;
     const role = roleOf.get(String(m.roleId));
     if (!role) return false;
     const covers =
@@ -410,7 +408,7 @@ export function toCreateRequest(
   // without teammates the legacy flag alone emails the creator
   const also =
     draft.notify && draft.creatorId && draft.alsoNotify.length
-      ? draft.alsoNotify.filter((id) => id !== draft.creatorId)
+      ? [...new Set(draft.alsoNotify)].filter((id) => id !== draft.creatorId)
       : [];
   return {
     name: draft.name.trim() || undefined,

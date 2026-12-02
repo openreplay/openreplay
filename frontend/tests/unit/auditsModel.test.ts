@@ -147,6 +147,17 @@ describe('toCreateRequest', () => {
         true,
       ).notifyUserIds,
     ).toBeUndefined();
+    // without the creator's id the list would leave them out
+    expect(
+      toCreateRequest(draft({ alsoNotify: [12] }), true).notifyUserIds,
+    ).toBeUndefined();
+  });
+
+  it('sends each recipient once', () => {
+    expect(
+      toCreateRequest(draft({ creatorId: 7, alsoNotify: [12, 12] }), true)
+        .notifyUserIds,
+    ).toEqual([7, 12]);
   });
 
   it('caps the recipients at the API limit', () => {
@@ -391,15 +402,18 @@ describe('eligibleTeammates', () => {
     ).toEqual([12]);
   });
 
-  it('offers every joined member when the roles are not loaded', () => {
+  it('leaves out members without a role, reads ids from id too', () => {
     expect(
       ids(
-        eligibleTeammates(members, null, {
-          me: 7,
-          projectId: '65',
-          enterprise: true,
-        }),
+        eligibleTeammates(
+          [
+            { id: 20, name: 'By id', email: 'i@x.io', joined: true, roleId: 1 },
+            { userId: 21, name: 'No role', email: 'r@x.io', joined: true },
+          ],
+          roles,
+          { me: 7, projectId: '65', enterprise: false },
+        ),
       ),
-    ).toEqual([13, 14, 16, 12]);
+    ).toEqual([20]);
   });
 });

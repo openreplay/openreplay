@@ -218,12 +218,11 @@ export interface CreateAuditRequest {
   inputs?: TypeInputs;
 }
 
-/** `notifyUserIds` and `notify` are never sent together. */
-export interface PatchAuditRequest {
-  name?: string;
-  notify?: boolean;
-  notifyUserIds?: number[];
-}
+/** The recipients go as `notifyUserIds` or the legacy `notify`, never both. */
+export type PatchAuditRequest = { name?: string } & (
+  | { notify?: boolean; notifyUserIds?: never }
+  | { notifyUserIds?: number[]; notify?: never }
+);
 
 export interface Estimate {
   /** null = the count could not be produced in time. */

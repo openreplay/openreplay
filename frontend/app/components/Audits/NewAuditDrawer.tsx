@@ -138,7 +138,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
     queryFn: async () => {
       const [members, roles] = await Promise.all([
         userService.all(),
-        userService.getRoles().catch(() => null),
+        userService.getRoles(),
       ]);
       return eligibleTeammates(members, roles, {
         me,
@@ -146,7 +146,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
         enterprise,
       });
     },
-    enabled: open && notify && canPickTeam && !!siteId,
+    enabled: open && notify && canPickTeam && !!siteId && me > 0,
     staleTime: 60_000,
   });
   const teammateOptions = React.useMemo(
@@ -154,12 +154,17 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
       teammates.map((m) => ({
         value: String(m.id),
         label: m.name,
-        hint: m.email,
+        hint: m.name === m.email ? undefined : m.email,
+        keywords: m.email,
       })),
     [teammates],
   );
+  // a teammate the list no longer offers drops out of the picks
+  const picked = alsoTo.filter((id) =>
+    teammateOptions.some((o) => o.value === id),
+  );
   const pickTeammates = (next: string[]) =>
-    setAlsoTo(next.length > MAX_RECIPIENTS - 1 ? alsoTo : next);
+    setAlsoTo(next.length > MAX_RECIPIENTS - 1 ? picked : next);
 
   // the days picked on the calendar (app timezone), as the API's UTC days
   const daysOf = (p: typeof period) =>
@@ -208,9 +213,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
     custom: custom ? { from: custom.from, to: custom.to } : undefined,
     chapters,
     notify,
-    alsoNotify: alsoTo
-      .filter((id) => teammates.some((m) => String(m.id) === id))
-      .map(Number),
+    alsoNotify: picked.map(Number),
     creatorId: me || undefined,
   };
   // the count doesn't depend on the name, the email or the chapters; without chapters the
@@ -468,13 +471,19 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
         </label>
         {notify && teammateOptions.length > 0 && (
           <div className="m-nad__also">
-            <p className="m-nad__label">{t('Also send to')}</p>
+            <p className="m-nad__label">
+              {picked.length >= MAX_RECIPIENTS - 1
+                ? t('Also send to, up to {{n}} teammates', {
+                    n: MAX_RECIPIENTS - 1,
+                  })
+                : t('Also send to')}
+            </p>
             <MultiSelect<string>
               className="m-nad__also-pick"
-              value={alsoTo}
+              value={picked}
               onChange={pickTeammates}
               placeholder={t('Teammates')}
-              ariaLabel={t('Also send the email to')}
+              ariaLabel={t('Also send to')}
               searchable={{
                 placeholder: t('Search teammates'),
                 empty: t('No teammates match'),
