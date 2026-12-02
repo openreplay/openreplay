@@ -23,12 +23,54 @@ function readProxyError(text: string): { code?: string; error?: string } | null 
   }
 }
 
+class ProxyError extends Error {
+  constructor(message: string, public code?: string) {
+    super(message);
+  }
+}
+
+// The server hands a file over in chunks (hosts cap the size of one tool
+// result); read until it says there is no more.
+async function readMobFile(
+  url: string,
+  callServerTool: CallServerTool,
+  onBytes: (loaded: number, total: number) => void,
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  for (;;) {
+    const result = await callServerTool({
+      name: '_fetch_mob_file',
+      arguments: { url, offset },
+    });
+    const text = result?.content?.[0]?.text;
+    const chunk = text ? readProxyError(text) as any : null;
+    if (!chunk || result.isError || typeof chunk.bytes !== 'string') {
+      throw new ProxyError(`server proxy error - ${chunk?.error || text || 'empty response'}`, chunk?.code);
+    }
+    const bytes = base64ToUint8Array(chunk.bytes);
+    parts.push(bytes);
+    offset += bytes.length;
+    onBytes(offset, chunk.totalBytes);
+    if (!chunk.hasMore || bytes.length === 0) break;
+  }
+  const out = new Uint8Array(offset);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
 export async function fetchAndParseMobFiles(
   fileUrls: string[],
   startTs: number,
   callServerTool: CallServerTool,
   fileKey?: string,
   trackerVersion?: string,
+  /** 0..1 over all files; each file counts the same since sizes aren't known up front. */
+  onProgress?: (fraction: number) => void,
 ): Promise<{ messages: any[]; error?: string; expired?: boolean }> {
   const errors: string[] = [];
   const allMessages: any[] = [];
@@ -44,20 +86,9 @@ export async function fetchAndParseMobFiles(
     const url = fileUrls[i];
     try {
       // Fetch via server proxy (sandbox CSP blocks direct fetch)
-      const result = await callServerTool({
-        name: '_fetch_mob_file',
-        arguments: { url },
+      let data = await readMobFile(url, callServerTool, (loaded, total) => {
+        onProgress?.((i + (total > 0 ? loaded / total : 0)) / fileUrls.length);
       });
-
-      const text = result?.content?.[0]?.text;
-      if (!text || result.isError) {
-        const proxyError = text ? readProxyError(text) : null;
-        if (proxyError?.code === 'expired') expired = true;
-        errors.push(`File ${i}: server proxy error - ${proxyError?.error || text || 'empty response'}`);
-        continue;
-      }
-
-      let data = base64ToUint8Array(text);
       // Instances with file encryption enabled hand back AES-CBC cyphertext;
       // the key travels with the replay metadata. MessageLoader wraps every
       // parser in the same decrypt step.
@@ -72,13 +103,17 @@ export async function fetchAndParseMobFiles(
 
       successCount++;
     } catch (err) {
+      // Stale URLs: expired signatures, or a restarted server that no longer knows them.
+      if (err instanceof ProxyError && (err.code === 'expired' || err.code === 'invalid_url')) expired = true;
       const errMsg = err instanceof Error ? err.message : String(err);
       errors.push(`File ${i}: ${errMsg}`);
       continue;
     }
   }
 
-  if (successCount === 0) {
+  // Stale URLs on some files: playing the part that did load would be a
+  // silently truncated replay, when fresh URLs fix all of it.
+  if (successCount === 0 || (expired && errors.length > 0)) {
     return {
       messages: [],
       expired,

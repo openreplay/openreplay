@@ -14,9 +14,14 @@ lib/
   agents.ts                  Smart Issues / Smart Tests API calls + compaction for the model
   state.ts                   In-memory state (auth, projects, filter cache, mob-URL allowlist)
   schemas.ts                 Zod validation schemas for tool inputs
+  errors.ts                  Typed errors + describeError: every failure -> {code, error, nextStep}
+  sessionDigest.ts           Session events -> one-line-per-event timeline for the model
+  prompts.ts                 Server instructions + MCP prompts
   version.ts                 APP_VERSION, read from package.json at runtime
   countries.ts               Country name <-> ISO code resolver
   countriesList.ts           Raw country code -> name map (data only)
+skills/
+  <name>/SKILL.md            Agent skills served through the MCP Skills extension
 scripts/
   typecheck.mjs              tsc wrapper that ignores ../player's pre-existing errors
 src/
@@ -31,12 +36,15 @@ src/
     FunnelView.tsx           Pure CSS step-by-step conversion bars
     SessionList.tsx          Session list with play buttons
     SessionReplayView.tsx    Interactive session replay player
-    AuthOverlay.tsx          Browser-login overlay (URL only)
+    ErrorView.tsx            Inline notice: failed request (Retry) or sign-in prompt
+    LoadingView.tsx          What the pending tool call is fetching, from its arguments
     IdleView.tsx             Empty state placeholder
     chart.schema             API reference for /cards/try endpoint
   player/
     ReplayEngine.ts          Playback loop, per-tab DOM routing, CSS proxy
     fetchAndParseMobFiles.ts Fetch (via server proxy) + decrypt + parse mob files
+    replayDigest.ts          Pages / clicks / failed requests / console errors from the mob
+                             messages; the text sent to the model for a player position
   styles/
     index.css                Stylesheet imports
     base.css                 Base HTML element and layout styles
@@ -49,6 +57,8 @@ src/
   utils/
     debugger.ts              Host logging helper via app.sendLog
     formatDate.ts            Date-range label formatting
+    hostFormat.ts            Dates and numbers in the host's locale and time zone
+    describeToolInput.ts     Tool arguments -> loading title and chips
     countries.ts             Country code -> display name (UI side)
 ```
 
@@ -87,7 +97,13 @@ mcp_app's own files. Run bare `npx tsc --noEmit` if you want to see the player's
    - `"table_chart"` -> TableChartView
    - `"funnel"` -> FunnelView
    - `"session_replay"` -> SessionReplayView
-   - `"error"` with `isAuthError: true` -> AuthOverlay
+   - `"error"` (or any `isError` result) -> ErrorView above the current view; with
+     `isAuthError: true` it is the sign-in prompt
+
+`view_session_replay` is the one result that isn't all text: the model-visible `content`
+holds the session summary, and the signed file URLs + `fileKey` travel in the result's
+`_meta.replay`, which hosts pass to the widget but not to the model. A host that drops
+`_meta` still works: the view calls `_refresh_replay_urls` itself.
 
 ---
 
@@ -113,17 +129,18 @@ No UI — return plain text/JSON to the model.
 
 | Tool | Purpose |
 |------|---------|
-| `configure_backend` | Set backend URL (self-hosted) |
-| `login_browser` | Browser-based login (recommended); returns authorize URL |
-| `complete_login` | Finalize browser login by polling for approval |
-| `login_jwt` | JWT token auth (persisted to disk) |
-| `logout` | Clear auth and remove persisted token |
-| `get_auth_status` | Check auth state |
-| `list_projects` | Fetch all projects (caches in state) |
-| `fetch_chart_data` | Generic API proxy |
-| `get_session_details` | Session replay metadata + events |
+| `configure_backend` | Switch instance (signs out of the current one) |
+| `login_browser` | Start a login; returns the authorize URL |
+| `complete_login` | Wait (40s default, 50s max per call) for the approval, then list projects |
+| `login_jwt` | Token login; the token is checked against the API before it is kept |
+| `logout` | Drop the token; the instance URL and client id stay |
+| `get_auth_status` | Login checked against the instance, token expiry, current project |
+| `list_projects` | Projects + the one calls default to |
+| `fetch_chart_data` | Raw GET proxy for anything no tool covers |
+| `get_session_details` | Session summary, all errors/issues with times, capped timeline (`from`/`to`/`types`) |
 | `get_available_filters` | Filter catalog for a project (events, event properties, attributes, segments, features) |
-| `fetch_events` / `fetch_users` | Data-management queries |
+| `fetch_events` | Event feed; optional `filters`, `userId` (activity feed), `eventId` (one event in full) |
+| `fetch_users` | User list; optional `userId` (profile + latest events) |
 | `search_docs` | Search the OpenReplay docs index |
 
 ### Agent Tools (`registerAgentTools`, plain `server.registerTool`)
@@ -149,7 +166,7 @@ App-only tools (`registerAppTool` with `visibility: ["app"]`, hidden from the mo
 | Tool | Purpose |
 |------|---------|
 | `_refresh_replay_urls` | Re-fetch signed mob file URLs + fileKey when they expire |
-| `_fetch_mob_file` | Fetch a mob file by URL, return base64. Only fetches URLs this server minted (see `allowMobUrls`), capped at 128 MB |
+| `_fetch_mob_file` | Read a mob file in 512 KB base64 chunks: `{url, offset}` -> `{bytes, offset, byteCount, totalBytes, hasMore}`. Only reads URLs this server minted (see `allowMobUrls`), capped at 128 MB |
 | `_fetch_css` | Fetch an external stylesheet for the replay iframe, return base64. Stricter guard — these URLs come from the recorded page (see `assertProxyableCssUrl`), capped at 5 MB |
 
 Don't add tools that overlap an existing one: every definition ships in each conversation's
@@ -184,19 +201,39 @@ Both take `inputSchema: z.object({...})` (MCP SDK v2). The raw-shape form `input
 deprecated in v2 and loses handler result typing (`type: "text"` widens to `string`). Tools with no
 `inputSchema` get the request context as their first callback argument, not the tool args.
 
-### Tool Description Steering
+### What the model reads
 
-Tool descriptions double as instructions for the AI model:
+Verified against the SDK and host docs (2026-12): a tool's `_meta.examples` is read by no
+host. Guidance reaches the model through four channels only, so keep each thing in one:
 
-```typescript
-// PREFERRED: model should always pick this for session viewing
-description: "PREFERRED tool for fetching and displaying sessions. Always use this tool when..."
+| Channel | What goes there |
+|---------|-----------------|
+| Server `instructions` (`lib/prompts.ts`) | Cross-tool workflow: login, project, dates, which tool for what. Not every host uses it, so nothing critical lives only here |
+| Tool `description` | What it does, when to use it, what comes back, one or two inline example calls for the hard shapes. No "PREFERRED/MUST/ALWAYS", no orders about what to tell the user (directory review rejects those) |
+| Param `.describe()` | Format and allowed values |
+| `.meta({examples})` on a schema | Lands in the JSON schema. Schemas are inlined per tool, so put examples on one tool, not on a shared piece |
 
-// Demoted: model should only pick this in specific cases
-description: "Internal tool: ... Only use this when..."
-```
+MCP prompts (`registerPrompts`) are user-started workflows (slash commands / prompt pickers),
+not something the model sees unprompted.
 
-All UI tools include a TIP in their description guiding the model to use `view_recent_sessions` with the same filters for session drill-down.
+### Skills
+
+`skills/<name>/SKILL.md` are served through the MCP Skills extension (SEP-2640, SDK 2.4+):
+`loadSkills(SKILLS_DIR, { prefix: "openreplay" })` + `skills.attach(server)` in `server.ts`,
+before connecting. That declares the `io.modelcontextprotocol/skills` capability and serves
+`skills/list`, `skills/get` and `skill://openreplay/<name>/SKILL.md`. A host that supports
+the extension loads a skill when its `description` matches the task; others never ask.
+
+Skills hold what doesn't fit a tool description: multi-step workflows
+(`investigate-session`, `investigate-user`, `analytics-questions`) and the filter cookbook
+with worked examples (`session-filters`). Frontmatter needs `name` (the folder name) and
+`description`; a skill that fails validation is skipped with a log line, and a failed load
+never stops the server. When a tool's arguments or result shape changes, check the skills
+that mention it. The folder ships next to `server.ts` / `dist-server` (the `.mcpb` packs the
+whole directory).
+
+Results are compact JSON (`jsonResult`), never pretty-printed, and report what was used:
+`project`, `range`, `total`, `warnings`.
 
 ---
 
@@ -226,7 +263,7 @@ for the instance that minted it.
 
 All API calls require `Authorization: Bearer <jwt>`. The JWT is stored in `state.jwt` and persisted to `~/.openreplay-mcp/config.json`.
 
-Error convention: if `state.jwt` is null, throw `"AUTH_ERROR: Not authenticated"`. The React app detects `isAuthError` in the response and shows the auth overlay.
+`makeApiRequest` throws `NotAuthenticatedError` when there is no token, so callers don't check `state.jwt` themselves. The React app shows its sign-in prompt for any result with `isAuthError` (see Error Handling).
 
 ### Endpoints
 
@@ -350,13 +387,17 @@ Event-level nested filters (e.g. filtering sessions with 4xx network requests) r
 ## Project Name -> ID Resolution
 
 Tools that take `siteId` or `projectName` resolve them with `resolveSiteId(args)` (`lib/api.ts`).
-A `siteId` wins; a name is looked up in `state.projects`, and the list is reloaded once on a
-miss so a cold start or a newly created project still resolves. Don't hand-roll this in a
-new tool — the old copy-pasted blocks drifted (some never loaded projects).
+A `siteId` wins (digits only, since it goes into the path); a name (or an id passed as the
+name) is looked up in `state.projects`, and the list is reloaded once on a miss. With
+neither, the last project used is taken (`state.lastProjectId`, persisted), else the
+account's only project, else the error lists the choices. Only a project in the account's
+list is remembered or reused, and a login clears it. Don't hand-roll this in a new tool.
 
-Date ranges go through `parseDateRange(startDate, endDate, defaultSpanMs)`. A bare
-`YYYY-MM-DD` is a whole local calendar day (as an end bound it is inclusive), and the end
-is clamped to now.
+Date ranges go through `parseDateRange(startDate, endDate, defaultSpanMs, period)`. `period`
+is relative (`24h`, `7d`, `2w`, `3mo`, `today`, `yesterday`); explicit dates win over it. A
+bare `YYYY-MM-DD` is a whole local calendar day (as an end bound it is inclusive), and the
+end is clamped to now. Every date is optional; `describeRange` puts the range that was used
+into the result (`range` for the model, local `startDate`/`endDate` for the view's title).
 
 ---
 
@@ -367,16 +408,15 @@ is clamped to now.
 ```typescript
 interface AppState {
   currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'session_replay' | 'idle';
-  sessionListData: { sessions: any[]; siteId: string } | null;
+  sessionListData: { sessions: any[]; siteId: string; total?: number; startDate?: string; endDate?: string } | null;
   chartData: any | null;
   sankeyData: any | null;
   webVitalsData: any | null;
   tableChartData: any | null;
   funnelData: any | null;
-  replayData: { fileUrls: string[]; startTs: number; duration: number; sessionId: string; siteId: string; fileKey?: string } | null;
-  showAuthOverlay: boolean;
-  authError: string | null;
-  lastFailedRequest: (() => Promise<void>) | null;
+  replayData: ReplayData | null;   // summary + files (null = fetch them) + startAtMs
+  error: ViewError | null;         // shown above the current view
+  retry: (() => Promise<void>) | null;
 }
 ```
 
@@ -395,25 +435,48 @@ interface AppState {
 ### Host integration hooks
 
 ```typescript
-useHostStyles(app);          // Apply host CSS variables
-useHostStyleVariables(app);  // Inject style vars as CSS custom properties
-useAutoResize(app);          // Auto-report size changes to host
+useHostStyles(app, app?.getHostContext());  // variables, theme and fonts; the initial context carries the theme
+useAutoResize(app);                         // Auto-report size changes to host
 ```
 
-### Auth flow (client-side)
+Display mode comes from the host context (`hostcontextchanged`), not from local state, so
+leaving fullscreen through the host's own control is noticed.
 
-When `showAuthOverlay` is true, `AuthOverlay` prompts the user to log in via the browser.
-The overlay only takes the OpenReplay URL — no token or credential fields. On "Login with Browser":
-1. Calls `configure_backend` via `app.callServerTool()`
-2. Calls `login_browser`, then polls `complete_login` until approved
-3. Closes overlay, retries `lastFailedRequest` if set
+What the widget takes from the host context (`host` state in `App.tsx`, merged from the
+initial context and each `hostcontextchanged`):
 
-`lastFailedRequest` is only populated for **app-initiated** calls: `callServerToolAndApply`
-passes a retry thunk into `handleToolResult`, which stores it when the result carries
-`isAuthError`. Host-driven results (`ontoolresult`) supply no thunk — those calls aren't
-ours to replay — so the field stays null and nothing stale is queued.
+| Field | Used for |
+|-------|----------|
+| `toolInfo.tool.name` | Which call this widget belongs to, for the loading title |
+| `locale`, `timeZone` | Every date, time and number, through `utils/hostFormat.ts`. Don't call `toLocale*` with `undefined` in a component |
+| `platform`, `deviceCapabilities.touch` | `.is-touch`: 44px targets |
+| `safeAreaInsets` | Padding on `.app-container` |
+| `containerDimensions` | Fixed `height`: fill it (same layout as fullscreen). `maxHeight`: stay under it (`--host-max-height`), the replay stage shrinks first |
 
-(The `login_jwt` tool still exists for advanced/service-account use, but the UI does not expose it.)
+### Loading state
+
+`ontoolinputpartial` and `ontoolinput` put the call's arguments in `pendingInput`, and
+`LoadingView` says what is being fetched ("Finding sessions… Demo Shop · last 30d · userId is
+…") until the result arrives. Partial arguments are JSON the host closed early, so
+`describeToolInput` treats every field as possibly missing or truncated. `ontoolcancelled`
+replaces it with a notice.
+
+### Errors and sign-in (client-side)
+
+Any failed result renders `ErrorView` above the current view. A widget that shows nothing
+on failure reads as "still loading". For app-initiated calls it offers Retry: `callServerToolAndApply`
+passes a retry thunk into `handleToolResult`. Host-driven results (`ontoolresult`) supply
+none, since those calls aren't ours to replay.
+
+With `isAuthError` the notice is a sign-in prompt. The normal login path is the chat (the
+model calls `login_browser` and shows the link); the widget's button is the same flow for a
+user who is looking at a logged-out widget:
+1. `login_browser` (never `configure_backend`: the widget must not switch instance)
+2. `app.openLink(authorizeUrl)`, with the URL also shown as text
+3. `complete_login` in 20s polls until approved or cancelled
+4. Retry the failed call if there is one
+
+(The `login_jwt` tool still exists for service-account use, but the UI does not expose it.)
 
 ---
 
@@ -462,7 +525,17 @@ All view components use these shared classes for consistent layout:
 - Fetches mob files via the `_fetch_mob_file` internal tool (bypasses sandbox CSP)
 - Click-to-start overlay with OpenReplay icon, then play/pause on click
 - Timeline scrubber, speed menu, skip-interval menu, skip-inactivity toggle, fullscreen
-- Reloads on `code: "expired"` via `_refresh_replay_urls`
+- Stale URLs (`code: "expired"`, or `invalid_url` after a server restart emptied the
+  allowlist) refresh once on their own via `_refresh_replay_urls`; any other load failure
+  shows the reason and a "Reload replay" button
+- Header: user, start time, "Open in OpenReplay" (`app.openLink`)
+- Opens at `startAtMs` when the tool call gave `startAt`
+- When the player settles (loaded, paused, sought, finished) it sends its position, and
+  only that, through `updateModelContext`. Text from the recording (click labels, console
+  errors, request paths) is written by whoever visited the recorded site, so it goes to the
+  model only when the user clicks "Ask about this moment": that sends the nearby events
+  (`describeMoment`) and then the question with `app.sendMessage`. Don't add recorded text
+  to the automatic update
 - Pauses when scrolled offscreen and resumes on return — but only if *it* paused; a
   manual pause is remembered via `pausedByScrollRef`
 - CSS proxy for external stylesheets goes through `_fetch_css`, not `_fetch_mob_file`
@@ -505,7 +578,9 @@ SessionReplayView.tsx
 ### Data pipeline
 
 1. `fetchAndParseMobFiles(urls, startTs, callServerTool, fileKey?)`:
-   - Fetches each mob file URL via `_fetch_mob_file` (base64 response)
+   - Reads each mob file through `_fetch_mob_file` chunk by chunk (`readMobFile`) and
+     reports progress; the server downloads a file once and serves slices from a short-lived
+     cache (`loadMobFile`)
    - Decrypts with `decryptSessionBytes(bytes, fileKey)` when the instance encrypts files
    - Feeds bytes to a single `MobFileParser` shared across all files, so reader state
      carries across the `dom.mobs` / `dom.mobe` boundary and the format is detected once
@@ -580,8 +655,9 @@ are rewritten to `.-openreplay-hover`/`.-openreplay-focus` to match the player.
 3. **Signed URL expiry** — S3 URLs expire after ~15 minutes. `_fetch_mob_file` returns
    `{ code: "expired" }` on 401/403 and the UI surfaces a "Reload replay" button wired to
    `_refresh_replay_urls`. Match on the `code`, never on the message text.
-4. **Large sessions** — whole mob files are base64'd through one JSON-RPC frame. No
-   streaming or chunked playback yet; very long sessions are slow to load.
+4. **Large sessions** — mob files travel in 512 KB chunks, so no single tool result is large,
+   but the whole recording is still downloaded and parsed before playback starts; very long
+   sessions are slow to load.
 5. **External resources** — images and fonts referenced by the recorded DOM break once
    their URLs go stale.
 
@@ -612,33 +688,44 @@ Without proper CSP, you'll get `ERR_BLOCKED_BY_CSP` errors.
 
 ### Server-side (tool handlers)
 
-```typescript
-return {
-  content: [{
-    type: "text",
-    text: JSON.stringify({
-      type: "error",
-      error: errorMessage,
-      isAuthError: errorMessage.includes("AUTH_ERROR"),
-    }),
-  }],
-  isError: true,
-};
+Every handler is wrapped in `guard()` (`lib/tools.ts`), so a handler just throws. `errorResult`
+(`lib/errors.ts`) turns whatever was thrown into one shape, for the model and the widget:
+
+```json
+{ "type": "error", "code": "login_expired", "error": "what went wrong", "nextStep": "what to do about it", "isAuthError": true }
 ```
 
-### Client-side
+- `makeApiRequest` throws `ApiError(status, endpoint, detail)`; `detail` is the API's
+  `errors[0]`, the message the frontend shows. `describeError` maps the status: 401
+  `login_expired`, 403 `forbidden` (the backend also answers a dead token with it, like the
+  frontend assumes), 404 on a session `session_not_found`, 400/422 `bad_request`, 429, 5xx.
+- No token: `NotAuthenticatedError` -> `not_logged_in`. Before giving up, `makeApiRequest`
+  takes one look at a pending browser login (`finishPendingLogin`), so an approval is picked
+  up even when the model never called `complete_login`.
+- HTML instead of JSON: `EndpointMissingError` -> `not_available`.
+- Bad arguments: throw `UsageError(message, nextStep, code)`.
 
-`handleToolResult` checks `data.type === 'error'` and `data.isAuthError` to show the auth overlay.
+Requests time out at 45s, under the MCP client's 60s, so the model gets a reason rather than
+a transport timeout.
+
+### Login state
+
+`login_browser` adds its code to `state.pendingAuthCodes` (the model and the widget can each
+have a login out). A token from a login check is adopted only while the instance is the one
+the check was made against and the code is still pending (`loginStillWanted`), and no
+sign-out or instance switch happened while it waited (`state.authEpoch`); both also abort
+every poll. `login_jwt` checks its token with a request that
+carries the token and the instance it is for (`TokenCheck`), and stores it only on success. `savePersistedState` queues its writes
+and replaces the file with a rename: overlapping writes used to leave unparseable JSON, which
+dropped the token and the instance URL on the next launch. State codes and auth-status
+bodies are never logged.
 
 ### updateModelContext
 
-Use `app.updateModelContext()` to inform the model about loaded data without triggering a response:
-```typescript
-await app.updateModelContext({
-  content: [{ type: 'text', text: `Loaded ${data.sessions.length} sessions` }]
-});
-```
-Only works client-side (in the React app, not in server-side tool handlers).
+`app.updateModelContext()` tells the model something without triggering a response; each
+call replaces the previous one. Only for what the model can't already see: a host-driven
+tool result is in its context, so the session list sends nothing. The replay view uses it
+for the player position. Nothing a recorded page controls goes into an automatic update.
 
 ---
 
@@ -656,15 +743,17 @@ Only works client-side (in the React app, not in server-side tool handlers).
 
 6. **Web Vitals requires a LOCATION event filter** in `series[0].filter.filters` even when filtering all pages — the API endpoint requires it. `fetchWebVitals` adds this automatically.
 
-7. **Session search defaults to the last 24 hours.** `view_recent_sessions` takes optional `startDate`/`endDate`; `parseDateRange` validates them and `rangeValue` switches to `CUSTOM_RANGE`. It returns only `SESSION_FIELDS` (`lib/api.ts`) per session, since the whole result goes into the model's context.
+7. **Session search defaults to the last 24 hours**, analytics to 7 days. `view_recent_sessions` returns only `SESSION_FIELDS` (`lib/api.ts`) per session plus `total`, since the whole result goes into the model's context. Zero sessions is a normal result (`total: 0` with a hint), not an error.
 
-8. **JWT tokens expire.** The persisted token in `~/.openreplay-mcp/config.json` may go stale. The auth overlay handles re-auth.
+8. **JWT tokens expire.** The persisted token in `~/.openreplay-mcp/config.json` may go stale; the next call answers `login_expired` and `get_auth_status` reports it, since it checks the token against the API.
+
+16. **Unknown filter names are rejected** (`unknown_filter`, with the closest catalog names). They used to go out as a string attribute nobody has, and the answer read as a real result. Names also match case-insensitively and by display name. Event property names only produce a `warnings` entry: custom event properties aren't all in the catalog.
 
 9. **All `console.error` calls are intentional** — MCP servers use stderr for logging since stdout is reserved for the stdio transport.
 
 10. **ECharts doesn't resolve CSS `var()` in options.** Always use `getComputedStyle` to read theme variables at render time and pass resolved values. This applies to axis labels, tooltips, and any text styling.
 
-11. **Session replay mob files are fetched server-side** because sandbox CSP blocks direct `fetch()` to S3 URLs. The `_fetch_mob_file` tool proxies these requests and returns base64. It only fetches URLs this server itself issued.
+11. **Session replay mob files are fetched server-side** because sandbox CSP blocks direct `fetch()` to S3 URLs. The `_fetch_mob_file` tool proxies these requests and returns base64 chunks (hosts cap the size of one tool result). It only fetches URLs this server itself issued.
 
 12. **Replay CSS uses a separate proxy, `_fetch_css`**, not `_fetch_mob_file`. Stylesheet hrefs come from the recorded page rather than from our API, so they get the stricter SSRF guard. Don't collapse the two tools back together.
 

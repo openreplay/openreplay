@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { countries } from "../utils/countries";
+import { formatDateRange } from "../utils/formatDate";
+import { formatMoment, formatNumber } from "../utils/hostFormat";
 
 interface Session {
   sessionId: string;
-  replayUrl: string;
   userId?: string;
   userAnonymousId?: string;
   userUuid?: string;
@@ -19,8 +21,10 @@ interface Session {
 
 interface SessionListProps {
   sessions: Session[];
-  siteId: string;
-  callServerTool?: (req: { name: string; arguments: Record<string, unknown> }) => Promise<any>;
+  total?: number;
+  startDate?: string;
+  endDate?: string;
+  onPlay: (sessionId: string) => Promise<void>;
 }
 
 const MAX_USER_NAME_LENGTH = 20;
@@ -33,7 +37,20 @@ function truncate(str: string, max: number): string {
   return str.slice(0, max) + '...';
 }
 
-function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
+function SessionList({ sessions, total, startDate, endDate, onPlay }: SessionListProps) {
+  const [opening, setOpening] = useState<string | null>(null);
+  const range = formatDateRange(startDate, endDate);
+
+  const play = async (sessionId: string) => {
+    if (opening) return;
+    setOpening(sessionId);
+    try {
+      await onPlay(sessionId);
+    } finally {
+      setOpening(null);
+    }
+  };
+
   const formatDuration = (ms: number) => {
     if (!ms) return '0:00';
     const seconds = Math.floor(ms / 1000);
@@ -43,8 +60,7 @@ function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
   };
 
   const formatTime = (timestamp: number) => {
-    const date = new Date(timestamp);
-    return date.toLocaleString(undefined, {
+    return formatMoment(timestamp, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -75,11 +91,14 @@ function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
     return (
       <div>
         <div className="view-header">
-          <span className="view-title">Recent Sessions</span>
+          <span className="view-title">
+            Sessions
+            {range && <span className="view-title-date">{range}</span>}
+          </span>
         </div>
         <div className="view-empty">
           <div className="view-empty-title">No sessions</div>
-          <div className="view-empty-text">No sessions found for the selected criteria.</div>
+          <div className="view-empty-text">Nothing matched in this period. Try a wider range or fewer filters.</div>
         </div>
       </div>
     );
@@ -88,9 +107,16 @@ function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
   return (
     <div>
       <div className="view-header">
-        <span className="view-title">Recent Sessions</span>
+        <span className="view-title">
+          Sessions
+          {range && <span className="view-title-date">{range}</span>}
+        </span>
       </div>
-      <div className="view-subtitle">{sessions.length} session{sessions.length !== 1 ? 's' : ''}</div>
+      <div className="view-subtitle">
+        {total !== undefined && total > sessions.length
+          ? `${sessions.length} of ${formatNumber(total)} sessions`
+          : `${sessions.length} session${sessions.length !== 1 ? 's' : ''}`}
+      </div>
 
       <div className="session-list">
         {sessions.map((session) => {
@@ -140,6 +166,12 @@ function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
                   )}
                   <div className="session-item-duration">
                     <span className="session-events">{session.eventsCount || 0} Event{session.eventsCount !== 1 ? 's' : ''}</span>
+                    {!!session.errorsCount && (
+                      <>
+                        <span className="session-item-meta-dot" />
+                        <span className="session-errors">{session.errorsCount} Error{session.errorsCount !== 1 ? 's' : ''}</span>
+                      </>
+                    )}
                     <span className="session-item-meta-dot" />
                     <span>{formatDuration(session.duration || 0)}</span>
                   </div>
@@ -160,37 +192,22 @@ function SessionList({ sessions, siteId, callServerTool }: SessionListProps) {
                 </div>
               </div>
 
-              {/* Play button — launches view_session_replay inside the chat */}
               <div className="session-item-actions">
-                {callServerTool ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void callServerTool({
-                        name: 'view_session_replay',
-                        arguments: { sessionId: session.sessionId, siteId },
-                      });
-                    }}
-                    className="session-play-button"
-                    title="View session replay here"
-                  >
+                <button
+                  type="button"
+                  onClick={() => { void play(session.sessionId); }}
+                  disabled={opening !== null}
+                  className={`session-play-button${opening === session.sessionId ? ' is-loading' : ''}`}
+                  title="Play session replay"
+                >
+                  {opening === session.sessionId ? (
+                    <span className="session-play-spinner" />
+                  ) : (
                     <svg width="12" height="14" viewBox="0 0 12 14" fill="none">
                       <path d="M0 0L12 7L0 14V0Z" fill="currentColor"/>
                     </svg>
-                  </button>
-                ) : (
-                  <a
-                    href={session.replayUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="session-play-button"
-                    title="Play session replay"
-                  >
-                    <svg width="12" height="14" viewBox="0 0 12 14" fill="none">
-                      <path d="M0 0L12 7L0 14V0Z" fill="currentColor"/>
-                    </svg>
-                  </a>
-                )}
+                  )}
+                </button>
               </div>
             </div>
           );

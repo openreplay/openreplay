@@ -1,6 +1,6 @@
 {
   "name": "openreplay-mcp-app",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "description": "OpenReplay MCP App - View charts and session replays from your OpenReplay instance",
   "main": "server.ts",
   "scripts": {
@@ -23,7 +23,7 @@
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@openreplay/player": "link:../player",
     "echarts": "^6.1.0",

@@ -152,10 +152,16 @@ the server is working. stdout is reserved for the MCP protocol.
 ## Tool Reference
 
 Dates are ISO 8601 (`2026-02-10`); a bare end date includes that whole day. Every
-project-scoped tool takes `siteId` or `projectName`. Filters are
+project-scoped tool takes `siteId` or `projectName`; with neither, the project of the previous
+call is used (or the account's only project). Every date is optional: pass `period` (`24h`,
+`7d`, `2w`, `3mo`, `today`, `yesterday`) or `startDate` / `endDate` (ISO 8601), or nothing for
+the default (24 hours for sessions and events, 7 days for analytics and users). Filters are
 `{ name, value?, operator?, properties? }` objects — call `get_available_filters` to see the
-valid names for a project. `duration` takes `[minSeconds, maxSeconds]`, with 0 meaning no
-bound. The full tool list is in [`README.md`](README.md).
+valid names for a project; unknown names are rejected with suggestions. `duration` takes
+`[minSeconds, maxSeconds]`, with 0 meaning no bound. The full tool list is in
+[`README.md`](README.md).
+
+Failures come back as `{ type: "error", code, error, nextStep }`.
 
 ### `configure_backend`
 ```typescript
@@ -166,70 +172,100 @@ bound. The full tool list is in [`README.md`](README.md).
 
 ### `login_browser` / `complete_login`
 `login_browser` takes no arguments and returns an authorize URL for the configured instance.
-After the user approves, `complete_login` (`{ state?, timeoutMs? }`) finishes the login.
+`complete_login` (`{ state?, timeoutMs? }`) waits for the approval (40 s by default, 50 s
+max per call) and returns the account's projects. An approval is also picked up by the next
+tool call on its own.
 
 ### `login_jwt`
 ```typescript
 {
-  jwt: string  // raw JWT token (advanced / service-account flow)
+  jwt: string  // token the user pasted; checked against the API before it is saved
 }
 ```
+
+`Range` below is `{ period?: string, startDate?: string, endDate?: string }`,
+`Project` is `{ siteId?: string, projectName?: string }`.
 
 ### `view_recent_sessions`
 ```typescript
-{
-  siteId?: string,
-  projectName?: string,
+Project & Range & {
   limit?: number,        // default 10, max 50
-  startDate?: string,    // default: 24 hours before endDate
-  endDate?: string,      // default: now
   filters?: Filter[]
 }
 ```
+Returns `total` (all matches) next to the sessions. No match is a normal result.
 
 ### `view_chart` / `view_web_vitals`
 ```typescript
-{ startDate: string, endDate: string, siteId?, projectName?, filters?: Filter[] }
+Project & Range & { filters?: Filter[] }
 ```
 
 ### `view_table_chart`
 ```typescript
-{
-  startDate: string,
-  endDate: string,
-  metricOf: string,      // LOCATION, REQUEST, referrer, userId, userBrowser, userCountry,
-                         // userDevice, screenResolution
+Project & Range & {
+  metricOf: string,      // LOCATION, REQUEST, referrer, userId, userBrowser, userOs,
+                         // userCountry, userDevice, screenResolution
   limit?: number,        // default 20
-  siteId?, projectName?, filters?: Filter[]
+  filters?: Filter[]
 }
 ```
 
 ### `view_user_journey`
 ```typescript
-{
-  startDate: string,
-  endDate: string,
+Project & Range & {
   startPoint?: string,   // URL path to start from, e.g. "/pricing"
-  siteId?, projectName?, filters?: Filter[]
+  filters?: Filter[]
 }
 ```
 
 ### `view_funnel`
 ```typescript
-{
-  startDate: string,
-  endDate: string,
+Project & Range & {
   steps: Array<string | { type: string; value?: string; operator?: "is" | "contains" }>,
-  siteId?, projectName?, filters?: Filter[]
+  filters?: Filter[]
 }
 ```
 
-### `view_session_replay` / `get_session_details`
+### `view_session_replay`
 ```typescript
-{
-  sessionId: string,     // from an earlier session list
-  siteId?: string,
-  projectName?: string
+Project & {
+  sessionId: string,          // from an earlier session list
+  startAt?: string | number   // "m:ss" from session start, or milliseconds
+}
+```
+
+### `get_session_details`
+```typescript
+Project & {
+  sessionId: string,
+  types?: Array<"page" | "click" | "input" | "error" | "issue" | "custom">,
+  from?: string | number,     // "m:ss" or milliseconds
+  to?: string | number,
+  limit?: number,             // timeline lines, default 150, max 500
+  offset?: number             // skip this many lines: a cut result's nextOffset
+}
+```
+Returns the session summary, every error and issue with its time, and a timeline with one
+line per event (`"1:05 click \"Subscribe\""`).
+
+### `fetch_events`
+```typescript
+Project & Range & {
+  filters?: Filter[],
+  userId?: string,       // that user's activity feed
+  eventId?: string,      // one event with all its properties
+  limit?: number,        // default 50, max 200
+  page?: number
+}
+```
+
+### `fetch_users`
+```typescript
+Project & Range & {
+  query?: string,        // name, email or user id
+  userId?: string,       // one user's profile and latest events
+  limit?: number,        // default 50, max 200
+  page?: number
 }
 ```
 
@@ -237,7 +273,6 @@ After the user approves, `complete_login` (`{ state?, timeoutMs? }`) finishes th
 ```typescript
 {
   endpoint: string,               // API path, e.g. "/v2/api/{siteId}/..."
-  params?: Record<string, any>,   // query parameters
-  siteId?: string
+  params?: Record<string, any>    // query parameters
 }
 ```

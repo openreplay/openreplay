@@ -1,4 +1,5 @@
 import { formatDateRange } from '../utils/formatDate';
+import { formatNumber } from '../utils/hostFormat';
 
 type FunnelStep = string | { type: string; value?: string; operator?: string };
 
@@ -12,7 +13,7 @@ interface FunnelViewProps {
 }
 
 function numberWithCommas(n: number): string {
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 function stepLabel(step: FunnelStep | undefined, index: number): string {

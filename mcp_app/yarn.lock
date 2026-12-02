@@ -179,10 +179,10 @@
   dependencies:
     zod "^4.2.0"
 
-"@modelcontextprotocol/ext-apps@^2.0.4":
-  version "2.0.4"
-  resolved "https://registry.yarnpkg.com/@modelcontextprotocol/ext-apps/-/ext-apps-2.0.4.tgz#6c771dfd5ef381a6effa492701dceb551672bc29"
-  integrity sha512-B+PcbuGiaf0e5I3uy4iO5tS3Abo+5w8JvZFzHMzQdq9yVwP836zJkw2+KCGOQ0r4TM1fuQi4JdnbuWjkS4aBvg==
+"@modelcontextprotocol/ext-apps@^2.1.0":
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/@modelcontextprotocol/ext-apps/-/ext-apps-2.1.0.tgz#6b303674551886429e8c389e4709466d99a83621"
+  integrity sha512-clOFd1i/9GfSacMDrmLZDWcFnQpIgUutCqwOx14j5dWq/UpaeIPrctHfG3rDBpSsuB6+1X0oszMG1/0Sc0GccA==
   dependencies:
     "@standard-schema/spec" "^1.1.0"
 

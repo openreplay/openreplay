@@ -146,7 +146,7 @@ These render a view alongside the result.
 | `get_auth_status` | Check authentication state |
 | `list_projects` | List projects (every tool also accepts `projectName`) |
 | `get_available_filters` | Filter catalog for a project |
-| `get_session_details` | Replay metadata + session events |
+| `get_session_details` | Session summary, errors and issues with times, event timeline |
 | `fetch_events` / `fetch_users` | Data-management queries |
 | `fetch_chart_data` | Generic `/cards/try` proxy |
 | `search_docs` | Search the OpenReplay documentation index |
@@ -231,11 +231,18 @@ openreplay-mcp-app/
 `AGENTS.md` has the detailed guide: API shapes, the filter system, replay internals, and
 the quirks worth knowing before changing anything.
 
+## Skills and prompts
+
+The server also ships agent skills (`skills/`), served through the MCP Skills extension to
+hosts that support it: `investigate-session`, `investigate-user`, `session-filters` and
+`analytics-questions`. Three prompts (`investigate_user`, `explain_session`, `daily_digest`)
+are available in hosts with a prompt picker or slash commands.
+
 ## Security notes
 
 - The JWT is persisted to `~/.openreplay-mcp/config.json` so the session survives restarts.
   The directory is created `0700` and the file written `0600` (owner read/write only). Run
-  `logout` to delete it.
+  `logout` to remove the token (the instance URL is kept).
 - JWTs are sent only via the `Authorization: Bearer` header — never embedded in replay or
   session URLs.
 - Browser login returns an authorize URL for you to open; the server never launches a

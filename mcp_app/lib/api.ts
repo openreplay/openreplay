@@ -1,5 +1,6 @@
-import {state, createPollAbortController} from "./state.js";
+import {state, createPollAbortController, releasePollAbortController, dropPendingAuthCode, savePersistedState, clearInstanceCaches, setLastProject} from "./state.js";
 import {resolveCountryValue} from "./countries.js";
+import {ApiError, EndpointMissingError, NotAuthenticatedError, UsageError, apiErrorDetail} from "./errors.js";
 
 // Build a full API URL from the user-facing OpenReplay URL and an endpoint path.
 //
@@ -52,30 +53,40 @@ export function buildApiUrl(appUrl: string, endpoint: string): string {
     return url;
 }
 
+// Answer before the MCP client's own 60s request timeout does, so the model
+// gets a reason instead of a bare "request timed out".
+const API_TIMEOUT_MS = 45_000;
+
 // Helper function to make authenticated API requests
-export async function makeApiRequest(endpoint: string, options: RequestInit = {}) {
-    const url = buildApiUrl(state.appUrl, endpoint);
+// A token being checked before it is adopted, with the instance it is for:
+// the request goes there even if the configured instance changes meanwhile.
+export type TokenCheck = {token: string; appUrl: string};
+
+// `check` is for trying a candidate token; everything else uses the stored one.
+export async function makeApiRequest(endpoint: string, options: RequestInit = {}, check?: TokenCheck) {
+    if (!check) {
+        // The user may have approved a browser login without the model calling complete_login.
+        if (!state.jwt) await finishPendingLogin();
+        if (!state.jwt) throw new NotAuthenticatedError();
+    }
+
+    const token = check?.token;
+    const url = buildApiUrl(check?.appUrl ?? state.appUrl, endpoint);
     const headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        ...(state.jwt ? {"Authorization": `Bearer ${state.jwt}`} : {}),
+        "Authorization": `Bearer ${token ?? state.jwt}`,
         ...options.headers,
     };
 
     console.error(`[SERVER] Making API request to: ${url}`);
 
-    const response = await fetch(url, {...options, headers});
+    const response = await fetch(url, {signal: AbortSignal.timeout(API_TIMEOUT_MS), ...options, headers});
 
     if (!response.ok) {
-        const error = await response.text();
+        const body = await response.text().catch(() => "");
         console.error(`[SERVER] API request failed: ${response.status} ${response.statusText}`);
-
-        // Check if it's an auth error
-        if (response.status === 401 || response.status === 403) {
-            throw new Error(`AUTH_ERROR: ${response.status} ${response.statusText}`);
-        }
-
-        throw new Error(`API request failed: ${response.status} ${response.statusText} - ${error}`);
+        throw new ApiError(response.status, endpoint, apiErrorDetail(body) || response.statusText);
     }
 
     // Self-hosted instances answer unknown API paths with the frontend's
@@ -88,7 +99,7 @@ export async function makeApiRequest(endpoint: string, options: RequestInit = {}
         if (response.redirected) {
             throw new Error(`API request to ${url} was redirected to ${response.url} (${contentType || "no content type"}) — the instance sits behind a login proxy this server can't authenticate with`);
         }
-        throw new Error(`API request to ${url} returned ${contentType || "no content type"} instead of JSON — the endpoint does not exist on this instance`);
+        throw new EndpointMissingError(endpoint, `${url} returned ${contentType || "no content type"} instead of JSON — the endpoint does not exist on this instance.`);
     }
 
     return response.json();
@@ -100,9 +111,6 @@ export async function makeApiRequest(endpoint: string, options: RequestInit = {}
 export async function fetchFilters(siteId: string) {
     console.error(`[SERVER] Fetching filters for site ${siteId}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const {data} = await makeApiRequest(`/v2/api/${siteId}/filters`);
     if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -124,6 +132,7 @@ export async function getOrFetchFilters(siteId: string) {
         return await fetchFilters(siteId);
     } catch (err) {
         console.error(`[SERVER] Failed to fetch filters for site ${siteId}:`, err);
+        if (err instanceof ApiError || err instanceof NotAuthenticatedError) throw err;
         const reason = err instanceof Error ? err.message : String(err);
         throw new Error(`Could not load filter definitions for project ${siteId}: ${reason}`);
     }
@@ -133,6 +142,7 @@ async function getFiltersForQuery(siteId: string) {
     try {
         return await getOrFetchFilters(siteId);
     } catch (err) {
+        if (err instanceof ApiError || err instanceof NotAuthenticatedError) throw err;
         throw new Error(`${(err as Error).message}. The query was not run, since it can't be built correctly without them.`);
     }
 }
@@ -174,6 +184,37 @@ const EVENT_DEFAULT_PROPERTY: Record<string, string> = {
     INPUT: "label",
 };
 
+function editDistance(a: string, b: string): number {
+    const row = Array.from({length: b.length + 1}, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+        let prev = row[0];
+        row[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+            const tmp = row[j];
+            row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+            prev = tmp;
+        }
+    }
+    return row[b.length];
+}
+
+// Up to three catalog names that look like what was asked for.
+function closestNames(wanted: string, candidates: {name: string; label: string}[]): string[] {
+    const w = wanted.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!w) return [];
+    return candidates
+        .map(({name, label}) => {
+            const forms = [name, label].map((f) => f.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+            const score = Math.min(...forms.map((f) =>
+                f.includes(w) || w.includes(f) ? 1 : editDistance(w, f)));
+            return {name, score};
+        })
+        .filter((c) => c.score <= Math.max(2, Math.floor(w.length / 3)))
+        .sort((a, b) => a.score - b.score)
+        .slice(0, 3)
+        .map((c) => c.name);
+}
+
 // Resolve simplified model filters into full API filter objects.
 // Events are identified by their category in the /filters response (the
 // `events` category) — the API definitions themselves don't carry an
@@ -183,6 +224,7 @@ const EVENT_DEFAULT_PROPERTY: Record<string, string> = {
 export async function resolveFilters(
     siteId: string,
     modelFilters: ModelFilter[],
+    warnings: string[] = [],
 ): Promise<any[]> {
     if (modelFilters.length === 0) return [];
     const filterDefs = await getFiltersForQuery(siteId);
@@ -210,8 +252,28 @@ export async function resolveFilters(
         }
     }
 
+    // A name the project doesn't have would go out as a string attribute nobody
+    // has, and the answer (nothing, or everything) would read as a real result.
+    const known = Object.keys(defsByName);
+    const canonical = (name: string): string => {
+        if (defsByName[name] || name === "duration") return name;
+        const lower = name.toLowerCase();
+        const match = known.find((k) => k.toLowerCase() === lower)
+            ?? known.find((k) => String(defsByName[k].def.displayName ?? "").toLowerCase() === lower);
+        if (match) return match;
+        const near = closestNames(name, known.map((k) => ({name: k, label: String(defsByName[k].def.displayName ?? "")})));
+        throw new UsageError(
+            `Unknown filter "${name}" for this project.` + (near.length ? ` Did you mean: ${near.join(", ")}?` : ""),
+            "Use a name from get_available_filters (events, attributes, segments or features). The query was not run.",
+            "unknown_filter",
+        );
+    };
+    modelFilters = modelFilters.map((mf) => ({...mf, name: canonical(mf.name)}));
+
     const buildPropertyFilter = (sf: ModelPropertyFilter) => {
         const def = eventPropertyDefs[sf.name] || defsByName[sf.name]?.def;
+        // Custom event properties aren't all in the catalog, so this one only warns.
+        if (!def) warnings.push(`Property "${sf.name}" isn't in this project's filter catalog; it was matched as a string.`);
         const dataType = def?.dataType || "string";
         return {
             value: resolveValues(sf.name, sf.value),
@@ -328,38 +390,126 @@ function parseDateBound(value: string, isEnd: boolean): number {
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + (isEnd ? 1 : 0)).getTime();
 }
 
-// Turn optional ISO start/end dates into a query range. A missing end is now,
-// a missing start is `defaultSpanMs` before the end, and the end never runs past now.
-export function parseDateRange(startDate?: string, endDate?: string, defaultSpanMs: number = DAY_MS): DateRange {
+const PERIOD_UNITS: Record<string, number> = {h: 60 * 60 * 1000, d: DAY_MS, w: 7 * DAY_MS, mo: 30 * DAY_MS};
+
+// "24h", "7d", "2w", "3mo" back from now; "today" / "yesterday" are local calendar days.
+function parsePeriod(period: string, now: number): {startTs: number; endTs: number} {
+    const p = period.trim().toLowerCase();
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    if (p === "today") return {startTs: midnight.getTime(), endTs: now};
+    if (p === "yesterday") {
+        const start = new Date(midnight);
+        start.setDate(start.getDate() - 1);
+        return {startTs: start.getTime(), endTs: midnight.getTime()};
+    }
+    const m = /^(\d+)\s*(h|d|w|mo)$/.exec(p);
+    if (!m || Number(m[1]) === 0) {
+        throw new UsageError(`Invalid period "${period}".`, "Use e.g. 24h, 7d, 2w, 3mo, today or yesterday, or pass startDate/endDate.");
+    }
+    return {startTs: now - Number(m[1]) * PERIOD_UNITS[m[2]], endTs: now};
+}
+
+// Turn the optional period / ISO start and end dates into a query range.
+// Explicit dates win over period. A missing end is now, a missing start is
+// `defaultSpanMs` before the end, and the end never runs past now.
+export function parseDateRange(startDate?: string, endDate?: string, defaultSpanMs: number = DAY_MS, period?: string): DateRange {
     const now = Date.now();
+    if (period && !startDate && !endDate) {
+        return {...parsePeriod(period, now), custom: true};
+    }
+    // period with only an end date is "that long, ending then".
+    if (period && endDate && !startDate) {
+        const relative = parsePeriod(period, now);
+        if (/^(today|yesterday)$/i.test(period.trim())) {
+            throw new UsageError(`period "${period}" can't be combined with endDate.`, "Pass startDate and endDate, or the period alone.");
+        }
+        defaultSpanMs = relative.endTs - relative.startTs;
+    }
     const endTs = Math.min(endDate ? parseDateBound(endDate, true) : now, now);
     const startTs = startDate ? parseDateBound(startDate, false) : endTs - defaultSpanMs;
     if (isNaN(startTs) || isNaN(endTs)) {
-        throw new Error(`Invalid date format. startDate="${startDate}", endDate="${endDate}". Use ISO 8601 format like "2025-02-10".`);
+        throw new UsageError(`Invalid date. startDate="${startDate}", endDate="${endDate}".`, 'Use ISO 8601 like "2026-02-10", or period like "7d".');
     }
     if (startTs >= endTs) {
-        throw new Error("startDate must be before endDate (and not in the future)");
+        throw new UsageError("startDate must be before endDate, and not in the future.", `Today is ${localDay(now)}.`);
     }
     return {startTs, endTs, custom: Boolean(startDate || endDate)};
 }
 
-// Resolve a tool's siteId/projectName pair to a project ID. The project list is
-// reloaded once on a miss, so a cold start or a newly created project still resolves.
+function localDay(ts: number): string {
+    const d = new Date(ts);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// What a result reports back: ISO bounds for the model, local days for the view's title.
+export function describeRange({startTs, endTs}: {startTs: number; endTs: number}) {
+    return {
+        range: {start: new Date(startTs).toISOString(), end: new Date(endTs).toISOString()},
+        startDate: localDay(startTs),
+        endDate: localDay(endTs - 1),
+    };
+}
+
+// Resolve a tool's siteId/projectName pair to a project ID. With neither, the
+// project of the last successful call is reused, or the only project there is.
+// The project list is reloaded once on a miss, so a cold start or a newly
+// created project still resolves.
 export async function resolveSiteId(args: {siteId?: string; projectName?: string}): Promise<string> {
-    if (args.siteId) return args.siteId;
-    if (!args.projectName) {
-        throw new Error("Either siteId or projectName must be provided");
+    const siteId = await findSiteId(args);
+    // Only a project the account really has becomes the default: an id the
+    // model mistyped would otherwise stick for every later call.
+    if (state.projects.length === 0) await fetchProjects().catch(() => {});
+    if (isKnownProject(siteId)) await setLastProject(siteId);
+    return siteId;
+}
+
+async function findSiteId(args: {siteId?: string; projectName?: string}): Promise<string> {
+    if (args.siteId) {
+        // It goes into the request path as is.
+        if (!/^\d+$/.test(args.siteId)) {
+            throw new UsageError(`"${args.siteId}" is not a project ID.`, "Project IDs are numbers; pass the project's name as projectName instead.", "unknown_project");
+        }
+        return args.siteId;
     }
-    let projectId = getProjectIdByName(args.projectName);
-    if (!projectId) {
-        await fetchProjects();
-        projectId = getProjectIdByName(args.projectName);
+    if (args.projectName) {
+        let projectId = getProjectIdByName(args.projectName);
+        if (!projectId) {
+            await fetchProjects();
+            projectId = getProjectIdByName(args.projectName);
+        }
+        if (!projectId) {
+            throw new UsageError(
+                `Project "${args.projectName}" not found.`,
+                `Available projects: ${projectList()}. Ask the user which one if it isn't obvious.`,
+                "unknown_project",
+            );
+        }
+        return projectId;
     }
-    if (!projectId) {
-        const available = state.projects.map((p) => p.name).join(", ");
-        throw new Error(`Project "${args.projectName}" not found. Available projects: ${available}`);
+    if (state.projects.length === 0) await fetchProjects();
+    // A remembered project that is gone (deleted, or another account) is not used.
+    if (state.lastProjectId && isKnownProject(state.lastProjectId)) return state.lastProjectId;
+    if (state.projects.length === 1) return state.projects[0].projectId;
+    if (state.projects.length === 0) {
+        throw new UsageError("This account has no projects.", "The user has to create one in OpenReplay first.", "no_projects");
     }
-    return projectId;
+    throw new UsageError(
+        "No project was given and none has been used yet.",
+        `Pass projectName. Available projects: ${projectList()}. Ask the user which one if they didn't say.`,
+        "project_required",
+    );
+}
+
+const isKnownProject = (siteId: string) => state.projects.some((p) => p.projectId === siteId);
+
+function projectList(): string {
+    return state.projects.map((p) => `${p.name} (${p.projectId})`).join(", ") || "none";
+}
+
+export function projectName(siteId: string): string | undefined {
+    return state.projects.find((p) => p.projectId === siteId)?.name;
 }
 
 // What the session list renders plus what the model needs to pick a session.
@@ -378,9 +528,6 @@ export async function fetchRecentSessions(
 ) {
     console.error(`[SERVER] Fetching recent sessions for site ${siteId}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const {startTs, endTs} = range;
 
@@ -401,15 +548,7 @@ export async function fetchRecentSessions(
         body: JSON.stringify(searchPayload),
     });
 
-    console.error(`[SERVER] Found ${data.sessions?.length || 0} sessions`);
-
-    if (!data.sessions || data.sessions.length === 0) {
-        console.error('Used params', siteId, searchPayload, "\n data", data);
-        const span = range.custom
-            ? `between ${new Date(startTs).toISOString()} and ${new Date(endTs).toISOString()}`
-            : "in the last 24 hours (pass startDate to search further back)";
-        throw new Error(`No sessions found ${span}`);
-    }
+    console.error(`[SERVER] Found ${data.sessions?.length || 0} sessions (total ${data.total})`);
 
     // Construct player URLs for each session — use the UI URL directly.
     // No JWT in the URL: the user opening the link is authenticated by their
@@ -417,47 +556,45 @@ export async function fetchRecentSessions(
     // history, server logs, and Referer headers.
     const baseUrl = state.appUrl.replace(/\/+$/, '');
 
-    const sessions = data.sessions.map((session: any) => ({
+    const sessions = (data.sessions ?? []).map((session: any) => ({
         ...Object.fromEntries(SESSION_FIELDS.filter((k) => session[k] !== undefined).map((k) => [k, session[k]])),
+        startedAt: session.startTs ? new Date(session.startTs).toISOString() : undefined,
         replayUrl: `${baseUrl}/${siteId}/session/${session.sessionId}`,
     }));
 
     console.error(`[SERVER] Returning ${sessions.length} sessions`);
 
-    return sessions;
+    return {sessions, total: Number(data.total ?? sessions.length)};
 }
 
 // Fetch projects from OpenReplay
 export async function fetchProjects() {
-    console.error("[SERVER] Fetching projects...");
+    state.projects = await listProjects();
+    return state.projects;
+}
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
+// The account's projects, without touching state when a candidate token is being checked.
+export async function listProjects(check?: TokenCheck) {
+    console.error("[SERVER] Fetching projects...");
 
     // The Go api accepts MCP tokens; chalice's /projects doesn't. Older
     // instances don't have the Go route yet (404, or index.html instead of
     // JSON), so fall back to chalice there. Anything else is a real failure.
     let data;
     try {
-        ({data} = await makeApiRequest("/v2/api/projects"));
+        ({data} = await makeApiRequest("/v2/api/projects", {}, check));
     } catch (error) {
-        const message = String(error);
-        if (!message.includes("failed: 404 ") && !message.includes("instead of JSON")) {
-            throw error;
-        }
+        const missing = error instanceof EndpointMissingError || (error instanceof ApiError && error.status === 404);
+        if (!missing) throw error;
         console.error(`[SERVER] /v2/api/projects not found, falling back to /projects: ${error}`);
-        ({data} = await makeApiRequest("/projects"));
+        ({data} = await makeApiRequest("/projects", {}, check));
     }
-    console.error(`[SERVER] Found ${data.length || 0} projects`);
+    console.error(`[SERVER] Found ${data?.length || 0} projects`);
 
-    // Store projects in state
-    state.projects = data.map((project: any) => ({
+    return (data ?? []).map((project: any) => ({
         projectId: String(project.projectId),
         name: project.name,
     }));
-
-    return state.projects;
 }
 
 // Fetch sessions timeseries chart data
@@ -470,9 +607,6 @@ export async function fetchSessionsTimeseries(
 ) {
     console.error(`[SERVER] Fetching sessions timeseries for site ${siteId} (${startTimestamp} - ${endTimestamp}, density: ${density})...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         startTimestamp,
@@ -523,9 +657,6 @@ export async function fetchPathAnalysis(
 ) {
     console.error(`[SERVER] Fetching path analysis for site ${siteId} (start point: ${startPoint || "auto"})...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         startTimestamp,
@@ -594,9 +725,6 @@ export async function fetchWebVitals(
 ) {
     console.error(`[SERVER] Fetching web vitals for site ${siteId}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     // The endpoint needs exactly one event in the series (the frontend caps it
     // at one). Without a page filter from the caller, use the frontend's
@@ -663,9 +791,6 @@ export async function fetchTableData(
 ) {
     console.error(`[SERVER] Fetching table data for site ${siteId}, metricOf=${metricOf}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         startTimestamp,
@@ -821,9 +946,6 @@ export async function fetchFunnel(
 ) {
     console.error(`[SERVER] Fetching funnel for site ${siteId}, ${stepFilters.length} step(s)...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         startTimestamp,
@@ -867,11 +989,8 @@ export async function fetchFunnel(
 export async function fetchSessionReplay(siteId: string, sessionId: string) {
     console.error(`[SERVER] Fetching session replay for ${sessionId} in site ${siteId}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/sessions/${sessionId}/replay`);
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/sessions/${encodeURIComponent(sessionId)}/replay`);
     return data;
 }
 
@@ -879,11 +998,8 @@ export async function fetchSessionReplay(siteId: string, sessionId: string) {
 export async function fetchSessionEvents(siteId: string, sessionId: string) {
     console.error(`[SERVER] Fetching session events for ${sessionId} in site ${siteId}...`);
 
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/sessions/${sessionId}/events`);
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/sessions/${encodeURIComponent(sessionId)}/events`);
     return data;
 }
 
@@ -897,10 +1013,6 @@ export async function fetchEvents(
     filters: any[] = [],
 ) {
     console.error(`[SERVER] Fetching events for site ${siteId}...`);
-
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         sortOrder: "desc",
@@ -922,6 +1034,12 @@ export async function fetchEvents(
     return data;
 }
 
+// One event with all its properties (the frontend's event details drawer).
+export async function fetchEvent(siteId: string, eventId: string) {
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/events/${encodeURIComponent(eventId)}`);
+    return data;
+}
+
 // Fetch users (data management / analytics)
 export async function fetchUsers(
     siteId: string,
@@ -933,10 +1051,6 @@ export async function fetchUsers(
     filters: any[] = [],
 ) {
     console.error(`[SERVER] Fetching users for site ${siteId}...`);
-
-    if (!state.jwt) {
-        throw new Error("AUTH_ERROR: Not authenticated");
-    }
 
     const payload = {
         sortOrder: "desc",
@@ -956,6 +1070,36 @@ export async function fetchUsers(
     });
 
     console.error(`[SERVER] Got ${data?.users?.length || 0} users (total: ${data?.total || 0})`);
+    return data;
+}
+
+// One user's profile (the frontend's user page).
+export async function fetchUser(siteId: string, userId: string) {
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/users/${encodeURIComponent(userId)}`);
+    return data;
+}
+
+// One user's event feed, newest first.
+export async function fetchUserActivity(
+    siteId: string,
+    userId: string,
+    startTimestamp: number,
+    endTimestamp: number,
+    limit: number = 50,
+    page: number = 1,
+) {
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/users/${encodeURIComponent(userId)}/activity`, {
+        method: "POST",
+        body: JSON.stringify({
+            sortOrder: "desc",
+            sortBy: "created_at",
+            limit,
+            startTimestamp,
+            endTimestamp,
+            page,
+            hideEvents: [],
+        }),
+    });
     return data;
 }
 
@@ -1014,6 +1158,56 @@ function summarize(trace: PollAttempt[]): PollSummary {
     };
 }
 
+// Adopt a token: caches and the default project belong to the previous account, so they go.
+export async function storeLogin(jwt: string) {
+    state.jwt = jwt;
+    state.userData = {authenticated: true};
+    state.pendingAuthCodes = [];
+    state.lastProjectId = null;
+    clearInstanceCaches();
+    await savePersistedState();
+}
+
+const authStatusUrl = (appUrl: string, authCode: string, clientId: string) =>
+    `${buildApiUrl(appUrl, '/v1/mcp/auth-status')}?state=${authCode}&client_id=${clientId}`;
+
+// A token a login check produced is only good for the instance and the login
+// it was asked for: the instance may have been switched, or the login
+// finished or abandoned, while the request was out.
+export function loginStillWanted(appUrl: string, authCode: string): boolean {
+    return state.appUrl === appUrl && state.pendingAuthCodes.includes(authCode);
+}
+
+// One look at the logins started by login_browser. Lets any tool pick up an
+// approval the user gave without the model calling complete_login.
+export async function finishPendingLogin(): Promise<boolean> {
+    const clientId = state.clientId;
+    const appUrl = state.appUrl;
+    const epoch = state.authEpoch;
+    if (state.pendingAuthCodes.length === 0 || !clientId) return false;
+
+    const tokens = await Promise.all(state.pendingAuthCodes.map(async (authCode) => {
+        try {
+            const res = await fetch(authStatusUrl(appUrl, authCode, clientId), {signal: AbortSignal.timeout(4_000)});
+            // 408: the approval window passed; the link is dead.
+            if (res.status === 408) dropPendingAuthCode(authCode);
+            if (!res.ok) return null;
+            const parsed = await res.json().catch(() => null);
+            return parsed?.jwt ? {authCode, jwt: String(parsed.jwt)} : null;
+        } catch (err) {
+            console.error("[SERVER] Pending login check failed:", err);
+            return null;
+        }
+    }));
+    // Checked here, after every answer is in and with nothing awaited before
+    // the store: a sign-out or instance switch during the wait drops the token.
+    const approved = tokens.find((t) => t && loginStillWanted(appUrl, t.authCode));
+    if (!approved || state.authEpoch !== epoch) return false;
+    await storeLogin(approved.jwt);
+    console.error("[SERVER] Picked up an approved browser login");
+    return true;
+}
+
 // Poll the backend for browser-based auth approval.
 // `appUrl` is the user-facing OpenReplay URL — the API host is derived via getApiBase.
 export async function pollForAuth(
@@ -1024,13 +1218,29 @@ export async function pollForAuth(
     intervalMs: number = 2_000,
 ): Promise<PollAuthResult> {
     const abortController = createPollAbortController();
+    try {
+        return await runAuthPoll(abortController, appUrl, authCode, clientId, timeoutMs, intervalMs);
+    } finally {
+        releasePollAbortController(abortController);
+    }
+}
+
+async function runAuthPoll(
+    abortController: AbortController,
+    appUrl: string,
+    authCode: string,
+    clientId: string,
+    timeoutMs: number,
+    intervalMs: number,
+): Promise<PollAuthResult> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
-    const statusUrl = `${buildApiUrl(appUrl, '/v1/mcp/auth-status')}?state=${authCode}&client_id=${clientId}`;
+    const statusUrl = authStatusUrl(appUrl, authCode, clientId);
     const trace: PollAttempt[] = [];
 
+    // The state code and the answer's body are enough to take the token, so neither is logged.
     console.error(`[POLL] Starting auth polling`);
-    console.error(`[POLL]   url: ${statusUrl}`);
+    console.error(`[POLL]   url: ${buildApiUrl(appUrl, '/v1/mcp/auth-status')}`);
     console.error(`[POLL]   timeout: ${timeoutMs}ms, interval: ${intervalMs}ms, deadline: ${new Date(deadline).toISOString()}`);
 
     let attempt = 0;
@@ -1047,7 +1257,9 @@ export async function pollForAuth(
             const elapsedMs = Date.now() - attemptStart;
             const bodyText = await res.text().catch(() => "");
             const remaining = Math.max(0, deadline - Date.now());
-            const truncatedBody = bodyText.length > 200 ? bodyText.slice(0, 200) + "...(truncated)" : bodyText;
+            const truncatedBody = res.ok
+                ? "<not logged>"
+                : bodyText.length > 200 ? bodyText.slice(0, 200) + "...(truncated)" : bodyText;
 
             console.error(
                 `[POLL] [#${attempt}] status=${res.status} elapsed=${elapsedMs}ms remaining=${remaining}ms ` +
@@ -1105,8 +1317,8 @@ export async function pollForAuth(
 
 // Helper function to resolve project name to ID
 export function getProjectIdByName(projectName: string): string | null {
-    const project = state.projects.find(
-        (p) => p.name.toLowerCase() === projectName.toLowerCase()
-    );
+    const wanted = projectName.trim().toLowerCase();
+    const project = state.projects.find((p) => p.name.toLowerCase() === wanted)
+        ?? state.projects.find((p) => p.projectId === wanted);
     return project ? project.projectId : null;
 }

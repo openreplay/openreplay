@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatDateRange } from '../utils/formatDate';
+import { formatNumber } from '../utils/hostFormat';
 
 interface TableChartViewProps {
   data: {
@@ -174,7 +175,7 @@ function getItemIcon(metricOf: string, itemName: string): (() => React.ReactNode
 }
 
 function numberWithCommas(n: number): string {
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 function getItemInitial(name: string): string {
@@ -193,7 +194,9 @@ function TableChartView({ data }: TableChartViewProps) {
     : rawData?.series
       ? Object.values(rawData.series)[0] as { total: number; count: number; values: Array<{ name: string; total: number }> }
       : null;
-  const values: Array<{ name: string; total: number }> = seriesData?.values || [];
+  // The API sends null names for sessions without the attribute (no referrer, no user id).
+  const values: Array<{ name: string; total: number }> = (seriesData?.values || [])
+    .map((v: { name: string | null; total: number }) => ({ ...v, name: v.name == null || v.name === '' ? '(none)' : String(v.name) }));
   const totalCount = seriesData?.count || 1;
   const displayValues = values.slice(0, MAX_DISPLAY);
   const totalItems = seriesData?.total || values.length;
