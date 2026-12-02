@@ -68,9 +68,9 @@ const findSessionSocketId = async (roomId, tabId) => {
     return null;
 };
 
-async function getRoomData(roomID) {
+async function getRoomData(roomID, excludeID) {
     let tabsCount = 0, agentsCount = 0, tabIDs = [], agentIDs = [];
-    const connected_sockets = await fetchSockets(roomID);
+    const connected_sockets = (await fetchSockets(roomID)).filter(s => s.id !== excludeID);
     if (connected_sockets.length > 0) {
         for (let socket of connected_sockets) {
             if (socket.handshake.query.identity === IDENTITIES.session) {
@@ -100,10 +100,9 @@ async function onConnect(socket) {
     }
     processPeerInfo(socket);
 
-    const {tabsCount, agentsCount, tabIDs, agentIDs} = await getRoomData(socket.handshake.query.roomId);
-
     if (socket.handshake.query.identity === IDENTITIES.session) {
         // Check if session with the same tabID already connected, if so, refuse new connexion
+        const {tabsCount, tabIDs} = await getRoomData(socket.handshake.query.roomId, socket.id);
         if (tabsCount > 0) {
             for (let tab of tabIDs) {
                 if (tab === socket.handshake.query.tabId) {
@@ -113,6 +112,13 @@ async function onConnect(socket) {
                 }
             }
         }
+    }
+
+    // Join before reading the room, so a tab and an agent connecting at the same time always see each other
+    await socket.join(socket.handshake.query.roomId);
+    const {tabsCount, agentsCount, agentIDs} = await getRoomData(socket.handshake.query.roomId, socket.id);
+
+    if (socket.handshake.query.identity === IDENTITIES.session) {
         extractSessionInfo(socket);
         if (tabsCount < 0) {
             // New session creates new room
@@ -128,7 +134,6 @@ async function onConnect(socket) {
         sendTo(socket.id, EVENTS_DEFINITION.emit.NO_SESSIONS);
     }
 
-    await socket.join(socket.handshake.query.roomId);
     logger.debug(`${socket.id} joined room:${socket.handshake.query.roomId}, as:${socket.handshake.query.identity}, connections:${agentsCount + tabsCount + 1}`)
 
     // Add session to cache

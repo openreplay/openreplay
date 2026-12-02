@@ -16,32 +16,38 @@ What must hold:
 6. Each agent connection pushes at most one assist start and at most one assist end to the stats list, and the
    end has the start's event ID, even if the agent reconnects or two agents with the same ID watch the
    session.
+7. The server tells agents that the session disconnected when the last tab leaves the room.
+8. The server announces agents present at join time and every later agent arrival, and tells the tab when one
+   agent or all agents leave.
 
 What we assume:
 
-7. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
+9. Redis is a single logical instance shared by all Assist nodes and all API instances. Each command is
    atomic, but a pipeline or a sequence of commands is not a transaction, and other clients can interleave
    between them.
-8. Event handlers and the flush timer run on one Node.js event loop, and the in-process mutex only orders
-   access to the in-memory sets, not the Redis writes that follow.
-9. Browser tabs can disconnect and reconnect at any time, including several times within one flush interval.
-   The same session can be open in several tabs, and the same agent can open the same session in several
-   dashboard tabs.
-10. Asking the node's own Socket.IO server for its sockets returns the sockets connected at that moment, and
+10. Event handlers and the flush timer run on one Node.js event loop, and the in-process mutex only orders
+    access to the in-memory sets, not the Redis writes that follow.
+11. Browser tabs can disconnect and reconnect at any time, including several times within one flush interval.
+    The same session can be open in several tabs, and the same agent can open the same session in several
+    dashboard tabs.
+12. Asking the node's own Socket.IO server for its sockets returns the sockets connected at that moment, and
     that list may already be out of date when the flush writes it.
-11. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
+13. Redis keys with a TTL can expire at any moment once the TTL has passed, including between an API instance
     listing a key and reading it.
-12. No Socket.IO adapter is configured, so rooms and socket lists are per Assist node. The load balancer is
+14. No Socket.IO adapter is configured, so rooms and socket lists are per Assist node. The load balancer is
     assumed to send all tabs and agents of one live session to the same Assist node.
-13. The API reads the online-session entry for each ID listed in a node membership key and treats a missing
+15. The API reads the online-session entry for each ID listed in a node membership key and treats a missing
     entry as 'no data yet', not as an error.
-14. The Socket.IO server sends pings to every connected tracker, so pongs keep arriving while a tab stays
+16. The Socket.IO server sends pings to every connected tracker, so pongs keep arriving while a tab stays
     connected.
-15. The API consumes the assist:stats list in FIFO order and matches a start event to its end event by event
+17. The API consumes the assist:stats list in FIFO order and matches a start event to its end event by event
     ID only.
-16. A browser tab can reload, close or lose its network at any moment. The old socket stays in the room until
+18. A browser tab can reload, close or lose its network at any moment. The old socket stays in the room until
     the server's ping timeout notices it, and no disconnect message is guaranteed.
-17. Several Assist server instances can serve the same room. Peers on different instances see each other only
+19. Several Assist server instances can serve the same room. Peers on different instances see each other only
     through the shared adapter, and in-memory state such as stats event IDs is per instance.
-18. The Redis list of call, control and recording stats is read by the Go API service, which pairs start and
+20. The Redis list of call, control and recording stats is read by the Go API service, which pairs start and
     end entries by event ID when writing them to Postgres.
+21. The room membership the server reads before deciding to admit or notify a peer is only a snapshot. Other
+    peers can join or leave between the read and the join or emit that follows, and nothing locks the room.
+22. The server tells agents that the session disconnected when the last tab leaves the room.
