@@ -15,11 +15,22 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
 # Run kafka.sh against stub kafka CLIs that record their arguments.
+# kafka-topics.sh --list prints $LIST_OUT, failing the first $LIST_FAILS calls.
 run_script() { # extra env assignments...
   local bin; bin="$(mktemp -d)"
   printf '#!/bin/sh\necho "$*" >>"%s/calls"\n' "$bin" >"$bin/kafka-configs.sh"
-  printf '#!/bin/sh\nexit 0\n' >"$bin/kafka-topics.sh"
-  chmod +x "$bin"/*.sh
+  cat >"$bin/kafka-topics.sh" <<EOF
+#!/bin/sh
+echo "topics \$*" >>"$bin/calls"
+case "\$*" in *--list*)
+  n=\$((\$(cat "$bin/listn" 2>/dev/null || echo 0) + 1)); echo \$n >"$bin/listn"
+  [ "\$n" -le "\${LIST_FAILS:-0}" ] && exit 1
+  printf '%s\n' \${LIST_OUT:-} ;;
+esac
+exit 0
+EOF
+  printf '#!/bin/sh\nexit 0\n' >"$bin/sleep"
+  chmod +x "$bin"/*
   env PATH="$bin:$PATH" KAFKA_HOST=k KAFKA_PORT=9092 RETENTION_TIME=14400000 "$@" \
     bash "$SCRIPT" init >/dev/null 2>&1
   cat "$bin/calls" 2>/dev/null
@@ -43,6 +54,35 @@ for case in "unset" "empty"; do
   if [ "$n" -eq "$topics" ]; then pass "retention.ms still set on all topics ($case)"; else
     fail "retention.ms set on $n of $topics topics ($case)"; fi
 done
+
+# B4-B6: existing topics are listed once (retried once on failure) and only
+# missing ones are created. Config is applied to every topic regardless.
+created() { grep -c '^topics .*--create' <<<"$1"; }
+listed() { grep -c '^topics .*--list' <<<"$1"; }
+cfg() { grep -c 'retention.ms=14400000 ' <<<"$1"; }
+
+# B4: list ok -> raw and cache skipped, the rest created.
+calls="$(run_script LIST_OUT='__consumer_offsets raw cache raw-ios-old')"
+if grep -qE '^topics .*--create.*--topic (raw|cache)( |$)' <<<"$calls"; then
+  fail "existing topic re-created"; else pass "existing topics not re-created"; fi
+if [ "$(created "$calls")" -eq $((topics - 2)) ]; then pass "missing topics created"; else
+  fail "created $(created "$calls") want $((topics - 2))"; fi
+if [ "$(cfg "$calls")" -eq "$topics" ]; then pass "config applied to all topics"; else
+  fail "config applied to $(cfg "$calls") of $topics"; fi
+if [ "$(listed "$calls")" -eq 1 ]; then pass "listed once"; else
+  fail "listed $(listed "$calls") times"; fi
+
+# B5: first list fails -> retried once, existing topics still skipped.
+calls="$(run_script LIST_FAILS=1 LIST_OUT='raw cache')"
+if [ "$(listed "$calls")" -eq 2 ] && [ "$(created "$calls")" -eq $((topics - 2)) ]; then
+  pass "list retried once"; else
+  fail "retry: listed $(listed "$calls") created $(created "$calls")"; fi
+
+# B6: list fails twice -> no more retries, every topic created as before.
+calls="$(run_script LIST_FAILS=2 LIST_OUT='raw cache')"
+if [ "$(listed "$calls")" -eq 2 ] && [ "$(created "$calls")" -eq "$topics" ] &&
+  [ "$(cfg "$calls")" -eq "$topics" ]; then pass "list failure falls back to create all"; else
+  fail "fallback: listed $(listed "$calls") created $(created "$calls") cfg $(cfg "$calls")"; fi
 
 # B3: chart wires global.kafka.segmentTime into the kafka migration container.
 # Prints the kafka container's SEGMENT_TIME (empty if absent). Fails the run
