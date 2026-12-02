@@ -862,6 +862,22 @@
   font: 500 19px/1.35 var(--m-font-sans);
   color: var(--m-content-primary);
 }
+/* what leads a title has its own column: the lines under it start at the title's words */
+.m-rep-s__row > .has-lead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+.m-rep-s__lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 25.65px;
+}
+.m-rep-s__rtext {
+  min-width: 0;
+}
 .m-rep-s__rt > * {
   flex: none;
 }
