@@ -625,6 +625,8 @@ export interface RetentionData {
   days: number;
   users?: number;
   points: RetentionPoint[];
+  /** the people the curve follows; absent in reports before 2026-12-02 */
+  followed?: { people?: number; days?: number };
   devices?: { desktop?: RetentionPoint[]; mobile?: RetentionPoint[] };
   first: {
     all?: RetentionFirst | null;

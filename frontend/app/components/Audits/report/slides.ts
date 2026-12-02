@@ -1058,8 +1058,8 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
     }));
     const who =
       (d.identified ?? 0) >= (d.users ?? 0)
-        ? 'by user ID'
-        : 'by user ID, or by browser when the app sets none';
+        ? 'Users are counted by unique user ID.'
+        : 'Users are counted by unique user ID, or by browser when the app sets none.';
     X.S.push({
       kind: 'features',
       section: X.sec,
@@ -1067,7 +1067,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Popularity and frequency',
       chart: 'scatter',
       features,
-      foot: `Each bubble is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} people in this report who used it; the key lists it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. People are counted ${who}.`,
+      foot: `Each shape is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. ${who}`,
     });
     X.S.push({
       kind: 'features',
@@ -1076,36 +1076,46 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Intensity of usage',
       chart: 'bars',
       features,
-      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. People are counted ${who}.`,
+      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. ${who}`,
     });
   },
   'adoption.retention': (X, s) => {
     if (s.block !== 'retention' || !s.data) return;
     const d = s.data;
     const U = d.unit === 'week' ? 'week' : 'day';
-    const f = d.first ?? {};
-    const devs = (['desktop', 'mobile'] as const)
-      .filter((k) => f[k]?.users)
-      .map((k) => {
-        const x = f[k]!;
-        return `${k} ${pctT(x.rate)} (${fmt(x.returned)} of ${fmt(x.users)})${(x.users ?? 0) < (d.few ?? 0) ? ', few people' : ''}`;
-      });
+    const f = d.first?.all;
+    const out: Fact[] = [];
+    if (f?.users) {
+      out.push([
+        pctT(f.rate),
+        `of unique users first seen on ${X.per.start ? dayM(X.per.start) : 'the first day'} came back within ${d.days} days`,
+      ]);
+      if (f.rate != null && f.prev != null) {
+        const pts = Math.round((f.rate - f.prev) * 10) / 10;
+        out.push([
+          `${pts > 0 ? '+' : pts < 0 ? '−' : ''}${Math.abs(pts).toFixed(1)} pts`,
+          `against ${pctT(f.prev)} in the previous period`,
+        ]);
+      }
+    }
+    const fd = d.followed?.days ?? 0;
+    const line = d.followed
+      ? `${cap(U)} 0 is the ${fmt(d.followed.people)} unique users first seen on the period’s first ${fd > 1 ? `${fd} days` : 'day'}, always 100%. Each point is the share of them back on that ${U} or any later one.`
+      : `${cap(U)} 0 is everyone first seen in the period, always 100%. Each point is the share back on that ${U}, among those whose first visit left that whole ${U} inside the period.`;
     X.S.push({
       kind: 'retention',
       section: X.sec,
       short: 'Retention',
       title: 'User retention',
       unit: d.unit,
-      points: d.points
-        .filter((p) => (p.k ?? 0) >= 1)
-        .map((p) => ({
-          k: p.k ?? 0,
-          pct: p.pct ?? 0,
-          users: p.users,
-          of: p.of,
-        })),
-      facts: facts(d.facts),
-      foot: `Line: share of people with a session ${U} N after their first visit in the period, among those whose first visit left that whole ${U} inside it.${devs.length ? ` ${d.days}-day retention by device: ${devs.join('; ')}.` : ''} Device is that of the first session. A person is a user ID, or the browser when the app sets none.`,
+      points: d.points.map((p) => ({
+        k: p.k ?? 0,
+        pct: p.pct ?? 0,
+        users: p.users,
+        of: p.of,
+      })),
+      facts: out,
+      foot: `${line} Came back within ${d.days} days counts anyone back at least once.${out.length > 1 ? ' Compared with the previous period.' : ''}`,
     });
   },
   'journeys.overview': (X, s) => {
@@ -1451,7 +1461,7 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
   if (gaps.length || pg.length)
     notes.push([
       'Days with no sessions',
-      `${[pg.length ? `${pg.join(', ')} in this period` : '', gaps.length ? `${gaps.join(', ')} in the comparison period` : ''].filter(Boolean).join(' and ')} had no sessions, likely a recording gap. Totals such as sessions and users read ${gaps.length && !pg.length ? 'high' : 'low'} against it; rates and averages hardly move. Daily lines leave the day out.`,
+      `${[pg.length ? `${pg.join(', ')} in this period` : '', gaps.length ? `${gaps.join(', ')} in the comparison period` : ''].filter(Boolean).join(' and ')} had no sessions. Totals such as sessions and users read ${gaps.length && !pg.length ? 'high' : 'low'} against it; rates and averages hardly move. Daily lines leave the day out.`,
     ]);
   const aiParts = R.sections
     .filter(

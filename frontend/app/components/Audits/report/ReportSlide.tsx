@@ -27,8 +27,8 @@ import { SectionIcon } from '../SectionIcon';
 import { CHAPTERS } from '../model';
 import {
   IntensityChart,
-  KIND_COLOR,
-  KIND_LABEL,
+  KindBadge,
+  KindLegend,
   RetentionChart,
   ScatterChart,
   Spark,
@@ -738,6 +738,8 @@ export function ReportSlide({
         </span>
       ))}
     </span>
+  ) : slide.kind === 'features' ? (
+    <KindLegend axes={slide.chart === 'scatter'} />
   ) : slide.kind === 'vitals' ? (
     <span className="m-rep-s__legend is-top">
       {RATING_LABEL.map((l, i) => (
@@ -974,7 +976,7 @@ export function ReportSlide({
           <figure className="m-rep-s__chart">
             <figcaption className="m-rep-s__ay">
               {slide.chart === 'scatter'
-                ? 'Frequency: share of all interactions'
+                ? 'Frequency'
                 : 'Average uses per person'}
             </figcaption>
             {slide.chart === 'scatter' ? (
@@ -983,21 +985,14 @@ export function ReportSlide({
               <IntensityChart features={slide.features} />
             )}
             <figcaption className="m-rep-s__ax">
-              {slide.chart === 'scatter'
-                ? 'Popularity: share of people who used it'
-                : 'Feature, numbered as in the key'}
+              {slide.chart === 'scatter' ? 'Popularity' : 'Feature'}
             </figcaption>
           </figure>
           <div>
             <ol className="m-rep-s__key">
               {slide.features.map((f) => (
                 <li key={f.n}>
-                  <span
-                    className="k"
-                    style={{ background: KIND_COLOR[f.kind] }}
-                  >
-                    {f.n}
-                  </span>
+                  <KindBadge kind={f.kind} n={f.n} />
                   {oneWord(f.name) ? (
                     <Middle
                       className={`t${f.kind === 'page' && f.name.startsWith('/') ? ' num' : ''}`}
@@ -1008,26 +1003,9 @@ export function ReportSlide({
                       {f.name}
                     </span>
                   )}
-                  <span className="v num">
-                    <Figure
-                      v={
-                        slide.chart === 'scatter'
-                          ? `${Math.round(f.popularity * 10) / 10}%`
-                          : `${Math.round(f.perPerson * 10) / 10}×`
-                      }
-                    />
-                  </span>
                 </li>
               ))}
             </ol>
-            <div className="m-rep-s__kinds">
-              {[...new Set(slide.features.map((f) => f.kind))].map((k) => (
-                <span key={k}>
-                  <i style={{ background: KIND_COLOR[k] }} />
-                  {KIND_LABEL[k]}
-                </span>
-              ))}
-            </div>
           </div>
         </div>,
       );
@@ -1035,10 +1013,8 @@ export function ReportSlide({
       return frame(
         <div className="m-rep-s__fwrap">
           <figure className="m-rep-s__chart">
-            <figcaption className="m-rep-s__ay">
-              Share of people back
-            </figcaption>
-            {slide.points.length ? (
+            <figcaption className="m-rep-s__ay">Unique users back</figcaption>
+            {slide.points.length > 1 ? (
               <RetentionChart points={slide.points} unit={slide.unit} />
             ) : (
               <p className="m-rep-s__empty">
