@@ -28,6 +28,7 @@ import { mapSegments } from 'App/components/DataManagement/Segments/api';
 import { CUSTOM_RANGE } from 'App/dateRange';
 import { useStore } from 'App/mstore';
 import FilterModel from 'App/mstore/types/filter';
+import { userService } from 'App/services';
 
 import {
   FilterBar,
@@ -48,10 +49,12 @@ import {
   type ChapterKey,
   DEFAULT_PERIOD,
   MAX_CUSTOM_DAYS,
+  MAX_RECIPIENTS,
   MAX_SEGMENTS,
   canEstimate,
   clampCustomRange,
   draftProblem,
+  eligibleTeammates,
   orderChapters,
   periodName,
   rangeLabel,
@@ -102,6 +105,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
     ...ALL_CHAPTERS,
   ]);
   const [notify, setNotify] = React.useState(true);
+  const [alsoTo, setAlsoTo] = React.useState<string[]>([]);
   const [aiInfo, setAiInfo] = React.useState(false);
   const [filter] = React.useState(() => new FilterModel());
   const [, bump] = React.useReducer((n: number) => n + 1, 0);
@@ -125,6 +129,42 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
     const team = segments.filter((s) => s.userId !== me);
     return [...mine, ...team].map((s) => ({ value: s.id, label: s.name }));
   }, [segments, me]);
+
+  // the team and roles lists are admin-only, so only admins pick teammates
+  const canPickTeam = !!userStore.isAdmin;
+  const enterprise = userStore.account?.plan?.type === 'enterprise';
+  const { data: teammates = [] } = useQuery({
+    queryKey: ['audit-teammates', siteId, me, enterprise],
+    queryFn: async () => {
+      const [members, roles] = await Promise.all([
+        userService.all(),
+        userService.getRoles(),
+      ]);
+      return eligibleTeammates(members, roles, {
+        me,
+        projectId: siteId!,
+        enterprise,
+      });
+    },
+    enabled: open && notify && canPickTeam && !!siteId && me > 0,
+    staleTime: 60_000,
+  });
+  const teammateOptions = React.useMemo(
+    () =>
+      teammates.map((m) => ({
+        value: String(m.id),
+        label: m.name,
+        hint: m.name === m.email ? undefined : m.email,
+        keywords: m.email,
+      })),
+    [teammates],
+  );
+  // a teammate the list no longer offers drops out of the picks
+  const picked = alsoTo.filter((id) =>
+    teammateOptions.some((o) => o.value === id),
+  );
+  const pickTeammates = (next: string[]) =>
+    setAlsoTo(next.length > MAX_RECIPIENTS - 1 ? picked : next);
 
   // the days picked on the calendar (app timezone), as the API's UTC days
   const daysOf = (p: typeof period) =>
@@ -173,6 +213,8 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
     custom: custom ? { from: custom.from, to: custom.to } : undefined,
     chapters,
     notify,
+    alsoNotify: picked.map(Number),
+    creatorId: me || undefined,
   };
   // the count doesn't depend on the name, the email or the chapters; without chapters the
   // API also says whether this project may use AI sections
@@ -182,6 +224,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
           ...toCreateRequest(draft, armada),
           name: undefined,
           notify: undefined,
+          notifyUserIds: undefined,
           sections: undefined,
         }
       : null,
@@ -426,6 +469,29 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
           <Switch checked={notify} onCheckedChange={setNotify} />
           <span>{t('Email me when it is ready')}</span>
         </label>
+        {notify && teammateOptions.length > 0 && (
+          <div className="m-nad__also">
+            <p className="m-nad__label">
+              {picked.length >= MAX_RECIPIENTS - 1
+                ? t('Also send to, up to {{n}} teammates', {
+                    n: MAX_RECIPIENTS - 1,
+                  })
+                : t('Also send to')}
+            </p>
+            <MultiSelect<string>
+              className="m-nad__also-pick"
+              value={picked}
+              onChange={pickTeammates}
+              placeholder={t('Teammates')}
+              ariaLabel={t('Also send to')}
+              searchable={{
+                placeholder: t('Search teammates'),
+                empty: t('No teammates match'),
+              }}
+              options={teammateOptions}
+            />
+          </div>
+        )}
       </Section>
       <AiAccessDialog open={aiInfo} onClose={() => setAiInfo(false)} />
     </EntityDrawer>

@@ -14,6 +14,8 @@ export interface MultiSelectOption<T extends string> {
   label: ReactNode;
 
   text?: string;
+  /** more words the search matches, e.g. an email under a name */
+  keywords?: string;
   /** a second line under the label */
   hint?: ReactNode;
   icon?: ReactNode;
@@ -73,7 +75,7 @@ export function MultiSelect<T extends string>({
     if (!searchable) return options;
     const q = query.trim().toLowerCase();
     const hit = options.filter(
-      (o) => !q || textOf(o).toLowerCase().includes(q),
+      (o) => !q || `${textOf(o)} ${o.keywords ?? ''}`.toLowerCase().includes(q),
     );
     return [
       ...hit.filter((o) => value.includes(o.value)),
