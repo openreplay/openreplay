@@ -1056,6 +1056,10 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       frequency: f.frequency ?? 0,
       perPerson: f.perUser ?? 0,
     }));
+    const who =
+      (d.identified ?? 0) >= (d.users ?? 0)
+        ? 'Users are counted by unique user ID.'
+        : 'Users are counted by unique user ID, or by browser when the app sets none.';
     X.S.push({
       kind: 'features',
       section: X.sec,
@@ -1063,7 +1067,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Popularity and frequency',
       chart: 'scatter',
       features,
-      foot: `Each shape is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. Users are counted by unique user ID.`,
+      foot: `Each shape is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. ${who}`,
     });
     X.S.push({
       kind: 'features',
@@ -1072,7 +1076,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Intensity of usage',
       chart: 'bars',
       features,
-      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. Users are counted by unique user ID.`,
+      foot: `Average number of times each of the top ${features.length} features was used per person, among the people who used it. ${who}`,
     });
   },
   'adoption.retention': (X, s) => {
@@ -1097,7 +1101,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
     const fd = d.followed?.days ?? 0;
     const line = d.followed
       ? `${cap(U)} 0 is the ${fmt(d.followed.people)} unique users first seen on the period’s first ${fd > 1 ? `${fd} days` : 'day'}, always 100%. Each point is the share of them back on that ${U} or any later one.`
-      : `${cap(U)} 0 is everyone first seen in the period, always 100%. Each point is the share of those unique users back on that ${U}.`;
+      : `${cap(U)} 0 is everyone first seen in the period, always 100%. Each point is the share back on that ${U}, among those whose first visit left that whole ${U} inside the period.`;
     X.S.push({
       kind: 'retention',
       section: X.sec,
