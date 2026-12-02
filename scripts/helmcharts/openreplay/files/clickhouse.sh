@@ -81,7 +81,9 @@ function migration_versions_from_markers() {
         IFS=',' read -r -a migration_versions <<< "$requested"
         return 0
     fi
+    # EE markers carry a -ee suffix (v1.26.0-ee); folders do not (1.26.0).
     base="${db_version#v}"
+    base="${base%-ee}"
     if [[ "$state" != "-1" ]]; then
         if [[ ! -d "${clickhousedir}/${base}" ]]; then
             echo "ERROR: ClickHouse is mid-migration at ${db_version} step ${state}, but this release has no ${base} migration."

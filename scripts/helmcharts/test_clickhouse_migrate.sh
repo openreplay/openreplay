@@ -160,5 +160,31 @@ run_migrate "$(requested v1.22.0)"
 if [ "$RC" -ne 0 ] && [ ! -s "$STUB/ran" ]; then pass "C7 unknown in-progress version fails without running steps"; else
   fail "C7 rc=$RC ran=$(head -3 "$STUB/ran" | tr '\n' ' ')"; fi
 
+# EE tree: markers carry a -ee suffix (v1.26.0-ee), folders do not (1.26.0).
+CHDIR="$(cd "${HERE}/../../ee/scripts/schema/db/init_dbs/clickhouse" && pwd)"
+sed "s#^clickhousedir=.*#clickhousedir=${CHDIR}#" "$SCRIPT" >"$WORK/clickhouse.sh"
+versions="$(ls "$CHDIR" | grep -v '^create$' | sort -V)"
+top="v$(tail -n1 <<<"$versions")-ee"
+
+# E1: EE mid-migration at v1.26.0-ee step 3: resume at 1.26.0/4.
+new_stub v1.26.0-ee 3
+run_migrate "$(requested v1.25.0)"
+if [ "$RC" -eq 0 ] && [ "$(first_ran)" = "1.26.0/4.sql" ] && [ "$(markers)" = "$top/-1" ]; then
+  pass "E1 EE mid-migration v1.26.0-ee/3 resumes at 1.26.0/4"; else
+  fail "E1 rc=$RC first=$(first_ran) markers=$(markers)"; fi
+
+# E2: EE v1.26.0-ee done: next version from step 0.
+new_stub v1.26.0-ee -1
+run_migrate "$(requested v1.25.0)"
+if [ "$RC" -eq 0 ] && [ "$(first_ran)" = "1.27.0/0.sql" ] && [ "$(markers)" = "$top/-1" ]; then
+  pass "E2 EE v1.26.0-ee done: runs 1.27.0 from step 0"; else
+  fail "E2 rc=$RC first=$(first_ran) markers=$(markers)"; fi
+
+# E3: EE already at the newest version.
+new_stub "$top" -1
+run_migrate "$(requested v1.25.0)"
+if [ "$RC" -eq 0 ] && [ ! -s "$STUB/ran" ]; then pass "E3 EE at $top: runs nothing"; else
+  fail "E3 rc=$RC ran=$(head -3 "$STUB/ran" | tr '\n' ' ')"; fi
+
 echo
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
