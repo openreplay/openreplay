@@ -355,13 +355,10 @@ export function RetentionChart({
   const H = 360;
   const L = 52;
   const B = 40;
-  const T = 24;
+  const T = 30;
   const R = 24;
   const U = unit === 'week' ? 'Week' : 'Day';
-  const ym = Math.min(
-    100,
-    niceMax(Math.max(...points.map((p) => p.pct), 1) * 1.15),
-  );
+  const ym = 100;
   const x = (i: number) =>
     K === 1 ? (L + W - R) / 2 : L + (i / (K - 1)) * (W - L - R);
   const y = (v: number) => H - B - (v / ym) * (H - B - T);
@@ -372,7 +369,7 @@ export function RetentionChart({
     <svg
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={`Share of people back, by ${unit} after their first visit`}
+      aria-label={`Share of unique users back, by ${unit} after their first visit`}
     >
       {ticks(ym).map((t) => (
         <g key={t}>
@@ -418,7 +415,8 @@ export function RetentionChart({
             key={`l${i}`}
             x={p[0]}
             y={p[1] - 14}
-            textAnchor="middle"
+            textAnchor={i === 0 ? 'start' : 'middle'}
+            dx={i === 0 ? -4 : 0}
             fontSize={12}
             fill="var(--m-content-secondary)"
           >

@@ -1013,10 +1013,8 @@ export function ReportSlide({
       return frame(
         <div className="m-rep-s__fwrap">
           <figure className="m-rep-s__chart">
-            <figcaption className="m-rep-s__ay">
-              Share of people back
-            </figcaption>
-            {slide.points.length ? (
+            <figcaption className="m-rep-s__ay">Unique users back</figcaption>
+            {slide.points.length > 1 ? (
               <RetentionChart points={slide.points} unit={slide.unit} />
             ) : (
               <p className="m-rep-s__empty">
