@@ -11,6 +11,7 @@ import { RelativeTime } from '@/ui/data/RelativeTime';
 import { type Column, DataTable } from '@/ui/data/table';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { FilterStrip } from '@/ui/filters/FilterStrip';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { CheckRow } from '@/ui/inputs/CheckRow';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { ListFooter } from '@/ui/layout/ListFooter';
@@ -33,6 +34,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useStore } from 'App/mstore';
+import type { DashboardScope } from 'App/mstore/dashboardStore';
 import type Dashboard from 'App/mstore/types/dashboard';
 import { dashboardSelected, withSiteId } from 'App/routes';
 import { useHistory } from 'App/routing';
@@ -62,7 +64,7 @@ function DashboardsView() {
   const [deleting, setDeleting] = React.useState<Dashboard | null>(null);
   const pageSize = useRowsPerPage('dashboards');
 
-  const { query, showMine } = dashboardStore.filter;
+  const { query, scope = 'all' } = dashboardStore.filter;
   const list = dashboardStore.filteredList;
   const { sort, onSort, sorted } = useLocalSort(list, SORT);
   // kept in the store so coming back from a dashboard lands on the same page
@@ -230,13 +232,21 @@ function DashboardsView() {
       toolbar={
         noneAtAll ? undefined : (
           <FilterStrip
-            label={t('Filter by visibility')}
-            items={[
-              { key: 'all', label: t('All dashboards') },
-              { key: 'private', label: t('Private') },
-            ]}
-            selected={[showMine ? 'private' : 'all']}
-            onSelect={(key) => setFilter({ showMine: key === 'private' })}
+            label={t('Filter by owner')}
+            items={(
+              [
+                ['all', t('All')],
+                ['team', t('Team')],
+                ['mine', t('Mine')],
+              ] as const
+            ).map(([key, label]) => ({
+              key,
+              label,
+              icon: OWNER_ICON[key],
+              count: dashboardStore.scopeCounts[key],
+            }))}
+            selected={[scope]}
+            onSelect={(key) => setFilter({ scope: key as DashboardScope })}
           />
         )
       }
@@ -260,7 +270,7 @@ function DashboardsView() {
           }
           hint={t('Clear the search, or switch back to all dashboards.')}
           action={
-            <Button onClick={() => setFilter({ query: '', showMine: false })}>
+            <Button onClick={() => setFilter({ query: '', scope: 'all' })}>
               {t('Show all dashboards')}
             </Button>
           }

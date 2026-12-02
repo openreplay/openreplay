@@ -113,14 +113,21 @@ export default class SpotStore {
 
   /** Every spot the current search returns, across pages. */
   fetchAllSpotRefs = async (): Promise<{ id: string; title: string }[]> => {
-    const { spots } = await spotService.fetchSpots({
-      page: 1,
-      filterBy: this.filter,
-      query: this.query,
-      order: this.order,
-      limit: Math.max(this.total, this.limit),
-    });
-    return spots.map((spot: any) => ({ id: spot.id, title: spot.name }));
+    const { filter: filterBy, query, order, limit } = this;
+    const refs: { id: string; title: string }[] = [];
+    for (let page = 1; ; page++) {
+      const { spots, total } = await spotService.fetchSpots({
+        page,
+        filterBy,
+        query,
+        order,
+        limit,
+      });
+      refs.push(
+        ...spots.map((spot: any) => ({ id: spot.id, title: spot.name })),
+      );
+      if (!spots.length || refs.length >= total) return refs;
+    }
   };
 
   setTenantHasSpots(hasSpots: boolean) {

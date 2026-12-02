@@ -6,6 +6,7 @@ import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { DisplayShell, MenuSelect } from '@/ui/filters/DisplayMenu';
 import { FilterStrip, type FilterStripProps } from '@/ui/filters/FilterStrip';
 import { PhoneFilters } from '@/ui/filters/PhoneFilters';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { Switch } from '@/ui/inputs/switch';
 import { ListFooter } from '@/ui/layout/ListFooter';
@@ -15,7 +16,7 @@ import { useToast } from '@/ui/overlays/toast';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import withPermissions from 'HOCs/withPermissions';
-import { Layers, Plus, UserRound, Users } from 'lucide-react';
+import { Plus, Users } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -258,9 +259,9 @@ function SegmentsListPage() {
   ];
 
   const ownerTabs: { key: Owner; label: string; icon: React.ReactNode }[] = [
-    { key: 'all', label: t('All'), icon: <Layers size={13} /> },
-    { key: 'mine', label: t('Mine'), icon: <UserRound size={13} /> },
-    { key: 'shared', label: t('Team'), icon: <Users size={13} /> },
+    { key: 'all', label: t('All'), icon: OWNER_ICON.all },
+    { key: 'shared', label: t('Team'), icon: OWNER_ICON.team },
+    { key: 'mine', label: t('Mine'), icon: OWNER_ICON.mine },
   ];
 
   const ownerStrip: FilterStripProps = {

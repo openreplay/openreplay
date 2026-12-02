@@ -150,7 +150,8 @@
   /* one line on the rows' own height, no edge: a ghost hover says it opens */
   height: var(--m-nav-row-height);
   margin-bottom: var(--m-space-7);
-  padding-inline: var(--m-space-3);
+  --m-account-inset: calc((var(--m-nav-row-height) - 1.5rem) / 2);
+  padding-inline: var(--m-account-inset);
   border: none;
   border-radius: var(--m-radius-control);
   background: transparent;
@@ -163,18 +164,8 @@
     gap var(--m-duration-normal) var(--m-ease-out),
     padding var(--m-duration-normal) var(--m-ease-out);
 }
-/* reached for, the switcher lifts: a hairline edge and the menu's only shadow;
-   on the dark ground the lift comes from a top highlight instead */
 .m-nav {
-  --m-account-lift:
-    inset 0 0 0 1px var(--m-border-strong),
-    0 1px 2px -1px rgb(var(--m-shadow-color) / 0.16),
-    0 3px 8px -3px rgb(var(--m-shadow-color) / 0.14);
-}
-:root.dark .m-nav {
-  --m-account-lift:
-    inset 0 0 0 1px var(--m-border-strong),
-    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 2px 8px -2px rgb(0 0 0 / 0.7);
+  --m-account-lift: inset 0 0 0 1px var(--m-border-strong);
 }
 .m-nav__account:hover,
 .m-nav .m-nav__account.is-open {
@@ -189,7 +180,10 @@
   flex: none;
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: var(--m-radius-control);
+  border-radius: max(
+    calc(var(--m-radius-control) - var(--m-account-inset, 3px)),
+    2px
+  );
   background: var(--m-surface-active);
   color: var(--m-content-secondary);
   font-size: var(--m-text-xs);
@@ -234,6 +228,7 @@
 }
 
 .m-nav.is-collapsed .m-nav__account {
+  --m-account-inset: 0.125rem;
   width: 1.75rem;
   height: 1.75rem;
   gap: 0;
