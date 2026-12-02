@@ -29,21 +29,28 @@ pull: ## Pull the latest version of the application
 restart: ## Restart the application
 	kubectl rollout restart deployment -n app
 
-VERSION ?= $(patsubst v%,%,$(shell yq e '.AppVersion' openreplay/Chart.yaml))
+# SRC: chart sources (another checkout for old tags). AppVersion is the
+# release and drives the migration image, so patches only move VERSION.
+SRC ?= .
+CHARTS ?= databases openreplay
+APP_VERSION ?= $(shell yq e '.AppVersion' $(SRC)/openreplay/Chart.yaml)
+VERSION ?= $(patsubst v%,%,$(APP_VERSION))
 DEST ?= dist
 OCI_REPO ?= oci://public.ecr.aws/op3nr3play/helm
 
-package: ## Package openreplay+databases for OCI into $(DEST) (VERSION=1.28.0)
+package: ## Package $(CHARTS) for OCI into $(DEST) (VERSION=1.28.0)
 	@test -n "$(VERSION)" || { echo "VERSION is empty"; exit 1; }
+	@v=$(VERSION); a=$(patsubst v%,%,$(APP_VERSION)); \
+	[ "$${v%.*}" = "$${a%.*}" ] || { echo "VERSION $$v does not match AppVersion $(APP_VERSION)"; exit 1; }
 	@set -e; tmp=$$(mktemp -d); trap 'rm -rf $$tmp' EXIT; mkdir -p $(DEST); \
-	cp -r openreplay databases $$tmp/; \
-	yq e -i '.offlineMigration.enabled = true' $$tmp/openreplay/values.yaml; \
-	for c in databases openreplay; do \
-		helm package $$tmp/$$c --version $(VERSION) --app-version v$(VERSION) -d $(DEST); \
+	for c in $(CHARTS); do cp -r $(SRC)/$$c $$tmp/; done; \
+	if [ -d $$tmp/openreplay ]; then yq e -i '.offlineMigration.enabled = true' $$tmp/openreplay/values.yaml; fi; \
+	for c in $(CHARTS); do \
+		helm package $$tmp/$$c --version $(VERSION) --app-version $(APP_VERSION) -d $(DEST); \
 	done
 
 publish: package ## Push the packaged charts to $(OCI_REPO)
-	@for c in databases openreplay; do \
+	@for c in $(CHARTS); do \
 		helm push $(DEST)/$$c-$(VERSION).tgz $(OCI_REPO); \
 	done
 

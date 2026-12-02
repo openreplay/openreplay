@@ -1,0 +1,65 @@
+# Publishes patch charts to oci://public.ecr.aws/op3nr3play/helm.
+# Started by update-tag.yaml and patch-build-old.yaml after they move a
+# release tag. Runs from main because the AWS role trusts main only.
+name: Publish helm charts
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish charts from, e.g. v1.28.0'
+        required: true
+        type: string
+      before:
+        description: 'Commit the tag pointed to before the patch. Charts unchanged since then are skipped.'
+        required: true
+        type: string
+      dry_run:
+        description: 'Package only, do not push'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: helm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout tooling (main)
+        uses: actions/checkout@v5
+        with:
+          path: tooling
+
+      - name: Checkout release tag
+        uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: src
+          fetch-depth: 0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.HELM_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Login to ECR Public
+        if: ${{ !inputs.dry_run }}
+        run: aws ecr-public get-login-password --region us-east-1 | helm registry login public.ecr.aws --username AWS --password-stdin
+
+      - name: Publish
+        env:
+          TAG: ${{ inputs.tag }}
+          BEFORE: ${{ inputs.before }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag '$TAG' is not vX.Y.Z"; exit 1; }
+          [[ $BEFORE =~ ^[0-9a-f]{7,40}$ ]] || { echo "before '$BEFORE' is not a commit sha"; exit 1; }
+          bash tooling/scripts/helmcharts/publish-patch.sh "$PWD/src" "$BEFORE"

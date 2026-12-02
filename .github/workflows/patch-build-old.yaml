@@ -22,6 +22,9 @@ jobs:
   deploy:
     name: Build Patch from old tag
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write # start helm-publish.yaml
     env:
       DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}
       DEPOT_PROJECT_ID: ${{ secrets.DEPOT_PROJECT_ID }}
@@ -247,6 +250,13 @@ jobs:
         # git tag and push
         git tag $INPUT_TAG -f
         git push origin $INPUT_TAG -f
+
+    - name: Publish helm charts
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The backup tag holds the commit the tag pointed to before this patch
+        gh workflow run helm-publish.yaml --ref main -f tag="$INPUT_TAG" -f before="$(git rev-parse "$BACKUP_TAG")"
 
 
     # - name: Debug Job

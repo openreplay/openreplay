@@ -70,6 +70,26 @@ if [[ -f $tgz ]]; then
     ok "d/job uses migration:v$V" || ko "d/job does not use migration:v$V"
 fi
 
+# (g) patch packages: chart version moves, AppVersion stays the release
+P=1.28.7
+expect_ok "g1/make package patch" make -C $charts package VERSION=$P CHARTS=openreplay DEST=$tmp/patch
+tgz=$tmp/patch/openreplay-$P.tgz
+if [[ -f $tgz ]]; then
+  [[ $(helm show chart $tgz | yq .version) == "$P" ]] && ok "g1/version $P" || ko "g1/version not $P"
+  [[ $(helm show chart $tgz | yq .appVersion) == v$V ]] && ok "g1/appVersion stays v$V" ||
+    ko "g1/appVersion $(helm show chart $tgz | yq .appVersion)"
+  helm template openreplay $tgz -f $tmp/vars.yaml 2>&1 | grep -q "image: \"ghcr.io/openreplay/migration:v$V\"" &&
+    ok "g1/job uses migration:v$V" || ko "g1/job does not use migration:v$V"
+fi
+[[ ! -e $tmp/patch/databases-$P.tgz ]] && ok "g2/CHARTS=openreplay skips databases" || ko "g2/databases packaged"
+expect_fail "g3/minor mismatch refused" "does not match AppVersion" \
+  make -C $charts package VERSION=1.29.1 DEST=$tmp/bad
+mkdir -p $tmp/src && cp -r $charts/openreplay $charts/databases $tmp/src/
+yq e -i '.AppVersion = "v1.30.0"' $tmp/src/openreplay/Chart.yaml
+expect_ok "g4/make package SRC" make -C $charts package VERSION=1.30.2 CHARTS=openreplay SRC=$tmp/src DEST=$tmp/src-pkg
+[[ -f $tmp/src-pkg/openreplay-1.30.2.tgz && $(helm show chart $tmp/src-pkg/openreplay-1.30.2.tgz | yq .appVersion) == v1.30.0 ]] &&
+  ok "g4/SRC AppVersion used" || ko "g4/SRC not used"
+
 # (e) downstream-consumer options (#5217)
 or_render() { helm template openreplay $charts/openreplay -f $tmp/vars.yaml "$@" 2>&1; }
 subs=(api canvases chalice images sink spot storage)
