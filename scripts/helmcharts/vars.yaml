@@ -25,7 +25,7 @@ clickhouse: &clickhouse
   enabled: true
   chHost: clickhouse-openreplay-clickhouse.db.svc.cluster.local
   username: default
-  password: ""
+  password: "{{ randAlphaNum 20 }}"
   use_tls: false
   service:
     webPort: 8123

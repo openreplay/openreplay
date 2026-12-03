@@ -62,5 +62,15 @@ run_check wrong 26.2.1 fail
 grep -qF "Cannot connect or authenticate to ClickHouse" <<<"$out" && ok "J5 auth message" || ko "J5 message: ${out:0:300}"
 grep -qF "not within" <<<"$out" && ko "J5 printed version error" || ok "J5 no version error"
 
+# N1: a fresh install gets a generated ClickHouse password from templater,
+# shared by the databases and openreplay charts
+for i in 1 2; do templater -i $charts/vars.yaml -o $tmp/fresh$i.yaml >/dev/null; done
+p1=$(yq 'explode(.) | .clickhouse.password' $tmp/fresh1.yaml)
+p2=$(yq 'explode(.) | .clickhouse.password' $tmp/fresh2.yaml)
+g1=$(yq 'explode(.) | .global.clickhouse.password' $tmp/fresh1.yaml)
+[[ ${#p1} -ge 20 ]] && ok "N1 fresh install pw generated" || ko "N1 fresh install pw='$p1'"
+[[ $p1 != "$p2" ]] && ok "N1 pw differs per install" || ko "N1 same pw on two installs: '$p1'"
+[[ $p1 == "$g1" ]] && ok "N1 global.clickhouse uses the same pw" || ko "N1 global='$g1' local='$p1'"
+
 echo "fails=$fails"
 exit $((fails > 0))
