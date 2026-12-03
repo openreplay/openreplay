@@ -35,9 +35,11 @@ export default class BatchWriter {
   private signalSeen = false
   // Devtools/analytics batches buffered during init, released right after the visual.
   private heldOther: Array<{ batch: Uint8Array; dataType: DataType }> = []
-  // Until the protocol version is known, the messages sitting unsent in playerBuilder,
-  // so a version switch can re-route them instead of dropping them. null = not recording.
+  // Until the protocol version is known, every message written to the player stream:
+  // nothing ships before auth, a version switch re-routes them. null = version known.
   private unversioned: Array<{ message: Message; ctx: BatchContext }> | null = []
+  // Some of them no longer sit in playerBuilder (dropped at a pre-auth flush): re-encode on auth.
+  private unversionedDropped = false
 
   constructor(
     private readonly pageNo: number,
@@ -85,8 +87,16 @@ export default class BatchWriter {
 
   setProtocolVersion(version: number) {
     const pending = this.unversioned
+    const dropped = this.unversionedDropped
     this.unversioned = null
-    if (this.protocolVersion === version) return
+    this.unversionedDropped = false
+    if (this.protocolVersion === version) {
+      if (pending?.length && dropped) {
+        this.playerBuilder.reset()
+        this.replay(pending)
+      }
+      return
+    }
     // Buffered player content is either replayed below or shipped under the old version.
     if (pending) this.playerBuilder.reset()
     else this.flushBuilder(this.playerBuilder)
@@ -183,6 +193,11 @@ export default class BatchWriter {
       return
     }
     this.nextIndex++
+    if (this.unversioned && builder === this.playerBuilder) {
+      this.unversioned.push({ message, ctx })
+      this.unversionedDropped = true
+      return
+    }
     const batch = big.flush()
     if (batch) {
       if (builder === this.assetBuilder) this.flushBuilder(this.playerBuilder)
@@ -264,7 +279,13 @@ export default class BatchWriter {
   }
 
   private flushBuilder(builder: BatchBuilder, skipCompression = false): boolean {
-    if (this.unversioned && builder === this.playerBuilder) this.unversioned.length = 0
+    if (this.unversioned && builder === this.playerBuilder) {
+      // Shipped now it would go out as v1 even when auth brings v2, and the sink writes
+      // both formats into one mob file, which the player can't read. Kept in `unversioned`.
+      if (builder.hasContent()) this.unversionedDropped = true
+      builder.reset()
+      return false
+    }
     const batch = builder.flush()
     if (!batch) return false
     this.emitBatch(batch, builder.dataType, skipCompression)

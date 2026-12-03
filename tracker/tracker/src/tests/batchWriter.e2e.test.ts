@@ -168,7 +168,8 @@ function makeWriter(
   )
   // setBeaconSizeLimit before setProtocolVersion mirrors the worker auth handler order.
   if (opts.beaconSizeLimit !== undefined) writer.setBeaconSizeLimit(opts.beaconSizeLimit)
-  if (opts.protocolVersion) writer.setProtocolVersion(opts.protocolVersion)
+  // auth: nothing ships before the protocol version is known
+  writer.setProtocolVersion(opts.protocolVersion ?? 1)
   if (opts.protocolVersion === 2 && opts.exitInit !== false) {
     writer.writeMessage(VISUAL_SIGNAL)
   }
@@ -478,7 +479,9 @@ describe('BatchWriter e2e', () => {
       expect(contentTypes(devtools.types)).toEqual({ [T.ConsoleLog]: 1 })
     })
 
-    test('messages already shipped before auth are not replayed', () => {
+    // A v1 batch shipped before auth lands in the same mob file as the v2 batches after it,
+    // which the player then can't read.
+    test('flushes before auth ship nothing; auth replays everything under its version', () => {
       captured = []
       onBatch = jest.fn((batch, skipCompression, dataType, split) => {
         captured.push({ batch, skipCompression: !!skipCompression, dataType, split })
@@ -486,16 +489,41 @@ describe('BatchWriter e2e', () => {
       const writer = new BatchWriter(7, 1_000_000, 'http://example.com/start', onBatch, 'tab-XYZ', jest.fn())
       writer.writeMessage([T.MouseMove, 1, 2])
       writer.finaliseBatch() // 30s auto-send tick before auth
+      writer.writeMessage([T.ConsoleLog, 'info', 'x'.repeat(250_000)]) // over the soft budget
       writer.writeMessage([T.MouseMove, 3, 4])
+      expect(captured).toHaveLength(0)
       writer.setProtocolVersion(2)
       writer.writeMessage([T.SetNodeAttributeURLBased, 1, 'src', 'a.png', 'http://cdn'])
       writer.writeMessage(VISUAL_SIGNAL)
 
       const parsed = parseAll(captured)
+      expect(parsed.every((p) => p.version !== 1)).toBe(true)
       expect(parsed.map((p) => [p.dataType, p.firstIndex, contentTypes(p.types)])).toEqual([
-        ['player', 0, { [T.MouseMove]: 1 }],
-        ['visual:player', 1, { [T.MouseMove]: 1 }],
-        ['visual:assets', 2, { [T.SetNodeAttributeURLBased]: 1 }],
+        ['visual:player', 0, { [T.MouseMove]: 2 }],
+        ['visual:assets', 3, { [T.SetNodeAttributeURLBased]: 1 }],
+        ['devtools', 1, { [T.ConsoleLog]: 1 }],
+      ])
+    })
+
+    test('flushes before a v1 auth ship in order once it lands', () => {
+      captured = []
+      onBatch = jest.fn((batch, skipCompression, dataType, split) => {
+        captured.push({ batch, skipCompression: !!skipCompression, dataType, split })
+      })
+      const writer = new BatchWriter(7, 1_000_000, 'http://example.com/start', onBatch, 'tab-XYZ', jest.fn())
+      writer.writeMessage([T.MouseMove, 1, 2])
+      writer.finaliseBatch()
+      writer.writeMessage([T.ConsoleLog, 'info', 'x'.repeat(250_000)])
+      writer.writeMessage([T.MouseMove, 3, 4])
+      expect(captured).toHaveLength(0)
+      writer.setProtocolVersion(1)
+      writer.finaliseBatch()
+
+      const parsed = parseAll(captured)
+      expect(parsed.map((p) => [p.version, p.firstIndex, contentTypes(p.types)])).toEqual([
+        [1, 0, { [T.MouseMove]: 1 }],
+        [1, 1, { [T.ConsoleLog]: 1 }],
+        [1, 2, { [T.MouseMove]: 1 }],
       ])
     })
 
