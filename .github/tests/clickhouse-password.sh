@@ -24,6 +24,7 @@ mkdir -p $tmp/bin
 cat >$tmp/bin/clickhouse-client <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
+[[ -n ${STUB_FAIL:-} ]] && { echo "Code: 516. DB::Exception: default: Authentication failed. (AUTHENTICATION_FAILED)" >&2; exit 4; }
 echo "$STUB_VERSION"
 EOF
 chmod +x $tmp/bin/clickhouse-client
@@ -31,7 +32,7 @@ chmod +x $tmp/bin/clickhouse-client
 # run_check <password> <server version>: sets rc, out
 run_check() {
   : >$tmp/calls
-  out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_VERSION="$2" \
+  out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_VERSION="$2" STUB_FAIL="${3:-}" \
     CH_HOST=ch CH_PORT=9000 CH_USERNAME=default CH_PASSWORD="$1" CH_USE_TLS=false \
     bash $tmp/check.sh 2>&1)
   rc=$?
@@ -53,6 +54,13 @@ grep -qF s3cret <<<"$out" && ko "J4 password printed in logs: ${out:0:200}" || o
 # J3: version check still exits 101
 run_check s3cret 25.8.1
 [[ $rc == 101 ]] && ok "J3 old version exits 101" || ko "J3 old version: rc=$rc, want 101"
+
+# J5: wrong password (client fails) exits 102 with a connect/auth message,
+# not the misleading version error
+run_check wrong 26.2.1 fail
+[[ $rc == 102 ]] && ok "J5 auth failure exits 102" || ko "J5 auth failure: rc=$rc, want 102 (${out:0:200})"
+grep -qF "Cannot connect or authenticate to ClickHouse" <<<"$out" && ok "J5 auth message" || ko "J5 message: ${out:0:300}"
+grep -qF "not within" <<<"$out" && ko "J5 printed version error" || ok "J5 no version error"
 
 echo "fails=$fails"
 exit $((fails > 0))
