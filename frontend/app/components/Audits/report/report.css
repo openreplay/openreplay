@@ -393,11 +393,22 @@
 }
 .m-rep-s__src {
   max-width: 1180px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.m-rep-s__srctext {
+  min-width: 0;
 }
 .m-rep-s__ai {
   display: inline-flex;
-  vertical-align: middle;
-  margin-right: 8px;
+  flex: none;
+}
+/* inline-flex, not inline-block: its baseline is its first line, so a
+   wrapping first sentence keeps the AI tag on that first line */
+.m-rep-s__sentence {
+  display: inline-flex;
+  max-width: 100%;
 }
 .m-rep-s__org {
   flex: none;
