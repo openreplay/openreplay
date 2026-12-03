@@ -849,6 +849,19 @@ export function registerUITools(server: McpServer, resourceUri: string) {
 }
 
 const MAX_RAW_RESULT_CHARS = 100_000;
+
+// Login links handed out and not used yet. complete_login reads this to tell a
+// call made right behind login_browser (the model chaining tools without
+// writing the link to the user) from one made after the user had it.
+const LINK_GRACE_MS = 10_000;
+const issuedLinks = new Map<string, { authorizeUrl: string; at: number; reminded: boolean }>();
+
+function rememberIssuedLink(authCode: string, authorizeUrl: string) {
+  for (const code of issuedLinks.keys()) {
+    if (!state.pendingAuthCodes.includes(code)) issuedLinks.delete(code);
+  }
+  issuedLinks.set(authCode, { authorizeUrl, at: Date.now(), reminded: false });
+}
 const POLL_DEFAULT_MS = 40_000;
 // Stay under the MCP client's 60s request timeout, or the wait ends as a transport error.
 const POLL_MAX_MS = 50_000;
@@ -1054,8 +1067,9 @@ export function registerInternalTools(server: McpServer) {
       title: "Log In",
       annotations: { readOnlyHint: false, openWorldHint: false },
       description:
-        "Start a login: returns a link for the user to open and approve. Show the link, then call complete_login " +
-        "straight away; it waits for the approval, so the user doesn't have to report back. " +
+        "Start a login: returns a link the user has to open and approve. Write the link to the user straight away, " +
+        "before calling anything else: they can't approve what they haven't been shown. After they approve, the next " +
+        "request is logged in on its own; complete_login can wait for it. " +
         "Logs in to the configured instance (get_auth_status shows which).",
     },
     guard(async () => {
@@ -1065,13 +1079,15 @@ export function registerInternalTools(server: McpServer) {
       addPendingAuthCode(authCode);
       // Built from the validated instance host, so it is same-origin with the backend.
       const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}`;
+      rememberIssuedLink(authCode, authorizeUrl);
 
       return jsonResult({
         type: "auth_pending",
         authorizeUrl,
         state: authCode,
         appUrl,
-        next: "Show authorizeUrl to the user as a clickable link and ask them to approve it, then call complete_login now.",
+        next: "Write authorizeUrl to the user now as a clickable link and ask them to approve it. Do this before any " +
+          "other tool call: nothing can be approved until they see the link. Then you may call complete_login once to wait.",
       });
     })
   );
@@ -1082,13 +1098,27 @@ export function registerInternalTools(server: McpServer) {
       title: "Finish Login",
       annotations: { readOnlyHint: false, openWorldHint: true },
       description:
-        "Wait for the user to approve the link from login_browser (up to about 40 seconds per call) and finish the login. " +
-        "Returns auth_success with the account's projects, or auth_pending if they haven't approved yet: call it again.",
+        "Wait for the user to approve the link from login_browser (up to about 40 seconds) and finish the login. " +
+        "Only after the link has been written to the user. Returns auth_success with the account's projects, or " +
+        "auth_pending: then tell the user the link is still waiting and stop, their approval is picked up by the next request.",
       inputSchema: CompleteLoginSchema,
     },
     guard(async (parsed) => {
-      const loggedIn = async () =>
-        jsonResult({ type: "auth_success", appUrl: state.appUrl, ...(await projectsOverview().catch(() => ({}))) });
+      // The first request after a login is also the first proof that the API
+      // takes the token; when it fails, say so here rather than on the next call.
+      const loggedIn = async () => {
+        try {
+          return jsonResult({ type: "auth_success", appUrl: state.appUrl, ...(await projectsOverview()) });
+        } catch (err) {
+          const info = describeError(err);
+          return jsonResult({
+            type: "auth_success",
+            appUrl: state.appUrl,
+            warning: `The login went through, but the first request after it failed. ${info.error}`,
+            next: info.nextStep,
+          });
+        }
+      };
 
       const authCode = parsed.state || state.pendingAuthCodes[state.pendingAuthCodes.length - 1];
       // Finished already: another call (or another poll) picked the approval up.
@@ -1099,6 +1129,19 @@ export function registerInternalTools(server: McpServer) {
 
       // A code this process doesn't know (the server restarted since login_browser) is tracked from here.
       if (!state.pendingAuthCodes.includes(authCode)) addPendingAuthCode(authCode);
+
+      // Called right behind login_browser: the user has not been shown the link
+      // yet, so waiting would only keep it from them. Answer at once, once.
+      const issued = issuedLinks.get(authCode);
+      if (issued && !issued.reminded && Date.now() - issued.at < LINK_GRACE_MS) {
+        issued.reminded = true;
+        return jsonResult({
+          type: "auth_pending",
+          authorizeUrl: issued.authorizeUrl,
+          next: "The user can't have approved yet: write authorizeUrl to them as a clickable link first. " +
+            "After that you may call complete_login again to wait for the approval.",
+        });
+      }
 
       const appUrl = state.appUrl;
       const epoch = state.authEpoch;
@@ -1137,8 +1180,8 @@ export function registerInternalTools(server: McpServer) {
               next: "Check the instance URL with the user; configure_backend changes it.",
             }
           : {
-              next: "Not approved yet. Call complete_login again to keep waiting; the link stays valid. " +
-                "After three tries, ask the user whether they opened the link and approved.",
+              next: "Not approved yet, the link stays valid. Don't keep waiting: tell the user it is still open and " +
+                "end your turn. Their approval is picked up by the next request.",
             }),
       });
     })
@@ -1162,8 +1205,8 @@ export function registerInternalTools(server: McpServer) {
           ...base,
           loginPending: state.pendingAuthCodes.length > 0,
           next: state.pendingAuthCodes.length > 0
-            ? "A login link was issued and not approved yet: call complete_login."
-            : "Call login_browser, show the link, then complete_login.",
+            ? "A login link was issued and not approved yet. If the user has it, complete_login waits for the approval; otherwise call login_browser and write them the new link."
+            : "Call login_browser and write the link it returns to the user before any other tool call.",
         });
       }
       try {

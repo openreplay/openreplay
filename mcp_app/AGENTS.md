@@ -130,8 +130,8 @@ No UI — return plain text/JSON to the model.
 | Tool | Purpose |
 |------|---------|
 | `configure_backend` | Switch instance (signs out of the current one) |
-| `login_browser` | Start a login; returns the authorize URL |
-| `complete_login` | Wait (40s default, 50s max per call) for the approval, then list projects |
+| `login_browser` | Start a login; returns the authorize URL, which the model must write to the user before anything else |
+| `complete_login` | Wait (40s default, 50s max) for the approval, then list projects. Called right behind `login_browser` it answers at once with a reminder to show the link |
 | `login_jwt` | Token login; the token is checked against the API before it is kept |
 | `logout` | Drop the token; the instance URL and client id stay |
 | `get_auth_status` | Login checked against the instance, token expiry, current project |
@@ -703,12 +703,25 @@ Every handler is wrapped in `guard()` (`lib/tools.ts`), so a handler just throws
   takes one look at a pending browser login (`finishPendingLogin`), so an approval is picked
   up even when the model never called `complete_login`.
 - HTML instead of JSON: `EndpointMissingError` -> `not_available`.
+- An HTML page with 401/403/407/429/451: `ProxyBlockedError` -> `blocked_by_proxy`, not an
+  auth error. That is a WAF or access proxy in front of the instance (Cloudflare's block
+  page on a managed instance's `/v2/api/*`, seen 2026-12-03), and reading it as an expired
+  login sent users to log in again for nothing.
 - Bad arguments: throw `UsageError(message, nextStep, code)`.
 
 Requests time out at 45s, under the MCP client's 60s, so the model gets a reason rather than
 a transport timeout.
 
 ### Login state
+
+The link has to reach the user before anything waits on it. Models chain `login_browser`
+and `complete_login` without writing anything in between, and the user then sits in front
+of a spinner with no link. So `login_browser` says to write the link first, and
+`complete_login` called within `LINK_GRACE_MS` of the link being issued returns at once,
+one time, repeating the link and that instruction (`issuedLinks`). A pending answer after a
+real wait tells the model to stop and let the next request pick the approval up
+(`finishPendingLogin`). A login's first request (`projectsOverview`) is its first proof that
+the API takes the token: if it fails, `auth_success` carries a `warning`.
 
 `login_browser` adds its code to `state.pendingAuthCodes` (the model and the widget can each
 have a login out). A token from a login check is adopted only while the instance is the one

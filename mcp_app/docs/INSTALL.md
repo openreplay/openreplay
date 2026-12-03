@@ -247,9 +247,10 @@ Most hosts load new MCP servers only on restart, so you usually can't use the to
 current session. Tell the user:
 
 1. Restart the host (exact steps from step 7).
-2. Ask it to **"Log in to OpenReplay"**. The `login_browser` tool returns an authorize URL;
-   the user opens it in their own browser and approves access, then the agent calls
-   `complete_login`. Don't open or approve that URL for them. The token is saved to
+2. Ask it to **"Log in to OpenReplay"**. The `login_browser` tool returns an authorize URL,
+   which the agent writes to the user; the user opens it in their own browser and approves
+   access, and the next request is logged in (`complete_login` can wait for it). Don't open
+   or approve that URL for them. The token is saved to
    `~/.openreplay-mcp/config.json` (owner-only permissions) and survives restarts.
 3. Try it: "Show me recent sessions", "Show me sessions over the last 7 days", "What are
    the top pages this week?".

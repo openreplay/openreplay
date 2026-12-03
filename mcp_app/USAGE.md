@@ -171,10 +171,11 @@ Failures come back as `{ type: "error", code, error, nextStep }`.
 ```
 
 ### `login_browser` / `complete_login`
-`login_browser` takes no arguments and returns an authorize URL for the configured instance.
-`complete_login` (`{ state?, timeoutMs? }`) waits for the approval (40 s by default, 50 s
-max per call) and returns the account's projects. An approval is also picked up by the next
-tool call on its own.
+`login_browser` takes no arguments and returns an authorize URL for the configured instance;
+the assistant writes it to the user before doing anything else. `complete_login`
+(`{ state?, timeoutMs? }`) waits for the approval (40 s by default, 50 s max) and returns the
+account's projects; called right behind `login_browser` it answers at once with a reminder
+to show the link. An approval is also picked up by the next tool call on its own.
 
 ### `login_jwt`
 ```typescript

@@ -1,6 +1,6 @@
 import {state, createPollAbortController, releasePollAbortController, dropPendingAuthCode, savePersistedState, clearInstanceCaches, setLastProject} from "./state.js";
 import {resolveCountryValue} from "./countries.js";
-import {ApiError, EndpointMissingError, NotAuthenticatedError, UsageError, apiErrorDetail} from "./errors.js";
+import {ApiError, EndpointMissingError, NotAuthenticatedError, ProxyBlockedError, UsageError, apiErrorDetail, looksLikeHtml, htmlTitle} from "./errors.js";
 
 // Build a full API URL from the user-facing OpenReplay URL and an endpoint path.
 //
@@ -86,6 +86,13 @@ export async function makeApiRequest(endpoint: string, options: RequestInit = {}
     if (!response.ok) {
         const body = await response.text().catch(() => "");
         console.error(`[SERVER] API request failed: ${response.status} ${response.statusText}`);
+        // The API answers refusals in JSON. An HTML page with one of these
+        // statuses is a WAF or access proxy in front of it (Cloudflare's block
+        // page, for one); reading it as an expired login sends the user to log
+        // in again for nothing.
+        const refused = [401, 403, 407, 429, 451].includes(response.status);
+        const html = (response.headers.get("content-type") || "").toLowerCase().includes("html") || looksLikeHtml(body);
+        if (refused && html) throw new ProxyBlockedError(response.status, endpoint, htmlTitle(body));
         throw new ApiError(response.status, endpoint, apiErrorDetail(body) || response.statusText);
     }
 

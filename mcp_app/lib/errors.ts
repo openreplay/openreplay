@@ -13,6 +13,19 @@ export class ApiError extends Error {
     }
 }
 
+// Something in front of the instance (a WAF, an access proxy) answered instead
+// of OpenReplay: an HTML page with a refusal status. The token is not the problem.
+export class ProxyBlockedError extends Error {
+    constructor(
+        public status: number,
+        public endpoint: string,
+        public page: string,
+    ) {
+        super(`Request blocked before reaching the API: ${status}${page ? ` - ${page}` : ""}`);
+        this.name = "ProxyBlockedError";
+    }
+}
+
 // The request can't be made at all: no token.
 export class NotAuthenticatedError extends Error {
     constructor() {
@@ -46,7 +59,14 @@ export type ErrorInfo = {
 };
 
 const LOGIN_STEPS =
-    "Call login_browser, give the user the link it returns, then call complete_login (it waits for their approval).";
+    "Call login_browser and write the link it returns to the user before any other tool call. Once they approve it in the browser, the next request is logged in.";
+
+export const looksLikeHtml = (body: string) => /^\s*<(!doctype|html|head|body)\b/i.test(body);
+
+// An error page's <title>, which is what names the proxy ("Attention Required! | Cloudflare").
+export function htmlTitle(body: string): string {
+    return (/<title[^>]*>([^<]*)/i.exec(body)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+}
 
 export function apiErrorDetail(body: string): string {
     try {
@@ -56,6 +76,8 @@ export function apiErrorDetail(body: string): string {
     } catch {
         // not JSON
     }
+    // Markup is noise for the model; the title says which page it was.
+    if (looksLikeHtml(body)) return htmlTitle(body);
     return body.trim().slice(0, 300);
 }
 
@@ -134,6 +156,15 @@ function describeApiError(err: ApiError): ErrorInfo {
 // widget) should read: what went wrong, and what to do about it.
 export function describeError(err: unknown): ErrorInfo {
     if (err instanceof ApiError) return describeApiError(err);
+    if (err instanceof ProxyBlockedError) {
+        const area = err.endpoint.split("?")[0].split("/").slice(0, 3).join("/");
+        return {
+            type: "error", code: "blocked_by_proxy", isAuthError: false,
+            error: `A firewall or proxy in front of ${state.appUrl} refused the request to ${area}/… (HTTP ${err.status}` +
+                `${err.page ? `, page "${err.page}"` : ""}) before it reached OpenReplay. The login is not the problem.`,
+            nextStep: "Don't log in again and don't retry. Tell the user their instance's firewall blocks API clients on that path, and that whoever runs the instance has to allow it.",
+        };
+    }
     if (err instanceof UsageError) {
         return {type: "error", code: err.code, error: err.message, nextStep: err.nextStep, isAuthError: false};
     }

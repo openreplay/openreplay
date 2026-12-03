@@ -140,7 +140,7 @@ These render a view alongside the result.
 |------|---------|
 | `configure_backend` | Set the OpenReplay instance URL (`appUrl`) |
 | `login_browser` | Start browser login; returns an authorize URL |
-| `complete_login` | Finish browser login by polling for approval |
+| `complete_login` | Wait for the approval of the login link |
 | `login_jwt` | Authenticate with a raw JWT (advanced / service account) |
 | `logout` | Clear auth and delete the persisted token |
 | `get_auth_status` | Check authentication state |
