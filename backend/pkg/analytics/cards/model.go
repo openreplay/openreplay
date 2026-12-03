@@ -20,7 +20,7 @@ type CardBase struct {
 	DefaultConfig map[string]any `json:"defaultConfig" db:"-"`
 	Config        map[string]any `json:"config" db:"-"`
 	Thumbnail     *string        `json:"thumbnail" validate:"omitempty,url" db:"thumbnail"`
-	MetricType    string         `json:"metricType" validate:"required,oneof=timeseries table funnel pathAnalysis heatMap webVital" db:"metric_type"`
+	MetricType    string         `json:"metricType" validate:"required,oneof=timeseries table funnel pathAnalysis heatMap webVital retention" db:"metric_type"`
 	MetricOf      string         `json:"metricOf" validate:"required" db:"metric_of"`
 	MetricFormat  string         `json:"metricFormat" validate:"required,oneof=default sessionCount userCount eventCount percentage" db:"metric_format"`
 	ViewType      string         `json:"viewType" validate:"required,oneof=lineChart areaChart barChart progressChart pieChart metric tableView table chart sunburst" db:"view_type"`

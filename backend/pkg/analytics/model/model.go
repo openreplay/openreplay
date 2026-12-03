@@ -65,6 +65,7 @@ var MetricOfFunnel []string = []string{"sessionCount", "userCount", "eventCount"
 var MetricOfHeatMap []string = []string{"heatMapUrl", "scrollMapUrl"}
 var MetricOfPathAnalysis []string = []string{"sessionCount"}
 var MetricOfWebVital []string = []string{"webVitalUrl"}
+var MetricOfRetention []string = []string{"userCount"}
 
 type Breakdown struct {
 	Name         string `json:"name" validate:"required,max=200"`
@@ -150,6 +151,10 @@ func ValidateMetricFields(sl validator.StructLevel) {
 	case "webVital":
 		if !slices.Contains(MetricOfWebVital, in.MetricOf) {
 			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(MetricOfWebVital, ",")), "")
+		}
+	case "retention":
+		if !slices.Contains(MetricOfRetention, in.MetricOf) {
+			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(MetricOfRetention, ",")), "")
 		}
 	default:
 		sl.ReportError(in.MetricType, "MetricType", "metricType", "unsupported", "")

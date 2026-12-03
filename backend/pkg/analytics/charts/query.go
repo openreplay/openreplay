@@ -93,6 +93,8 @@ func NewQueryBuilder(logger logger.Logger, p *Payload, sessionConn chdb.SessionF
 		return &UserJourneyQueryBuilder{Logger: logger, SessionConn: sessionConn}, nil
 	case MetricWebVitals:
 		return WebVitalsQueryBuilder{Logger: logger}, nil
+	case MetricTypeRetention:
+		return &RetentionQueryBuilder{Logger: logger, Days: DefaultRetentionDays}, nil
 	default:
 		return nil, fmt.Errorf("unknown metric type: %s", p.MetricType)
 	}
