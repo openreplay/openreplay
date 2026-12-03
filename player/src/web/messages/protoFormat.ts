@@ -27,6 +27,90 @@ function trackerMajor(trackerVersion?: string): number | null {
 }
 
 /**
+ * v2 trackers send their first batches as v1 when they flush before the start response
+ * names the protocol. The sink re-encodes those as indexed v1 messages and writes them to
+ * the same file as the raw v2 batches, under whichever header the session's first batch got.
+ */
+export function mayMixFormats(trackerVersion?: string): boolean {
+  const major = trackerMajor(trackerVersion);
+  return major === null || major >= FIRST_V2_TRACKER_MAJOR;
+}
+
+const BATCH_METADATA = 81;
+const TIMESTAMP = 0;
+const TAB_DATA = 118;
+// epoch ms (2001..2286): a varint read from the wrong place almost never lands here
+const MIN_TS = 1e12;
+const MAX_TS = 1e13;
+
+let varintEnd = 0;
+function varintAt(data: Uint8Array, p: number): number {
+  let r = 0;
+  let s = 1;
+  for (let i = p; i < data.length && i < p + 10; i++) {
+    const b = data[i];
+    r += (b & 0x7f) * s;
+    if (b < 0x80) {
+      varintEnd = i + 1;
+      return r;
+    }
+    s *= 128;
+  }
+  varintEnd = -1;
+  return -1;
+}
+
+const lowIndex = (data: Uint8Array, p: number) =>
+  data[p] +
+  data[p + 1] * 0x100 +
+  data[p + 2] * 0x10000 +
+  data[p + 3] * 0x1000000;
+
+/** A tracker batch (player, assets or devtools) starts at `p`: BatchMetadata with a plausible timestamp. */
+export function startsV2Batch(data: Uint8Array, p: number): boolean {
+  if (data[p] !== BATCH_METADATA) return false;
+  const version = data[p + 1];
+  if (version !== 2 && version !== 3 && version !== 4) return false;
+  varintAt(data, p + 2); // pageNo
+  if (varintEnd < 0) return false;
+  varintAt(data, varintEnd); // firstIndex
+  if (varintEnd < 0) return false;
+  const zigzag = varintAt(data, varintEnd);
+  if (
+    varintEnd < 0 ||
+    zigzag % 2 ||
+    zigzag / 2 < MIN_TS ||
+    zigzag / 2 >= MAX_TS
+  )
+    return false;
+  const urlLength = varintAt(data, varintEnd);
+  return varintEnd >= 0 && varintEnd + urlLength <= data.length;
+}
+
+/**
+ * A sink-written v1 batch starts at `p`: every message has an 8-byte index (pageNo << 32 | n)
+ * and a batch opens with Timestamp then TabData under consecutive indexes of one page.
+ */
+export function startsV1Block(data: Uint8Array, p: number): boolean {
+  if (
+    data[p + 8] !== TIMESTAMP ||
+    data[p + 7] !== 0 ||
+    data[p + 6] !== 0 ||
+    data[p + 3] !== 0
+  ) {
+    return false;
+  }
+  const ts = varintAt(data, p + 9);
+  if (varintEnd < 0 || ts < MIN_TS || ts >= MAX_TS) return false;
+  const q = varintEnd;
+  if (data[q + 8] !== TAB_DATA) return false;
+  for (let i = 4; i < 8; i++) {
+    if (data[q + i] !== data[p + i]) return false;
+  }
+  return lowIndex(data, q) === lowIndex(data, p) + 1;
+}
+
+/**
  * Files without a header (a dom.mobe tail the backend uploaded as the first file)
  * carry no format marker; trackers before v18 only wrote the legacy format.
  */

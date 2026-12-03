@@ -4,7 +4,7 @@ import { fixMessageOrder } from './messageOrder';
 import MFileReader from './MFileReader';
 import TrackerReader from './TrackerReader';
 import { MType } from './raw.gen';
-import { detectProtoFormat, stripHeader } from './protoFormat';
+import { detectProtoFormat, mayMixFormats, stripHeader } from './protoFormat';
 
 export interface MobFileParserOptions {
   /** Breaks ties when the first file has no format header */
@@ -30,6 +30,9 @@ function normalizeReduxTime(msg: PlayerMsg, startTime: number) {
 export default class MobFileParser {
   private mfileReader: MFileReader | null = null;
   private trackerReader: TrackerReader | null = null;
+  /** Format the next bytes are in; switches back and forth in mixed files */
+  private current: 'v1' | 'v2' | null = null;
+  private mixed = false;
 
   constructor(
     private readonly startTime: number,
@@ -47,25 +50,39 @@ export default class MobFileParser {
 
   /** Same as feed() for data that is already decompressed. */
   parse(data: Uint8Array): PlayerMsg[] {
-    if (!this.mfileReader && !this.trackerReader) {
-      const version = this.options.mobile
-        ? 1
-        : detectProtoFormat(data, this.options.trackerVersion);
-      if (version === 2 || version === 3) {
-        this.trackerReader = new TrackerReader(this.startTime);
-      } else {
-        this.mfileReader = new MFileReader(new Uint8Array(0), this.startTime);
-      }
+    if (!this.current) {
+      const { mobile, trackerVersion } = this.options;
+      const version = mobile ? 1 : detectProtoFormat(data, trackerVersion);
+      this.current = version === 1 ? 'v1' : 'v2';
+      this.mixed = !mobile && mayMixFormats(trackerVersion);
     }
+    if (this.mixed) return this.parseMixed(data);
+    return this.current === 'v1' ? this.parseV1(data) : this.parseV2V3(data);
+  }
 
-    if (this.trackerReader) return this.parseV2V3(data);
-    return this.parseV1(data);
+  private v1Reader(): MFileReader {
+    if (!this.mfileReader) {
+      this.mfileReader = new MFileReader(new Uint8Array(0), this.startTime);
+      this.mfileReader.stopAtV2Batch = this.mixed;
+    }
+    return this.mfileReader;
+  }
+
+  private v2Reader(): TrackerReader {
+    if (!this.trackerReader) {
+      this.trackerReader = new TrackerReader(this.startTime);
+      this.trackerReader.stopAtV1Block = this.mixed;
+    }
+    return this.trackerReader;
   }
 
   private parseV2V3(data: Uint8Array): PlayerMsg[] {
-    const reader = this.trackerReader!;
+    const reader = this.v2Reader();
     reader.append(stripHeader(data));
-    const messages = reader.readBatch() as unknown as PlayerMsg[];
+    return this.orderV2(reader.readBatch() as unknown as PlayerMsg[]);
+  }
+
+  private orderV2(messages: PlayerMsg[]): PlayerMsg[] {
     for (const msg of messages) {
       if (msg.tp === MType.Redux || msg.tp === MType.ReduxDeprecated) {
         normalizeReduxTime(msg, this.startTime);
@@ -74,8 +91,49 @@ export default class MobFileParser {
     return fixMessageOrder(messages);
   }
 
+  /** Each block goes to the reader of its format; every block opens with its own Timestamp and TabData. */
+  private parseMixed(data: Uint8Array): PlayerMsg[] {
+    const msgs: PlayerMsg[] = [];
+    let sawV2 = false;
+    let chunk: Uint8Array | null = data;
+    while (chunk) {
+      if (this.current === 'v1') {
+        const reader = this.v1Reader();
+        reader.append(chunk);
+        reader.checkForIndexes();
+        for (let m = reader.readNext(); m; m = reader.readNext()) {
+          msgs.push(m as unknown as PlayerMsg);
+        }
+        chunk = null;
+        if (reader.v2Ahead) {
+          reader.v2Ahead = false;
+          chunk = reader.takeRest();
+          this.current = 'v2';
+        } else {
+          reader.releaseConsumed();
+        }
+      } else {
+        sawV2 = true;
+        const reader = this.v2Reader();
+        reader.append(stripHeader(chunk));
+        for (const m of reader.readBatch()) {
+          msgs.push(m as unknown as PlayerMsg);
+        }
+        chunk = null;
+        if (reader.v1Ahead) {
+          reader.v1Ahead = false;
+          chunk = reader.takeRest();
+          this.current = 'v1';
+          this.v1Reader().resumeBlock();
+        }
+      }
+    }
+    // a v18+ tracker talking to a v1-only backend writes plain v1 files
+    return sawV2 ? this.orderV2(msgs) : this.orderV1(msgs);
+  }
+
   private parseV1(data: Uint8Array): PlayerMsg[] {
-    const reader = this.mfileReader!;
+    const reader = this.v1Reader();
     reader.append(data);
     reader.checkForIndexes();
 
@@ -92,7 +150,10 @@ export default class MobFileParser {
       }
       return fixMessageOrder(msgs);
     }
+    return this.orderV1(msgs);
+  }
 
+  private orderV1(msgs: PlayerMsg[]): PlayerMsg[] {
     let artificialStartTime = Infinity;
     for (const msg of msgs) {
       if (msg.tp === MType.Redux || msg.tp === MType.ReduxDeprecated) {

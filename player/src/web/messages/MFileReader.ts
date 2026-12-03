@@ -3,7 +3,7 @@ import type { Message } from './message.gen';
 import type { RawMessage } from './raw.gen';
 import { MType, VALID_TP_SET } from './raw.gen';
 import RawMessageReader from './RawMessageReader.gen';
-import { headerVersion } from './protoFormat';
+import { headerVersion, startsV2Batch } from './protoFormat';
 import rewriteMessage from './rewriter/rewriteMessage';
 
 const INDEX_SIZE = 8;
@@ -22,6 +22,10 @@ export default class MFileReader extends RawMessageReader {
   private noIndexes: boolean = false;
   private headerSkipped: boolean = false;
   private indexesDetected: boolean = false;
+
+  /** Stop before a v2 batch (mixed files, see mayMixFormats); v2Ahead tells why reading stopped. */
+  public stopAtV2Batch = false;
+  public v2Ahead = false;
 
   constructor(
     data: Uint8Array,
@@ -78,6 +82,14 @@ export default class MFileReader extends RawMessageReader {
     }
   }
 
+  /** The next bytes are a v1 block that came after v2 batches: indexed, with its own index sequence. */
+  resumeBlock(): void {
+    this.headerSkipped = true;
+    this.indexesDetected = true;
+    this.noIndexes = false;
+    this.lastIndex = -1;
+  }
+
   private readIndexAt(pos: number): number {
     const b = this.buf;
     return (
@@ -109,6 +121,10 @@ export default class MFileReader extends RawMessageReader {
    * */
   private readRawMessage(): RawMessage | null {
     const start = this.p;
+    if (this.stopAtV2Batch && startsV2Batch(this.buf, start)) {
+      this.v2Ahead = true;
+      return null;
+    }
     try {
       if (!this.noIndexes) {
         if (!this.hasIndexAt(this.p)) return null;

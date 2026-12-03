@@ -35,6 +35,19 @@ export default class PrimitiveReader {
     }
   }
 
+  /** Runs `test` on the buffer at the read position, without copying. */
+  lookahead(test: (buf: Uint8Array, p: number) => boolean): boolean {
+    return test(this.buf, this.p);
+  }
+
+  /** Hands the unread bytes over (to a reader of another format) and empties the buffer. */
+  takeRest(): Uint8Array {
+    const rest = this.buf.subarray(this.p);
+    this.buf = new Uint8Array(0);
+    this.p = 0;
+    return rest;
+  }
+
   hasNextByte(): boolean {
     return this.p < this.buf.length;
   }
