@@ -12,6 +12,7 @@ export const FUNNEL = 'funnel';
 export const ERRORS = 'errors';
 export const USER_PATH = 'pathAnalysis';
 export const RETENTION = 'retention';
+export const FEATURE_USAGE = 'featureUsage';
 export const INSIGHTS = 'insights'; // SaaS and EE
 const PERFORMANCE = 'performance';
 export const WEBVITALS = 'webVital';
@@ -30,7 +31,8 @@ export const TYPE_NAMES = (t: TFunction) =>
     [FUNNEL]: t('Funnel'),
     [ERRORS]: t('Errors'),
     [USER_PATH]: t('Journeys'),
-    [RETENTION]: t('Retention'),
+    [RETENTION]: t('User retention'),
+    [FEATURE_USAGE]: t('Feature usage'),
     [INSIGHTS]: t('Insights'),
     [PERFORMANCE]: t('Performance'),
     [WEBVITALS]: t('Web Vitals'),

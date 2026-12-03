@@ -1,0 +1,352 @@
+import {
+  FEATURE_KINDS,
+  type FeatureKind,
+  TOP_FEATURES,
+  featureKindsOf,
+} from 'App/mstore/types/featureUsage';
+import {
+  addDays,
+  defaultFirstSeen,
+  isWeekend,
+  startOfDay,
+} from 'App/mstore/types/retention';
+
+import BaseService from './BaseService';
+
+/**
+ * Chart data of the User retention and Feature usage cards. The API does not
+ * serve either type yet: both answer from fixtures, in the shape the card
+ * parsers (`Retention`, `FeatureUsage`) read, seeded by the definition so the
+ * same card draws the same thing twice and a filter visibly moves it.
+ */
+export default class ProductCardsService extends BaseService {
+  async getRetention(params: any, signal?: AbortSignal): Promise<any> {
+    await latency(signal);
+    const start = startOfDay(
+      Number(params.startTimestamp) || defaultFirstSeen(),
+    );
+    const days = Number(params.retentionDays) === 14 ? 14 : 7;
+    return retentionFixture(seedOf(params), start, days);
+  }
+
+  async getFeatureUsage(params: any, signal?: AbortSignal): Promise<any> {
+    await latency(signal);
+    const seed = `${seedOf(params)}|${params.startTimestamp}|${params.endTimestamp}`;
+    return featureUsageFixture(seed, featureKindsOf(params.metricValue));
+  }
+}
+
+const latency = (signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const tm = setTimeout(resolve, 350);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(tm);
+      reject(new DOMException('Aborted', 'AbortError'));
+    });
+  });
+
+const hashOf = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+const unit = (seed: string) => (hashOf(seed) % 10_000) / 10_000;
+
+const seedOf = (params: any) =>
+  JSON.stringify(
+    (params.series ?? []).flatMap((s: any) =>
+      (s.filter?.filters ?? []).map((f: any) => [f.name, f.operator, f.value]),
+    ),
+  );
+
+/** Falls off quickly, then holds; fewer people come back on a weekend, and
+    people first seen on a weekend come back less. */
+function retentionFixture(seed: string, start: number, days: number) {
+  const today = startOfDay(Date.now());
+  const scale = 0.82 + unit(`ret:scale:${seed}`) * 0.3;
+  const cohorts: { date: number; users: number; back: (number | null)[] }[] =
+    [];
+  for (let r = 0; r < days; r++) {
+    const date = addDays(start, r);
+    if (date > today) break;
+    const weekendCohort = isWeekend(date);
+    const u = unit(`ret:u:${seed}:${date}`);
+    const users = Math.round(
+      (weekendCohort ? 34 + u * 30 : 104 + u * 92) * scale,
+    );
+    const back: (number | null)[] = [];
+    for (let d = 0; d <= days - r; d++) {
+      const at = addDays(date, d);
+      if (at > today) {
+        back.push(null);
+        continue;
+      }
+      if (d === 0) {
+        back.push(users);
+        continue;
+      }
+      const base = 19 + 21 * Math.exp(-(d - 1) / 4.5);
+      const jitter = 0.84 + unit(`ret:j:${seed}:${date}:${d}`) * 0.32;
+      const pct =
+        base *
+        jitter *
+        scale *
+        (isWeekend(at) ? 0.46 : 1) *
+        (weekendCohort ? 0.42 : 1);
+      back.push(Math.round((users * Math.min(96, Math.max(1, pct))) / 100));
+    }
+    cohorts.push({ date, users, back });
+  }
+  return { start, days, cohorts };
+}
+
+type Fixture = {
+  label: string;
+  kind: FeatureKind;
+  popularity: number;
+  frequency: number;
+  perUser: number;
+};
+
+const FEATURES: Fixture[] = [
+  {
+    label: '/:id/sessions',
+    kind: 'page',
+    popularity: 92.2,
+    frequency: 9.6,
+    perUser: 14.2,
+  },
+  {
+    label: 'session_list_viewed',
+    kind: 'event',
+    popularity: 84.5,
+    frequency: 5.8,
+    perUser: 9.3,
+  },
+  {
+    label: 'Session Player',
+    kind: 'page',
+    popularity: 61.4,
+    frequency: 6.5,
+    perUser: 14.4,
+  },
+  {
+    label: 'session_opened',
+    kind: 'event',
+    popularity: 55.8,
+    frequency: 4.8,
+    perUser: 11.8,
+  },
+  {
+    label: 'Sessions',
+    kind: 'click',
+    popularity: 53.2,
+    frequency: 4.1,
+    perUser: 10.6,
+  },
+  {
+    label: 'Main',
+    kind: 'click',
+    popularity: 41.5,
+    frequency: 4.2,
+    perUser: 13.9,
+  },
+  {
+    label: 'Past 24 Hours',
+    kind: 'click',
+    popularity: 35.4,
+    frequency: 0.7,
+    perUser: 2.6,
+  },
+  {
+    label: 'Playhead',
+    kind: 'click',
+    popularity: 34.0,
+    frequency: 4.4,
+    perUser: 17.6,
+  },
+  {
+    label: 'Finish setting up',
+    kind: 'click',
+    popularity: 33.3,
+    frequency: 2.6,
+    perUser: 10.7,
+  },
+  {
+    label: '/:id/onboarding/installing',
+    kind: 'page',
+    popularity: 26.5,
+    frequency: 0.4,
+    perUser: 1.9,
+  },
+  {
+    label: 'Filters',
+    kind: 'click',
+    popularity: 25.2,
+    frequency: 1.8,
+    perUser: 7.1,
+  },
+  {
+    label: 'filter_applied',
+    kind: 'event',
+    popularity: 24.5,
+    frequency: 2.2,
+    perUser: 8.9,
+  },
+  {
+    label: '/:id/dashboard',
+    kind: 'page',
+    popularity: 23.8,
+    frequency: 1.9,
+    perUser: 7.9,
+  },
+  {
+    label: 'Play',
+    kind: 'click',
+    popularity: 23.5,
+    frequency: 3.1,
+    perUser: 13.1,
+  },
+  {
+    label: 'dashboard_viewed',
+    kind: 'event',
+    popularity: 22.3,
+    frequency: 1.4,
+    perUser: 6.2,
+  },
+  {
+    label: 'search_performed',
+    kind: 'event',
+    popularity: 21.4,
+    frequency: 1.7,
+    perUser: 7.9,
+  },
+  {
+    label: '/:id/metrics',
+    kind: 'page',
+    popularity: 20.9,
+    frequency: 1.2,
+    perUser: 5.7,
+  },
+  {
+    label: 'Preferences',
+    kind: 'page',
+    popularity: 18.0,
+    frequency: 0.6,
+    perUser: 3.3,
+  },
+  {
+    label: 'Add to dashboard',
+    kind: 'click',
+    popularity: 17.2,
+    frequency: 0.5,
+    perUser: 2.9,
+  },
+  {
+    label: 'Skip inactivity',
+    kind: 'click',
+    popularity: 16.0,
+    frequency: 0.9,
+    perUser: 5.6,
+  },
+  {
+    label: '/:id/live',
+    kind: 'page',
+    popularity: 15.3,
+    frequency: 0.9,
+    perUser: 5.9,
+  },
+  {
+    label: 'note_created',
+    kind: 'event',
+    popularity: 14.1,
+    frequency: 0.4,
+    perUser: 2.8,
+  },
+  {
+    label: '/:id/bookmarks',
+    kind: 'page',
+    popularity: 12.4,
+    frequency: 0.3,
+    perUser: 2.4,
+  },
+  {
+    label: '/login',
+    kind: 'page',
+    popularity: 11.9,
+    frequency: 0.2,
+    perUser: 1.7,
+  },
+  {
+    label: 'card_created',
+    kind: 'event',
+    popularity: 10.7,
+    frequency: 0.3,
+    perUser: 2.8,
+  },
+  {
+    label: 'Share',
+    kind: 'click',
+    popularity: 10.2,
+    frequency: 0.2,
+    perUser: 1.9,
+  },
+  {
+    label: 'session_shared',
+    kind: 'event',
+    popularity: 9.5,
+    frequency: 0.2,
+    perUser: 2.1,
+  },
+  {
+    label: '/:id/spots',
+    kind: 'page',
+    popularity: 9.0,
+    frequency: 0.3,
+    perUser: 3.3,
+  },
+  {
+    label: 'assist_started',
+    kind: 'event',
+    popularity: 7.5,
+    frequency: 0.2,
+    perUser: 2.6,
+  },
+  {
+    label: 'export_clicked',
+    kind: 'event',
+    popularity: 6.6,
+    frequency: 0.1,
+    perUser: 1.5,
+  },
+];
+
+function featureUsageFixture(seed: string, kinds: readonly FeatureKind[]) {
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const total = Math.round(380 + unit(`fu:users:${seed}`) * 160);
+  const features = FEATURES.filter((f) => kinds.includes(f.kind))
+    .map((f) => {
+      const k = 0.86 + unit(`fu:${seed}:${f.label}`) * 0.24;
+      const popularity = r1(Math.min(100, f.popularity * k));
+      const users = Math.max(1, Math.round((total * popularity) / 100));
+      const perUser = r1(f.perUser * (2 - k));
+      return {
+        ...f,
+        popularity,
+        frequency: r1(f.frequency * k),
+        perUser,
+        users,
+        uses: Math.round(users * perUser),
+      };
+    })
+    .sort((a, b) => b.popularity - a.popularity)
+    .slice(0, TOP_FEATURES);
+  return {
+    users: total,
+    kinds: FEATURE_KINDS.filter((k) => kinds.includes(k)),
+    features,
+  };
+}

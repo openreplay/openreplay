@@ -23,9 +23,10 @@ import React, {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FUNNEL, TABLE, USER_PATH } from 'App/constants/card';
+import { FUNNEL, RETENTION, TABLE, USER_PATH } from 'App/constants/card';
 import { CUSTOM_RANGE } from 'App/dateRange';
 import { useStore } from 'App/mstore';
+import { dayName } from 'App/mstore/types/retention';
 import { sessions as sessionsRoute, withSiteId } from 'App/routes';
 import { useHistory } from 'App/routing';
 import Session from 'App/types/session/session';
@@ -111,7 +112,10 @@ function WidgetSessions() {
   const [loading, setLoading] = useState(false);
 
   const filter = dashboardStore.drillDownFilter;
+  const datum = dashboardStore.drillDatum;
   const widget = metricStore.instance;
+  // a retention card lists its cohort's window until a day is drilled into
+  const cohortWindow = widget.metricType === RETENTION && !datum;
   const isSingleSeries = checkIsSingleSeries(widget);
   const focused = metricStore.focusedSeriesName;
 
@@ -124,6 +128,7 @@ function WidgetSessions() {
 
   const hasFilters =
     filter.filters.length > 0 ||
+    !!datum ||
     filter.startTimestamp !== dashboardStore.drillDownPeriod.start ||
     filter.endTimestamp !== dashboardStore.drillDownPeriod.end;
 
@@ -306,6 +311,7 @@ function WidgetSessions() {
 
     debounceSessions(widget.metricId, {
       ...filter,
+      ...(cohortWindow ? widget.retentionWindow : {}),
       filters: finalFilters,
       series: finalSeries,
       isDrilldown: isDrilldownRequest,
@@ -329,6 +335,9 @@ function WidgetSessions() {
     focused,
     widget.startPoint,
     metricStore.disabledSeries.length,
+    datum?.key,
+    widget.firstSeen,
+    widget.retentionDays,
   ]);
 
   useEffect(() => {
@@ -448,10 +457,15 @@ function WidgetSessions() {
                     share: drilledProgress >= 1 ? `${drilledProgress}%` : '<1%',
                   })} · `
                 : ''}
-              {t('between {{start}} and {{end}}', {
-                start: startTime,
-                end: endTime,
-              })}
+              {cohortWindow
+                ? t('first seen {{day}}, followed for {{n}} days', {
+                    day: dayName(widget.firstSeen),
+                    n: widget.retentionDays,
+                  })
+                : t('between {{start}} and {{end}}', {
+                    start: startTime,
+                    end: endTime,
+                  })}
             </span>
             {hasFilters ? (
               <span className="m-cardp__drill">
@@ -460,7 +474,8 @@ function WidgetSessions() {
                   onRemove={clearFilters}
                   removeLabel={t('Clear drilldown')}
                 >
-                  {(widget.metricType === 'table' && filterText) ||
+                  {datum?.label ||
+                    (widget.metricType === 'table' && filterText) ||
                     t('Drilldown')}
                 </Chip>
               </span>

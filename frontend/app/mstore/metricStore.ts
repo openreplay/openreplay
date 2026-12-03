@@ -6,6 +6,7 @@ import { makeAutoObservable, runInAction } from 'mobx';
 import {
   CATEGORIES,
   ERRORS,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -18,6 +19,7 @@ import {
 import { errorService, metricService } from 'App/services';
 
 import { ErrorInfo } from './types/error';
+import { FEATURE_KINDS } from './types/featureUsage';
 import Widget from './types/widget';
 
 const cardToCategory = (cardType: string) => {
@@ -198,7 +200,12 @@ export default class MetricStore {
     obj.series = obj.series.slice(0, 1);
     obj.series[0].filter.filters = [];
 
-    obj.metricValue = value === USER_PATH ? ['location'] : [];
+    obj.metricValue =
+      value === USER_PATH
+        ? ['location']
+        : value === FEATURE_USAGE
+          ? [...FEATURE_KINDS]
+          : [];
 
     if (value === TABLE) {
       obj.metricOf = 'userId';
@@ -211,7 +218,10 @@ export default class MetricStore {
       obj.viewType = 'lineChart';
     }
     if (value === RETENTION) {
-      obj.viewType = 'cohort';
+      obj.viewType = 'lineChart';
+    }
+    if (value === FEATURE_USAGE) {
+      obj.viewType = 'scatter';
     }
     if (value === ERRORS || value === HEATMAP) {
       obj.viewType = 'chart';

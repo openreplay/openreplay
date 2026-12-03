@@ -20,6 +20,7 @@ import IntegrationsService from './IntegrationsService';
 import IssueReportsService from './IssueReportsService';
 import MetricService from './MetricService';
 import OtelLogsService from './OtelLogsService';
+import ProductCardsService from './ProductCardsService';
 import ProjectsService from './ProjectsService';
 import RecordingsService from './RecordingsService';
 import SessionService from './SessionService';
@@ -30,6 +31,7 @@ import SpotService from './spotService';
 
 export const dashboardService = new DashboardService();
 export const metricService = new MetricService();
+export const productCardsService = new ProductCardsService();
 export const sessionService = new SessionService();
 export const userService = new UserService();
 export const funnelService = new FunnelService();

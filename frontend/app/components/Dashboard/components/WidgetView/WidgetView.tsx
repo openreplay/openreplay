@@ -38,6 +38,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -49,6 +50,7 @@ import {
 } from 'App/constants/card';
 import { copyWithToast } from 'App/lib/use-copy';
 import { useStore } from 'App/mstore';
+import { FEATURE_KINDS } from 'App/mstore/types/featureUsage';
 import Widget from 'App/mstore/types/widget';
 import { dashboardMetricDetails, metricDetails, withSiteId } from 'App/routes';
 import { useHistory, useLeaveGuard, useLocation } from 'App/routing';
@@ -61,7 +63,6 @@ import { useModal } from 'Components/ModalContext';
 
 import { cardIcon, cardTypeLabel } from '../../cardIcons';
 import '../../product-analytics.css';
-import CardUserList from '../CardUserList/CardUserList';
 import WidgetPreview from '../WidgetPreview';
 import WidgetSessions from '../WidgetSessions';
 
@@ -236,6 +237,10 @@ function WidgetView({
           cardData.series[0].maxEvents = 1;
         }
 
+        if (selectedCard.cardType === FEATURE_USAGE) {
+          cardData.metricValue = [...FEATURE_KINDS];
+        }
+
         // a fresh preset is not an edit: leaving it asks nothing until it is changed
         metricStore.merge(cardData, false);
       }
@@ -382,6 +387,8 @@ function WidgetView({
       FUNNEL,
       USER_PATH,
       WEBVITALS,
+      RETENTION,
+      FEATURE_USAGE,
     ].includes(widget.metricType);
 
   const back = {
@@ -544,7 +551,6 @@ function WidgetView({
           <WidgetPreview name={widget.name} isEditing={expanded} />
         </div>
         {showsSessions ? <WidgetSessions /> : null}
-        {widget.metricType === RETENTION ? <CardUserList /> : null}
       </PageCard>
 
       <RenameDialog

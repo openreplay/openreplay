@@ -597,6 +597,10 @@
   .m-defs__groups.has-two {
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   }
+  /* a short group first (Feature usage: which features, then the filters) */
+  .m-defs__groups.has-two.has-lead {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
   .m-defs__groups:is(.has-two, .has-three) > .m-defs__group + .m-defs__group {
     border-top: 0;
     border-left: var(--m-border-width) solid var(--m-border-subtle);

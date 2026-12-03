@@ -1170,3 +1170,402 @@
 .m-vlist__row.is-sub .m-vlist__bar {
   height: 3px;
 }
+
+/* User retention: a line, or a grid of first-seen cohorts. Its axis, grid and
+   value text are Feature usage's too. */
+.m-ret {
+  display: flex;
+  flex-direction: column;
+  gap: var(--m-space-3);
+  min-width: 0;
+}
+.m-ret__none {
+  margin: 0;
+  padding: var(--m-space-5);
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+}
+.m-ret__legend,
+.m-fuse__legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--m-space-4);
+  font-size: var(--m-text-xs);
+  color: var(--m-content-secondary);
+}
+.m-ret__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--m-space-2);
+}
+/* the weekend: faint, the tint is the chart; the legend swatch is read alone, so firmer */
+.m-ret__hatch,
+.m-ret__grid-table .is-weekend > .m-ret__cell {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--m-content-primary) var(--hatch, 9%), transparent)
+      0 1px,
+    transparent 1px 7px
+  );
+}
+.m-ret__hatch {
+  --hatch: 22%;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--m-border-default);
+}
+.m-ret__hatchline {
+  stroke: var(--m-content-primary);
+  stroke-opacity: 0.1;
+  stroke-width: 1;
+}
+.m-ret__line {
+  min-width: 0;
+}
+.m-ret__line svg,
+.m-fuse__plot svg {
+  display: block;
+  overflow: visible;
+}
+.m-ret__grid {
+  stroke: var(--m-chart-grid);
+}
+.m-ret__axis {
+  fill: var(--m-chart-axis);
+  font-size: 11px;
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+}
+.m-ret__axis.is-date {
+  fill: var(--m-content-placeholder);
+}
+.m-ret__value {
+  fill: var(--m-content-secondary);
+  font-size: 11.5px;
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+}
+.m-ret__wash {
+  fill: var(--m-chart-1);
+  fill-opacity: 0.1;
+}
+.m-ret__stroke {
+  fill: none;
+  stroke: var(--m-chart-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.m-ret__pt {
+  cursor: pointer;
+  outline: none;
+}
+.m-ret__pt circle {
+  fill: var(--m-surface-default);
+  stroke: var(--m-chart-1);
+  stroke-width: 2;
+  transition: r var(--m-duration-fast) ease;
+}
+.m-ret__pt:hover circle,
+.m-ret__pt:focus-visible circle {
+  r: 5.5px;
+}
+.m-ret__pt.is-selected circle {
+  r: 5.5px;
+  fill: var(--m-chart-1);
+}
+.m-ret__pt:hover rect,
+.m-ret__pt.is-selected rect {
+  fill: var(--m-surface-hover);
+  fill-opacity: 0.6;
+}
+.m-ret.is-inert .m-ret__pt {
+  cursor: default;
+}
+.m-ret__note,
+.m-fuse__note {
+  margin: 0;
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+}
+.m-ret__scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.m-ret__grid-table {
+  width: 100%;
+  min-width: 44rem;
+  border-collapse: separate;
+  border-spacing: 2px;
+  table-layout: fixed;
+  font-size: var(--m-text-xs);
+}
+.m-ret__grid-table th,
+.m-ret__grid-table td {
+  padding: 0;
+  height: 30px;
+  border-radius: 4px;
+  text-align: center;
+  font-weight: var(--m-weight-regular, 400);
+}
+.m-ret__grid-table thead th {
+  height: 24px;
+  color: var(--m-content-muted);
+  font-size: var(--m-text-2xs);
+  font-weight: var(--m-weight-medium);
+  white-space: nowrap;
+}
+.m-ret__grid-table .is-lead {
+  width: 7.25rem;
+  text-align: left;
+}
+.m-ret__grid-table .is-users {
+  width: 3.75rem;
+  padding-right: var(--m-space-3);
+  text-align: right;
+  color: var(--m-content-secondary);
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+}
+.m-ret__grid-table thead .is-lead {
+  padding-left: var(--m-space-2);
+}
+.m-ret__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background-color: color-mix(
+    in oklab,
+    var(--m-chart-1) var(--v, 0%),
+    transparent
+  );
+  color: var(--m-content-primary);
+  font: inherit;
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.m-ret__cell.is-lead {
+  justify-content: flex-start;
+  padding: 0 var(--m-space-2);
+  background-color: transparent;
+  font-family: inherit;
+  color: var(--m-content-primary);
+  white-space: nowrap;
+}
+.m-ret__cell:hover {
+  box-shadow: inset 0 0 0 1px var(--m-border-strong);
+}
+.m-ret__cell.is-lead:hover {
+  background-color: var(--m-surface-hover);
+  box-shadow: none;
+}
+.m-ret__cell.is-selected {
+  box-shadow: inset 0 0 0 2px var(--m-content-primary);
+}
+.m-ret__cell.is-lead.is-selected {
+  background-color: var(--m-surface-hover);
+  box-shadow: none;
+}
+.m-ret__cell:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: -2px;
+}
+.m-ret.is-inert .m-ret__cell {
+  cursor: default;
+  pointer-events: none;
+}
+.m-ret.is-compact .m-ret__grid-table th,
+.m-ret.is-compact .m-ret__grid-table td {
+  height: 24px;
+}
+.m-ret.is-compact .m-ret__grid-table {
+  font-size: var(--m-text-2xs);
+}
+.m-ret.is-compact .m-ret__cell {
+  height: 24px;
+}
+
+/* Feature usage: the chart, and beside it the key naming each numbered shape */
+.m-fuse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+  gap: var(--m-space-6);
+  align-items: start;
+  min-width: 0;
+}
+.m-fuse__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--m-space-2);
+  min-width: 0;
+}
+.m-fuse__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--m-space-4);
+  min-height: 24px;
+}
+.m-fuse__ytitle,
+.m-fuse__xtitle {
+  font-size: var(--m-text-xs);
+  font-weight: var(--m-weight-medium);
+  color: var(--m-content-secondary);
+}
+.m-fuse__xtitle {
+  align-self: flex-end;
+}
+.m-fuse__legend {
+  gap: var(--m-space-2);
+}
+.m-fuse__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--m-space-2);
+  height: 24px;
+  padding: 0 var(--m-space-2);
+  border: 0;
+  border-radius: var(--m-radius-control, 6px);
+  background: transparent;
+  color: var(--m-content-secondary);
+  font: inherit;
+  white-space: nowrap;
+}
+button.m-fuse__kind {
+  cursor: pointer;
+}
+button.m-fuse__kind:hover {
+  background: var(--m-surface-hover);
+  color: var(--m-content-primary);
+}
+button.m-fuse__kind:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: -2px;
+}
+/* off: hollow and quiet, so the legend still says what could be shown */
+.m-fuse__kind.is-off {
+  color: var(--m-content-placeholder);
+}
+.m-fuse__kind.is-off svg > * {
+  fill: transparent;
+  stroke: var(--m-content-placeholder);
+  stroke-width: 1.25;
+}
+.m-fuse__plot {
+  min-width: 0;
+}
+.m-fuse__rank {
+  fill: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--m-font-num);
+  pointer-events: none;
+}
+.m-fuse__mark {
+  cursor: pointer;
+  outline: none;
+}
+.m-fuse__ring {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+}
+.m-fuse__mark:hover .m-fuse__ring,
+.m-fuse__mark:focus-visible .m-fuse__ring {
+  fill: var(--m-surface-hover);
+}
+.m-fuse__mark.is-selected .m-fuse__ring {
+  stroke: var(--m-content-primary);
+}
+.m-fuse.is-inert .m-fuse__mark {
+  cursor: default;
+}
+.m-fuse__key {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
+  column-gap: var(--m-space-4);
+}
+.m-fuse__key:has(.m-fuse__keyhead > span:nth-child(3):last-child) {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+.m-fuse__key > li {
+  display: contents;
+}
+.m-fuse__keyhead > span {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  font-size: var(--m-text-2xs);
+  font-weight: var(--m-weight-medium);
+  color: var(--m-content-muted);
+}
+.m-fuse__keyhead > span:nth-child(n + 3) {
+  justify-content: flex-end;
+}
+.m-fuse__row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--m-space-2);
+  margin: 0 calc(var(--m-space-2) * -1);
+  border: 0;
+  border-radius: var(--m-radius-control, 6px);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+button.m-fuse__row {
+  cursor: pointer;
+}
+button.m-fuse__row:hover,
+.m-fuse__row.is-selected {
+  background: var(--m-surface-hover);
+}
+button.m-fuse__row:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: -2px;
+}
+.m-fuse__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--m-text-sm);
+  color: var(--m-content-primary);
+}
+.m-fuse__fig {
+  text-align: right;
+  font-size: var(--m-text-sm);
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--m-content-secondary);
+}
+.m-fuse.is-compact {
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+  gap: var(--m-space-5);
+}
+.m-fuse.is-keyless {
+  grid-template-columns: minmax(0, 1fr);
+}
+.m-fuse.is-compact .m-fuse__row {
+  min-height: 26px;
+}
+.m-fuse.is-compact .m-fuse__name,
+.m-fuse.is-compact .m-fuse__fig {
+  font-size: var(--m-text-xs);
+}
