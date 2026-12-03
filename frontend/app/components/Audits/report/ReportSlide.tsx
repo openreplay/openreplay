@@ -72,6 +72,31 @@ function Rich({ text }: { text: string }) {
   );
 }
 
+/** A footer: each sentence is an inline-block, so lines break between
+ *  sentences; `\n` is a deliberate break. The last two words of a sentence
+ *  are joined so a sentence that has to wrap leaves no word alone. */
+function FootText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('\n').map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && <br />}
+          {line
+            .split(/(?<=[.!?][)”"]?)\s+(?=[A-Z“"(])/)
+            .map((sentence, k) => (
+              <Fragment key={k}>
+                {k > 0 && ' '}
+                <span className="m-rep-s__sentence">
+                  {sentence.replace(/\s+(\S+)$/, ' $1')}
+                </span>
+              </Fragment>
+            ))}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function words(t: string): ReactNode {
   return t.split(/(\d[\d.,:]*)/).map((p, i) =>
     !p ? null : /^\d/.test(p) ? (
@@ -724,7 +749,11 @@ export function ReportSlide({
             </Chip>
           </span>
         )}
-        {slide.foot}
+        {slide.foot && (
+          <span className="m-rep-s__srctext">
+            <FootText text={slide.foot} />
+          </span>
+        )}
       </span>
       <span className="m-rep-s__org">{meta.organization}</span>
     </div>

@@ -469,6 +469,21 @@ function topRows(rows: readonly TopRow[], o: TopOpts = {}): ReportRow[] {
   }));
 }
 
+/** The API sends skipped filters as `"name" (reason)`; the footer names
+ *  them only. */
+function leftOut(skipped?: string): string {
+  if (!skipped) return '';
+  const names = [...skipped.matchAll(/"([^"]+)"/g)].map((m) => `"${m[1]}"`);
+  if (!names.length) return `Left out (filters not supported yet): ${skipped}.`;
+  const list =
+    names.length > 1
+      ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+      : names[0];
+  return names.length > 1
+    ? `${list} are left out (their filters are not supported yet).`
+    : `${list} is left out (its filter is not supported yet).`;
+}
+
 function pushList(
   X: Ctx,
   short: string,
@@ -728,14 +743,19 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       return;
     }
     const cols = d.columns ?? [];
-    const foot =
-      (d.source === 'feature map'
+    const source =
+      d.source === 'feature map'
         ? 'A session uses a feature when it opens one of its pages, sends its event or clicks its control.'
-        : 'No feature map for this project, so features are the main page areas and custom events.') +
-      (cols.length
-        ? ' Each cell: the share of that column’s sessions that use the feature; read across a row to compare. Teal: the group uses it more than the first column; orange: less.'
-        : '') +
-      (d.skipped ? ` Left out (filters not supported yet): ${d.skipped}.` : '');
+        : 'No feature map for this project, so features are the main page areas and custom events.';
+    const foot = [
+      cols.length
+        ? `Each cell is the share of that column’s sessions that use the feature. Teal means ${d.mode === 'segment' ? 'a group uses it more than the whole segment' : 'a segment uses it more than all traffic'}, orange less.`
+        : '',
+      source,
+      leftOut(d.skipped),
+    ]
+      .filter(Boolean)
+      .join(' ');
     if (!cols.length) {
       pushList(
         X,
@@ -1067,7 +1087,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       title: 'Popularity and frequency',
       chart: 'scatter',
       features,
-      foot: `Each shape is one of the top ${features.length} features. Popularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events. ${who}`,
+      foot: `Each shape is one of the top ${features.length} features. ${who}\nPopularity (across): share of the ${fmt(d.users)} unique users in this report who used it. Frequency (up): its share of all ${fmt(d.uses)} page views, clicks and custom events.`,
     });
     X.S.push({
       kind: 'features',
@@ -1234,7 +1254,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
               ...idx.map((i) => j.cells?.[i] ?? 0),
             ],
           })),
-          foot: 'Each cell: the share of that column’s visits spent on the journey; read across a row to compare. Teal: the group does it more than all sessions read; orange: less. The deeper the shade, the bigger the gap, full from 10 points; under 2 points a cell stays plain. Under 50 sessions read is few, read with care.',
+          foot: 'Each cell is the share of that column’s visits spent on the journey. Teal means the group does it more than all sessions read, orange less, and a deeper shade is a bigger gap. Under 50 sessions read is few, read with care.',
         }),
       );
     });
