@@ -26,6 +26,9 @@ export default class MFileReader extends RawMessageReader {
   /** Stop before a v2 batch (mixed files, see mayMixFormats); v2Ahead tells why reading stopped. */
   public stopAtV2Batch = false;
   public v2Ahead = false;
+  /** Mixed files interleave v1 batches of several tabs, each with its own indexes */
+  private batchTab: string | null = null;
+  private lastIndexByTab = new Map<string, number>();
 
   constructor(
     data: Uint8Array,
@@ -82,19 +85,21 @@ export default class MFileReader extends RawMessageReader {
     }
   }
 
-  /** The next bytes are a v1 block that came after v2 batches: indexed, with its own index sequence. */
+  /** The next bytes are a v1 block that came after v2 batches (always indexed). */
   resumeBlock(): void {
     this.headerSkipped = true;
     this.indexesDetected = true;
     this.noIndexes = false;
-    this.lastIndex = -1;
   }
 
-  /** In mixed files a v1 batch of another tab can follow with lower indexes: not a duplicate. */
-  private opensOtherTab(): boolean {
-    if (!this.stopAtV2Batch) return false;
+  /** At a v1 batch of another tab, checks duplicates against that tab's last index. */
+  private trackTab(): void {
+    if (!this.stopAtV2Batch) return;
     const tab = v1BlockTab(this.buf, this.p);
-    return tab !== null && tab !== this.currentTab;
+    if (tab === null || tab === this.batchTab) return;
+    if (this.batchTab !== null) this.lastIndexByTab.set(this.batchTab, this.lastIndex);
+    this.lastIndex = this.lastIndexByTab.get(tab) ?? -1;
+    this.batchTab = tab;
   }
 
   private readIndexAt(pos: number): number {
@@ -159,18 +164,19 @@ export default class MFileReader extends RawMessageReader {
       }
 
       let skipped = 0;
+      this.trackTab();
       let index = this.nextIndex();
       while (
         !this.noIndexes &&
         this.lastIndex >= 0 &&
         this.hasIndexAt(this.p) &&
-        index < this.lastIndex &&
-        !this.opensOtherTab()
+        index < this.lastIndex
       ) {
         if (!this.readRawMessage()) {
           return null;
         }
         skipped++;
+        this.trackTab();
         index = this.nextIndex();
       }
       if (skipped > 0) {

@@ -341,17 +341,18 @@ describe('MobFileParser, files mixing v1 and v2 batches', () => {
     ]);
   });
 
-  test('a lower-index v1 batch of the same tab is still skipped', () => {
+  test('a lower-index v1 batch is still skipped, checked against its own tab', () => {
     expect(
       read(
         bytes(
           V1_HEADER,
           v1Batch(1, 10, 'A', 10, [1, 2]),
+          v1Batch(1, 1, 'B', 20, [3]),
           v1Batch(1, 1, 'A', 5, [7]),
-          v2Batch(1, 'A', 20, [3]),
+          v2Batch(1, 'A', 30, [4]),
         ),
       ).map(([id]) => id),
-    ).toEqual([1, 2, 3]);
+    ).toEqual([1, 2, 3, 4]);
   });
 
   test('the format carries over to the next file', () => {
