@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Checks that an empty ClickHouse password stops the install/upgrade (OR-4091).
+# The clickhouse-check init container of the db-migration job (pre-upgrade
+# hook) must exit 100 before it talks to ClickHouse when CH_PASSWORD is empty.
+# Needs: helm, yq, templater.
+# Usage: bash .github/tests/clickhouse-password.sh
+set -uo pipefail
+root=$(git rev-parse --show-toplevel)
+charts=$root/scripts/helmcharts
+tmp=$(mktemp -d)
+trap 'rm -rf $tmp' EXIT
+fails=0
+ok() { echo "PASS $1"; }
+ko() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+templater -i $charts/vars.yaml -o $tmp/vars.yaml >/dev/null
+helm template openreplay $charts/openreplay -f $tmp/vars.yaml --show-only templates/job.yaml |
+  yq 'select(.kind=="Job") | .spec.template.spec.initContainers[] | select(.name=="clickhouse-check") | .args[0]' \
+    >$tmp/check.sh
+[[ -s $tmp/check.sh ]] || { ko "clickhouse-check script not found in job.yaml"; exit 1; }
+
+# Stub clickhouse-client: logs its args, answers SELECT version() with $STUB_VERSION
+mkdir -p $tmp/bin
+cat >$tmp/bin/clickhouse-client <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+echo "$STUB_VERSION"
+EOF
+chmod +x $tmp/bin/clickhouse-client
+
+# run_check <password> <server version>: sets rc, out
+run_check() {
+  : >$tmp/calls
+  out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_VERSION="$2" \
+    CH_HOST=ch CH_PORT=9000 CH_USERNAME=default CH_PASSWORD="$1" CH_USE_TLS=false \
+    bash $tmp/check.sh 2>&1)
+  rc=$?
+}
+
+# J1: empty password stops with exit 100, before any ClickHouse call
+run_check "" 26.2.1
+[[ $rc == 100 ]] && ok "J1 empty password exits 100" || ko "J1 empty password: rc=$rc, want 100 (${out:0:200})"
+grep -qF "ClickHouse password is empty" <<<"$out" && ok "J1 empty password message" || ko "J1 message missing (${out:0:200})"
+[[ ! -s $tmp/calls ]] && ok "J1 no ClickHouse call" || ko "J1 called clickhouse-client: $(cat $tmp/calls)"
+
+# J2: password set, supported version passes and uses the password
+run_check s3cret 26.2.1
+[[ $rc == 0 ]] && ok "J2 password set passes" || ko "J2 password set: rc=$rc (${out:0:200})"
+grep -qF -- "--password s3cret" $tmp/calls && ok "J2 password passed to client" || ko "J2 client args: $(cat $tmp/calls)"
+
+# J3: version check still exits 101
+run_check s3cret 25.8.1
+[[ $rc == 101 ]] && ok "J3 old version exits 101" || ko "J3 old version: rc=$rc, want 101"
+
+echo "fails=$fails"
+exit $((fails > 0))
