@@ -43,7 +43,8 @@ run() {
 }
 pw() { yq 'explode(.) | .global.clickhouse.password' $tmp/or/vars.yaml; }
 
-cp $root/scripts/helmcharts/vars.yaml $tmp/empty.yaml
+# An existing install: vars.yaml with an empty ClickHouse password
+yq '.clickhouse.password = ""' $root/scripts/helmcharts/vars.yaml >$tmp/empty.yaml
 yq '.clickhouse.password = "already"' $tmp/empty.yaml >$tmp/set.yaml
 yq '.clickhouse.existingSecret = "my-ch"' $tmp/empty.yaml >$tmp/secret.yaml
 
@@ -84,6 +85,17 @@ body=$(awk '/^function upgrade\(\)/,/^}/' $cli)
 chk=$(grep -n 'RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password' <<<"$body" | cut -d: -f1)
 clone=$(grep -n '^ *clone_repo' <<<"$body" | head -1 | cut -d: -f1)
 [[ -n $chk && -n $clone && $chk -lt $clone ]] && ok "C6 called from upgrade() before clone_repo" || ko "C6 check line=$chk clone line=$clone"
+
+# C7: the upgrade merge keeps the existing password instead of templating a
+# new one from the new vars.yaml (uses the CLI's own merge command)
+merge=$(awk '/^function upgrade\(\)/,/^}/' $cli | grep -m1 'ireduce(.; setpath' | sed 's/^ *//')
+mkdir -p $tmp/m && cd $tmp/m
+cp $tmp/set.yaml old_vars.yaml
+cp $root/scripts/helmcharts/vars.yaml vars.yaml
+eval "$merge" && mv new_vars.yaml vars.yaml && templater -i vars.yaml -o vars.yaml >/dev/null
+m=$(yq 'explode(.) | .global.clickhouse.password' vars.yaml)
+[[ $m == already ]] && ok "C7 upgrade merge keeps existing pw" || ko "C7 pw after merge='$m', want 'already'"
+cd - >/dev/null
 
 echo "fails=$fails"
 exit $((fails > 0))
