@@ -3,7 +3,7 @@ import type { Message } from './message.gen';
 import type { RawMessage } from './raw.gen';
 import { MType, VALID_TP_SET } from './raw.gen';
 import RawMessageReader from './RawMessageReader.gen';
-import { headerVersion, startsV2Batch } from './protoFormat';
+import { headerVersion, startsV2Batch, v1BlockTab } from './protoFormat';
 import rewriteMessage from './rewriter/rewriteMessage';
 
 const INDEX_SIZE = 8;
@@ -90,6 +90,13 @@ export default class MFileReader extends RawMessageReader {
     this.lastIndex = -1;
   }
 
+  /** In mixed files a v1 batch of another tab can follow with lower indexes: not a duplicate. */
+  private opensOtherTab(): boolean {
+    if (!this.stopAtV2Batch) return false;
+    const tab = v1BlockTab(this.buf, this.p);
+    return tab !== null && tab !== this.currentTab;
+  }
+
   private readIndexAt(pos: number): number {
     const b = this.buf;
     return (
@@ -157,7 +164,8 @@ export default class MFileReader extends RawMessageReader {
         !this.noIndexes &&
         this.lastIndex >= 0 &&
         this.hasIndexAt(this.p) &&
-        index < this.lastIndex
+        index < this.lastIndex &&
+        !this.opensOtherTab()
       ) {
         if (!this.readRawMessage()) {
           return null;

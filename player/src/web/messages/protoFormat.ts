@@ -87,27 +87,42 @@ export function startsV2Batch(data: Uint8Array, p: number): boolean {
   return varintEnd >= 0 && varintEnd + urlLength <= data.length;
 }
 
-/**
- * A sink-written v1 batch starts at `p`: every message has an 8-byte index (pageNo << 32 | n)
- * and a batch opens with Timestamp then TabData under consecutive indexes of one page.
- */
-export function startsV1Block(data: Uint8Array, p: number): boolean {
+// Where the tab id of the v1 block starting at `p` sits, or -1 when no block starts there.
+// A sink-written v1 batch: every message has an 8-byte index (pageNo << 32 | n) and a batch
+// opens with Timestamp then TabData under consecutive indexes of one page.
+function v1BlockTabAt(data: Uint8Array, p: number): number {
   if (
     data[p + 8] !== TIMESTAMP ||
     data[p + 7] !== 0 ||
     data[p + 6] !== 0 ||
     data[p + 3] !== 0
   ) {
-    return false;
+    return -1;
   }
   const ts = varintAt(data, p + 9);
-  if (varintEnd < 0 || ts < MIN_TS || ts >= MAX_TS) return false;
+  if (varintEnd < 0 || ts < MIN_TS || ts >= MAX_TS) return -1;
   const q = varintEnd;
-  if (data[q + 8] !== TAB_DATA) return false;
+  if (data[q + 8] !== TAB_DATA) return -1;
   for (let i = 4; i < 8; i++) {
-    if (data[q + i] !== data[p + i]) return false;
+    if (data[q + i] !== data[p + i]) return -1;
   }
-  return lowIndex(data, q) === lowIndex(data, p) + 1;
+  return lowIndex(data, q) === lowIndex(data, p) + 1 ? q + 9 : -1;
+}
+
+/** A sink-written v1 batch starts at `p`. */
+export function startsV1Block(data: Uint8Array, p: number): boolean {
+  return v1BlockTabAt(data, p) >= 0;
+}
+
+const decoder = new TextDecoder();
+
+/** Tab id of the v1 batch starting at `p`, or null when none starts there. */
+export function v1BlockTab(data: Uint8Array, p: number): string | null {
+  const at = v1BlockTabAt(data, p);
+  if (at < 0) return null;
+  const length = varintAt(data, at);
+  if (varintEnd < 0 || varintEnd + length > data.length) return null;
+  return decoder.decode(data.subarray(varintEnd, varintEnd + length));
 }
 
 /**

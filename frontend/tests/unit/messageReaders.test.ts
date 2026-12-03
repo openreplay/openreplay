@@ -261,6 +261,114 @@ describe('MobFileParser', () => {
   });
 });
 
+// v18+ trackers flushing before auth send v1 batches; the sink writes them (indexed, re-encoded)
+// into the same file as the raw v2 batches.
+describe('MobFileParser, files mixing v1 and v2 batches', () => {
+  const T0 = 1_700_000_000_000;
+  /** index as the sink writes it: 8 bytes LE, pageNo in the high half */
+  const v1 = (page: number, n: number, body: number[]) => [
+    ...[n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, 0, page, 0, 0, 0],
+    ...body,
+  ];
+  const v1Batch = (page: number, first: number, tab: string, t: number, ids: number[]) => [
+    ...v1(page, first, [MType.Timestamp, ...uint(T0 + t)]),
+    ...v1(page, first + 1, [MType.TabData, ...str(tab)]),
+    ...ids.flatMap((id, i) => v1(page, first + 2 + i, [MType.RemoveNode, ...uint(id)])),
+  ];
+  const v2Batch = (page: number, tab: string, t: number, ids: number[]) => [
+    // BatchMetadata (81): version, pageNo, firstIndex, zigzag timestamp, url; no size prefix
+    ...[81, 2, ...uint(page), ...uint(0), ...uint((T0 + t) * 2)],
+    ...str('https://example.com/'),
+    ...timestamp(T0 + t),
+    ...tabData(tab),
+    ...ids.flatMap((id) => removeNode(id)),
+  ];
+  const read = (...files: Uint8Array[]) => {
+    const p = new MobFileParser(T0, { trackerVersion: '19.0.7' });
+    const msgs = files.flatMap((f) => p.parse(f));
+    expect(p.readError).toBe(false);
+    return msgs
+      .filter((m) => m.tp === MType.RemoveNode)
+      .map((m) => [(m as any).id, m.tabId, m.time]);
+  };
+
+  test('a v1 header file switches to v2 at the first BatchMetadata', () => {
+    expect(
+      read(bytes(V1_HEADER, v1Batch(4, 1, 'A', 10, [1]), v2Batch(4, 'A', 20, [2]))),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'A', 20],
+    ]);
+  });
+
+  test('a v2 file reads v1 batches in between, back and forth', () => {
+    expect(
+      read(
+        bytes(
+          V2_HEADER,
+          v2Batch(1, 'A', 10, [1]),
+          v1Batch(2, 1, 'B', 20, [2]),
+          v2Batch(1, 'A', 30, [3]),
+          v1Batch(2, 5, 'B', 40, [4]),
+          v2Batch(2, 'B', 50, [5]),
+        ),
+      ),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'B', 20],
+      [3, 'A', 30],
+      [4, 'B', 40],
+      [5, 'B', 50],
+    ]);
+  });
+
+  test('back to back v1 batches of two tabs are both kept, even on the same pageNo', () => {
+    expect(
+      read(
+        bytes(
+          V1_HEADER,
+          v1Batch(1, 10, 'A', 10, [1, 2]),
+          v1Batch(1, 1, 'B', 20, [3, 4]),
+          v2Batch(1, 'A', 30, [5]),
+        ),
+      ),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'A', 10],
+      [3, 'B', 20],
+      [4, 'B', 20],
+      [5, 'A', 30],
+    ]);
+  });
+
+  test('a lower-index v1 batch of the same tab is still skipped', () => {
+    expect(
+      read(
+        bytes(
+          V1_HEADER,
+          v1Batch(1, 10, 'A', 10, [1, 2]),
+          v1Batch(1, 1, 'A', 5, [7]),
+          v2Batch(1, 'A', 20, [3]),
+        ),
+      ).map(([id]) => id),
+    ).toEqual([1, 2, 3]);
+  });
+
+  test('the format carries over to the next file', () => {
+    expect(
+      read(
+        bytes(V2_HEADER, v2Batch(1, 'A', 10, [1]), v1Batch(2, 1, 'B', 20, [2])),
+        bytes(v2Batch(2, 'B', 30, [3]), v1Batch(3, 1, 'C', 40, [4])),
+      ),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'B', 20],
+      [3, 'B', 30],
+      [4, 'C', 40],
+    ]);
+  });
+});
+
 describe('JSONRawMessageReader', () => {
   test('reads across appends without losing unread messages', () => {
     const r = new JSONRawMessageReader();
