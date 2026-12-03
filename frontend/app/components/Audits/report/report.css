@@ -404,8 +404,10 @@
   display: inline-flex;
   flex: none;
 }
+/* inline-flex, not inline-block: its baseline is its first line, so a
+   wrapping first sentence keeps the AI tag on that first line */
 .m-rep-s__sentence {
-  display: inline-block;
+  display: inline-flex;
   max-width: 100%;
 }
 .m-rep-s__org {
