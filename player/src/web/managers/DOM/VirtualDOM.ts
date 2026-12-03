@@ -488,6 +488,9 @@ export class OnloadVRoot extends PromiseQueue<VRoot> {
 
 export type StyleElement = HTMLStyleElement | SVGStyleElement;
 
+const STYLE_SHEET_POLL_INTERVAL_MS = 16;
+const STYLE_SHEET_POLL_TIMEOUT_MS = 10000;
+
 /**
  * CSSStyleSheet wrapper that collects all the insertRule/deleteRule calls
  * and then applies them when the sheet is ready
@@ -496,7 +499,10 @@ export class OnloadStyleSheet extends PromiseQueue<CSSStyleSheet> {
   static fromStyleElement(node: StyleElement) {
     return new OnloadStyleSheet(
       new Promise((resolve, reject) => {
+        let settled = false;
         node.addEventListener('load', () => {
+          if (settled) return;
+          settled = true;
           const { sheet } = node;
           if (sheet) {
             resolve(sheet);
@@ -504,6 +510,21 @@ export class OnloadStyleSheet extends PromiseQueue<CSSStyleSheet> {
             reject('Style node onload: sheet is null');
           }
         });
+        // WebKit never fires `load` on a <style> in the sandboxed replay frame
+        // (no allow-scripts), so also poll until the node is attached.
+        const startedAt = Date.now();
+        const pollForSheet = () => {
+          if (settled) return;
+          if (node.sheet) {
+            settled = true;
+            resolve(node.sheet);
+            return;
+          }
+          if (Date.now() - startedAt < STYLE_SHEET_POLL_TIMEOUT_MS) {
+            setTimeout(pollForSheet, STYLE_SHEET_POLL_INTERVAL_MS);
+          }
+        };
+        pollForSheet();
       }),
     );
   }
