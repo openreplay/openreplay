@@ -43,7 +43,7 @@ export default class FeatureUsage {
   /** the top features of the kinds asked for, most popular first */
   features: FeatureUsageItem[] = [];
 
-  /** `FeatureAuditData`: the card's chart and the report's adoption.features */
+  /** `{ users, items }`; items as the audit report's feature rows */
   fromJSON(json: any) {
     this.users = Number(json?.users) || 0;
     this.features = Array.isArray(json?.items)

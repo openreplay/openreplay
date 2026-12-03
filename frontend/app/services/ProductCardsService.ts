@@ -65,7 +65,7 @@ const seedOf = (params: any) =>
 const pct1 = (n: number, of: number) =>
   of ? Math.round((n / of) * 1000) / 10 : 0;
 
-/** `RetentionCardData`. Falls off quickly, then holds; fewer people come back
+/** Falls off quickly, then holds; fewer people come back
     on a weekend, and people first seen on a weekend come back less. */
 function retentionFixture(seed: string, start: number, days: number) {
   const today = startOfDay(Date.now());
@@ -370,7 +370,7 @@ const FEATURES: Fixture[] = [
   },
 ];
 
-/** `FeatureAuditData`: the top 10 of the kinds asked for, most popular first. */
+/** The top 10 of the kinds asked for, most popular first. */
 function featureUsageFixture(seed: string, kinds: readonly FeatureKind[]) {
   const r1 = (v: number) => Math.round(v * 10) / 10;
   const total = Math.round(380 + unit(`fu:users:${seed}`) * 160);

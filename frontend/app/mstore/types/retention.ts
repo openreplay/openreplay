@@ -33,7 +33,7 @@ export class RetentionCohort {
       a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
 
-  /** a `RetentionGroup` of the API, the card's and the audit report's alike */
+  /** one row: `{ off, date, people, cells: [{ k, onDay }] }` */
   fromJSON(json: any, start: number, span: number) {
     const off = Number(json?.off) || 0;
     this.date = json?.date ? dayOf(json.date) : addDays(start, off);
@@ -67,7 +67,7 @@ export default class Retention {
   /** one per first-seen day from the start up to today; the first is the line */
   cohorts: RetentionCohort[] = [];
 
-  /** `RetentionCardData`; the report's adoption.retention `groups` read the same */
+  /** `{ start, days, groups }`; rows as the audit report's retention groups */
   fromJSON(json: any) {
     this.start = json?.start ? dayOf(json.start) : 0;
     this.days = Number(json?.days) || 7;
