@@ -364,7 +364,7 @@ spec:
             }
             [[ "${CH_USE_TLS}" == "true" ]] && CH_TLS_FLAGS="--secure --accept-invalid-certificate" || CH_TLS_FLAGS=""
             ch_client=`echo clickhouse-client -h ${CH_HOST} --user ${CH_USERNAME} ${CH_PASSWORD} --port ${CH_PORT} ${CH_TLS_FLAGS}`
-            echo $ch_client
+            echo "${ch_client/"$CH_PASSWORD"/--password ***}"
             ch_version=`$ch_client -q "SELECT version()"`
             echo $ch_version |\
             awk -v low="$lowVersion" -v high="$highVersion" '{split($1, ver, ".");

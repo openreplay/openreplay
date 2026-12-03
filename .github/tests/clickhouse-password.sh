@@ -47,6 +47,8 @@ grep -qF "ClickHouse password is empty" <<<"$out" && ok "J1 empty password messa
 run_check s3cret 26.2.1
 [[ $rc == 0 ]] && ok "J2 password set passes" || ko "J2 password set: rc=$rc (${out:0:200})"
 grep -qF -- "--password s3cret" $tmp/calls && ok "J2 password passed to client" || ko "J2 client args: $(cat $tmp/calls)"
+# J4: the password never reaches the pod logs
+grep -qF s3cret <<<"$out" && ko "J4 password printed in logs: ${out:0:200}" || ok "J4 password not in logs"
 
 # J3: version check still exits 101
 run_check s3cret 25.8.1
