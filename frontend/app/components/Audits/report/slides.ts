@@ -1104,8 +1104,8 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
     const d = s.data;
     const U = d.unit === 'week' ? 'week' : 'day';
     const f = d.first?.all;
-    const out: Fact[] = [];
-    if (f?.users) {
+    const out: Fact[] = facts(d.facts);
+    if (!out.length && f?.users) {
       out.push([
         pctT(f.rate),
         `of unique users first seen on ${X.per.start ? dayM(X.per.start) : 'the first day'} came back within ${d.days} days`,
@@ -1135,7 +1135,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
         of: p.of,
       })),
       facts: out,
-      foot: `${line} Came back within ${d.days} days counts anyone back at least once.${out.length > 1 ? ' Compared with the previous period.' : ''}`,
+      foot: `${line} Came back within ${d.days} days counts anyone back at least once.${f?.rate != null && f.prev != null ? ' Compared with the previous period.' : ''}`,
     });
   },
   'journeys.overview': (X, s) => {
