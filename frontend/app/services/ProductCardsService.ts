@@ -1,11 +1,11 @@
 import {
-  FEATURE_KINDS,
   type FeatureKind,
   TOP_FEATURES,
   featureKindsOf,
 } from 'App/mstore/types/featureUsage';
 import {
   addDays,
+  dateOf,
   defaultFirstSeen,
   isWeekend,
   startOfDay,
@@ -62,45 +62,91 @@ const seedOf = (params: any) =>
     ),
   );
 
-/** Falls off quickly, then holds; fewer people come back on a weekend, and
-    people first seen on a weekend come back less. */
+const pct1 = (n: number, of: number) =>
+  of ? Math.round((n / of) * 1000) / 10 : 0;
+
+/** `RetentionCardData`. Falls off quickly, then holds; fewer people come back
+    on a weekend, and people first seen on a weekend come back less. */
 function retentionFixture(seed: string, start: number, days: number) {
   const today = startOfDay(Date.now());
   const scale = 0.82 + unit(`ret:scale:${seed}`) * 0.3;
-  const cohorts: { date: number; users: number; back: (number | null)[] }[] =
-    [];
-  for (let r = 0; r < days; r++) {
-    const date = addDays(start, r);
+  const groups: {
+    off: number;
+    date: string;
+    people: number;
+    cells: {
+      k: number;
+      date: string;
+      users: number;
+      pct: number;
+      onDay: number;
+      onDayPct: number;
+    }[];
+  }[] = [];
+  for (let off = 0; off < days; off++) {
+    const date = addDays(start, off);
     if (date > today) break;
-    const weekendCohort = isWeekend(date);
+    const weekendGroup = isWeekend(date);
     const u = unit(`ret:u:${seed}:${date}`);
-    const users = Math.round(
-      (weekendCohort ? 34 + u * 30 : 104 + u * 92) * scale,
+    const people = Math.round(
+      (weekendGroup ? 34 + u * 30 : 104 + u * 92) * scale,
     );
-    const back: (number | null)[] = [];
-    for (let d = 0; d <= days - r; d++) {
-      const at = addDays(date, d);
-      if (at > today) {
-        back.push(null);
-        continue;
-      }
-      if (d === 0) {
-        back.push(users);
-        continue;
-      }
-      const base = 19 + 21 * Math.exp(-(d - 1) / 4.5);
-      const jitter = 0.84 + unit(`ret:j:${seed}:${date}:${d}`) * 0.32;
+    const onDay: number[] = [];
+    for (let k = 1; k <= days - off; k++) {
+      const at = addDays(date, k);
+      if (at > today) break;
+      const base = 19 + 21 * Math.exp(-(k - 1) / 4.5);
+      const jitter = 0.84 + unit(`ret:j:${seed}:${date}:${k}`) * 0.32;
       const pct =
         base *
         jitter *
         scale *
         (isWeekend(at) ? 0.46 : 1) *
-        (weekendCohort ? 0.42 : 1);
-      back.push(Math.round((users * Math.min(96, Math.max(1, pct))) / 100));
+        (weekendGroup ? 0.42 : 1);
+      onDay.push(Math.round((people * Math.min(96, Math.max(1, pct))) / 100));
     }
-    cohorts.push({ date, users, back });
+    // back on day k or a later one: never below the day itself, never rising
+    const later: number[] = [];
+    for (let i = onDay.length - 1; i >= 0; i--) {
+      const next = later[i + 1] ?? 0;
+      later[i] = Math.min(
+        people,
+        Math.max(next, onDay[i] + Math.round(next * 0.4)),
+      );
+    }
+    groups.push({
+      off,
+      date: dateOf(date),
+      people,
+      cells: onDay.map((n, i) => ({
+        k: i + 1,
+        date: dateOf(addDays(date, i + 1)),
+        users: later[i],
+        pct: pct1(later[i], people),
+        onDay: n,
+        onDayPct: pct1(n, people),
+      })),
+    });
   }
-  return { start, days, cohorts };
+  const first = groups[0];
+  return {
+    unit: 'day',
+    start: dateOf(start),
+    days,
+    users: first?.people ?? 0,
+    points: first
+      ? [
+          { k: 0, users: first.people, of: first.people, pct: 100 },
+          ...first.cells.map((c) => ({
+            k: c.k,
+            users: c.onDay,
+            of: first.people,
+            pct: c.onDayPct,
+          })),
+        ]
+      : [],
+    groups,
+  };
 }
 
 type Fixture = {
@@ -324,10 +370,11 @@ const FEATURES: Fixture[] = [
   },
 ];
 
+/** `FeatureAuditData`: the top 10 of the kinds asked for, most popular first. */
 function featureUsageFixture(seed: string, kinds: readonly FeatureKind[]) {
   const r1 = (v: number) => Math.round(v * 10) / 10;
   const total = Math.round(380 + unit(`fu:users:${seed}`) * 160);
-  const features = FEATURES.filter((f) => kinds.includes(f.kind))
+  const items = FEATURES.filter((f) => kinds.includes(f.kind))
     .map((f) => {
       const k = 0.86 + unit(`fu:${seed}:${f.label}`) * 0.24;
       const popularity = r1(Math.min(100, f.popularity * k));
@@ -343,10 +390,11 @@ function featureUsageFixture(seed: string, kinds: readonly FeatureKind[]) {
       };
     })
     .sort((a, b) => b.popularity - a.popularity)
-    .slice(0, TOP_FEATURES);
+    .slice(0, TOP_FEATURES)
+    .map((f, i) => ({ n: i + 1, ...f }));
   return {
     users: total,
-    kinds: FEATURE_KINDS.filter((k) => kinds.includes(k)),
-    features,
+    uses: items.reduce((sum, f) => sum + f.uses, 0),
+    items,
   };
 }

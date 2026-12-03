@@ -26,7 +26,7 @@ export class FeatureUsageItem {
   perUser = 0;
 
   fromJSON(json: any) {
-    this.name = String(json?.label ?? json?.name ?? '');
+    this.name = String(json?.label ?? '');
     this.kind = FEATURE_KINDS.includes(json?.kind) ? json.kind : 'page';
     this.users = Number(json?.users) || 0;
     this.uses = Number(json?.uses) || 0;
@@ -43,10 +43,11 @@ export default class FeatureUsage {
   /** the top features of the kinds asked for, most popular first */
   features: FeatureUsageItem[] = [];
 
+  /** `FeatureAuditData`: the card's chart and the report's adoption.features */
   fromJSON(json: any) {
     this.users = Number(json?.users) || 0;
-    this.features = Array.isArray(json?.features)
-      ? json.features
+    this.features = Array.isArray(json?.items)
+      ? json.items
           .map((f: any) => new FeatureUsageItem().fromJSON(f))
           .sort(
             (a: FeatureUsageItem, b: FeatureUsageItem) =>

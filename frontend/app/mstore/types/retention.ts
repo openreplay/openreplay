@@ -10,6 +10,11 @@ export const startOfDay = (ms: number) =>
 export const addDays = (ms: number, n: number) =>
   DateTime.fromMillis(ms).plus({ days: n }).toMillis();
 export const isWeekend = (ms: number) => DateTime.fromMillis(ms).weekday >= 6;
+/** An API date ("2026-11-26") as the midnight starting it, in the app's timezone. */
+export const dayOf = (date: string) =>
+  DateTime.fromISO(date).startOf('day').toMillis();
+/** "2026-11-26" */
+export const dateOf = (ms: number) => DateTime.fromMillis(ms).toISODate()!;
 /** A week ago: the latest start whose seven days are all known. */
 export const defaultFirstSeen = () => addDays(startOfDay(Date.now()), -7);
 
@@ -24,16 +29,26 @@ export const weekdayName = (ms: number) =>
 export class RetentionCohort {
   date = 0;
   users = 0;
-  /** `back[d]` users back `d` days later, `back[0]` is everyone; `null` is a
-      day that has not happened, a missing index is past the window */
+  /** `back[d]` users back on day `d` itself, `back[0]` is everyone; `null` is
+      a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
 
-  fromJSON(json: any) {
-    this.date = Number(json?.date) || 0;
-    this.users = Number(json?.users) || 0;
-    this.back = Array.isArray(json?.back)
-      ? json.back.map((v: any) => (v == null ? null : Number(v) || 0))
-      : [];
+  /** a `RetentionGroup` of the API, the card's and the audit report's alike */
+  fromJSON(json: any, start: number, span: number) {
+    const off = Number(json?.off) || 0;
+    this.date = json?.date ? dayOf(json.date) : addDays(start, off);
+    this.users = Number(json?.people) || 0;
+    const cells = new Map<number, any>(
+      (Array.isArray(json?.cells) ? json.cells : []).map((c: any) => [
+        Number(c?.k),
+        c,
+      ]),
+    );
+    this.back = [this.users];
+    for (let k = 1; k <= span - off; k++) {
+      const c = cells.get(k);
+      this.back.push(c ? Number(c.onDay ?? c.users) || 0 : null);
+    }
     return this;
   }
 
@@ -52,11 +67,14 @@ export default class Retention {
   /** one per first-seen day from the start up to today; the first is the line */
   cohorts: RetentionCohort[] = [];
 
+  /** `RetentionCardData`; the report's adoption.retention `groups` read the same */
   fromJSON(json: any) {
-    this.start = Number(json?.start) || 0;
+    this.start = json?.start ? dayOf(json.start) : 0;
     this.days = Number(json?.days) || 7;
-    this.cohorts = Array.isArray(json?.cohorts)
-      ? json.cohorts.map((c: any) => new RetentionCohort().fromJSON(c))
+    this.cohorts = Array.isArray(json?.groups)
+      ? json.groups.map((g: any) =>
+          new RetentionCohort().fromJSON(g, this.start, this.days),
+        )
       : [];
     return this;
   }
