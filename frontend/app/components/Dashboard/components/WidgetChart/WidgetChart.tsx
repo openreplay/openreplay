@@ -24,6 +24,7 @@ import {
   WEBVITALS,
 } from 'App/constants/card';
 import { useStore } from 'App/mstore';
+import FilterItem from 'App/mstore/types/filterItem';
 import type {
   FeatureKind,
   FeatureUsageItem,
@@ -461,33 +462,38 @@ function WidgetChart(props: Props) {
     props.onDatum?.();
   };
 
-  const featureFilters = (f: FeatureUsageItem) => {
+  // a custom event the catalogue lacks has no filter: no drill, or the list
+  // would show sessions without it under its name
+  const canDrillFeature = (f: FeatureUsageItem) =>
+    f.kind !== 'event' ||
+    filterStore
+      .getCurrentProjectFilters()
+      .some((c: any) => c.isEvent && !c.autoCaptured && c.name === f.name);
+  // a page by its path, a click by its label: the event's default property
+  const featureFilters = async (f: FeatureUsageItem) => {
     if (f.kind === 'event') {
-      const known = filterStore
-        .getCurrentProjectFilters()
-        .some((c: any) => c.isEvent && !c.autoCaptured && c.name === f.name);
-      return known
-        ? [filterStore.findEvent({ name: f.name, autoCaptured: false })]
-        : [];
+      return [filterStore.findEvent({ name: f.name, autoCaptured: false })];
     }
     const event = filterStore.findEvent({
       name: f.kind === 'page' ? FilterKey.LOCATION : FilterKey.CLICK,
+      autoCaptured: true,
     });
-    const where = filterStore.findEvent({
-      name: f.kind === 'page' ? 'urlPath' : 'label',
-    });
-    where.operator = 'is';
-    where.value = [f.name];
-    event.filters = [...(event.filters ?? []), where];
+    const properties = await filterStore
+      .getEventFilters(event.id!)
+      .catch(() => []);
+    const where = properties.find((p) => p.defaultProperty);
+    if (!where) return null;
+    event.filters = [
+      new FilterItem({ ...where, operator: 'is', value: [f.name] }),
+    ];
     return [event];
   };
-  const onFeatureDrill = (f: FeatureUsageItem) => {
+  const onFeatureDrill = async (f: FeatureUsageItem) => {
+    if (!canDrillFeature(f)) return;
+    const filters = await featureFilters(f);
+    if (!filters) return;
     dashboardStore.setDrillDatum({ key: f.name, label: f.name });
-    drillDownFilter.merge({
-      filters: featureFilters(f),
-      page: 1,
-      ...drawnWindow(),
-    });
+    drillDownFilter.merge({ filters, page: 1, ...drawnWindow() });
     metricStore.setDrillDown(true);
     props.onDatum?.();
   };
@@ -820,6 +826,7 @@ function WidgetChart(props: Props) {
           onKinds={props.isPreview ? setFeatureKinds : undefined}
           inGrid={!props.isPreview}
           onDrill={onFeatureDrill}
+          canDrill={canDrillFeature}
           selected={dashboardStore.drillDatum?.key}
         />
       );

@@ -1486,8 +1486,12 @@ button.m-fuse__kind:focus-visible {
 .m-fuse__mark.is-selected .m-fuse__ring {
   stroke: var(--m-content-primary);
 }
-.m-fuse.is-inert .m-fuse__mark {
+.m-fuse.is-inert .m-fuse__mark,
+.m-fuse__mark.is-inert {
   cursor: default;
+}
+.m-fuse__mark.is-inert:hover .m-fuse__ring {
+  fill: transparent;
 }
 .m-fuse__key {
   list-style: none;

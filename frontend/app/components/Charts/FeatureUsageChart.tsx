@@ -23,6 +23,8 @@ interface Props {
   onKinds?: (kinds: FeatureKind[]) => void;
   inGrid?: boolean;
   onDrill?: (feature: FeatureUsageItem) => void;
+  /** a feature the sessions list cannot be narrowed to is not clickable */
+  canDrill?: (feature: FeatureUsageItem) => boolean;
   /** the drilled feature's name */
   selected?: string | null;
 }
@@ -87,6 +89,7 @@ function FeatureUsageChart({
   onKinds,
   inGrid,
   onDrill,
+  canDrill,
   selected,
 }: Props) {
   const { t } = useTranslation();
@@ -115,18 +118,23 @@ function FeatureUsageChart({
     // the last kind on stays on
     if (next.length) onKinds(next);
   };
-  const pick = (f: FeatureUsageItem): React.SVGProps<SVGGElement> => ({
-    className: `m-fuse__mark${selected === f.name ? ' is-selected' : ''}`,
-    role: onDrill ? 'button' : undefined,
-    tabIndex: onDrill ? 0 : undefined,
-    onClick: () => onDrill?.(f),
-    onKeyDown: (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        onDrill?.(f);
-      }
-    },
-  });
+  const drillable = (f: FeatureUsageItem) =>
+    !!onDrill && (canDrill?.(f) ?? true);
+  const pick = (f: FeatureUsageItem): React.SVGProps<SVGGElement> =>
+    drillable(f)
+      ? {
+          className: `m-fuse__mark${selected === f.name ? ' is-selected' : ''}`,
+          role: 'button',
+          tabIndex: 0,
+          onClick: () => onDrill?.(f),
+          onKeyDown: (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onDrill?.(f);
+            }
+          },
+        }
+      : { className: 'm-fuse__mark is-inert' };
 
   return (
     <div
@@ -259,7 +267,7 @@ function FeatureUsageChart({
             const cls = `m-fuse__row${selected === f.name ? ' is-selected' : ''}`;
             return (
               <li key={f.name}>
-                {onDrill ? (
+                {onDrill && drillable(f) ? (
                   <button
                     type="button"
                     className={cls}
