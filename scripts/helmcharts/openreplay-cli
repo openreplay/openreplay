@@ -493,6 +493,36 @@ function sem_to_int() {
     echo "$1" | awk -F'[v.]' '{print $2 $3 $4 + 0}'
 }
 
+# ClickHouse must have a password (OR-4091). OSS never upgrades the databases
+# chart after install, so an empty password is set on the ClickHouse
+# statefulset directly. Anything else is caught by the clickhouse-check
+# migration job.
+function check_clickhouse_password() {
+    local vars="${OR_DIR}/vars.yaml" tmp sts
+    [[ -n "$(yq 'explode(.) | .global.clickhouse.existingSecret // ""' "$vars")" ]] && return
+    [[ -n "$(yq 'explode(.) | .global.clickhouse.password // ""' "$vars")" ]] && return
+    [[ -n "${CH_PASSWORD:-}" ]] || log err "ClickHouse has no password. Set one and rerun the upgrade:
+          ${BWHITE}CH_PASSWORD=\$(openssl rand -hex 20) RELEASE_UPGRADE=1 openreplay -u${RED}"
+
+    log info "Saving ClickHouse password in ${BWHITE}${vars}${GREEN}"
+    tmp=$(mktemp)
+    CH_PASSWORD="$CH_PASSWORD" yq '.clickhouse.password = strenv(CH_PASSWORD)' "$vars" >"$tmp"
+    sudo cp "$tmp" "$vars"
+    rm -f "$tmp"
+
+    sts=$(kubectl get statefulset -n "$DB_NS" -l app.kubernetes.io/name=clickhouse -o name)
+    if [[ -z $sts ]]; then
+        log warn "No ClickHouse statefulset in ${DB_NS}. Set the same password on your ClickHouse server."
+        return
+    fi
+    for s in $sts; do
+        log info "Setting ClickHouse password on ${s}"
+        kubectl set env "$s" -n "$DB_NS" CLICKHOUSE_PASSWORD="$CH_PASSWORD" >/dev/null
+        kubectl rollout status "$s" -n "$DB_NS" --timeout=10m ||
+            log err "ClickHouse did not come back after the password change. Check ${BWHITE}kubectl get pods -n ${DB_NS}${RED}"
+    done
+}
+
 function version_specific_checks() {
     # TODO: Add support for check till a specific version
     version=$(sem_to_int "$1")
@@ -646,6 +676,8 @@ function upgrade() {
         fi
         rm -f "$tmp_cli"
     fi
+
+    [[ $RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password
 
     clone_repo
     err_cd openreplay/scripts/helmcharts

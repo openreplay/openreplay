@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Checks the ClickHouse password pre-check of `RELEASE_UPGRADE=1 openreplay -u`
+# (OR-4091). OSS never upgrades the databases chart after install, so when the
+# password is empty the CLI writes CH_PASSWORD into vars.yaml and patches the
+# ClickHouse statefulset env itself. Every other mismatch is left to the
+# clickhouse-check migration job.
+# kubectl and sudo are stubbed. Needs: yq.
+# Usage: bash .github/tests/clickhouse-password-cli.sh
+set -uo pipefail
+root=$(git rev-parse --show-toplevel)
+cli=$root/scripts/helmcharts/openreplay-cli
+tmp=$(mktemp -d)
+trap 'rm -rf $tmp' EXIT
+fails=0
+ok() { echo "PASS $1"; }
+ko() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+# Pull the functions under test out of the CLI
+{
+  awk '/^function log\(\)/,/^}/' $cli
+  awk '/^function check_clickhouse_password\(\)/,/^}/' $cli
+} >$tmp/funcs.sh
+grep -q check_clickhouse_password $tmp/funcs.sh || ko "check_clickhouse_password not found in openreplay-cli"
+
+# Stubs: sudo runs the command, kubectl logs its args and lists $STUB_STS
+mkdir -p $tmp/bin
+printf '#!/usr/bin/env bash\n"$@"\n' >$tmp/bin/sudo
+cat >$tmp/bin/kubectl <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+[[ $1 == get ]] && [[ -n $STUB_STS ]] && echo "statefulset.apps/$STUB_STS"
+exit 0
+EOF
+chmod +x $tmp/bin/*
+
+# run <vars.yaml> <CH_PASSWORD> <sts name or ""> : sets rc, out
+run() {
+  mkdir -p $tmp/or && cp "$1" $tmp/or/vars.yaml
+  : >$tmp/calls
+  out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_STS="$3" CH_PASSWORD="$2" \
+    OR_DIR=$tmp/or DB_NS=db bash -c "source $tmp/funcs.sh; check_clickhouse_password" 2>&1)
+  rc=$?
+}
+pw() { yq 'explode(.) | .global.clickhouse.password' $tmp/or/vars.yaml; }
+
+cp $root/scripts/helmcharts/vars.yaml $tmp/empty.yaml
+yq '.clickhouse.password = "already"' $tmp/empty.yaml >$tmp/set.yaml
+yq '.clickhouse.existingSecret = "my-ch"' $tmp/empty.yaml >$tmp/secret.yaml
+
+# C1: empty password, no CH_PASSWORD -> hard stop with the rerun command
+run $tmp/empty.yaml "" databases-clickhouse
+[[ $rc == 100 ]] && ok "C1 empty pw stops (exit 100)" || ko "C1 rc=$rc, want 100 (${out:0:200})"
+grep -qF "RELEASE_UPGRADE=1 openreplay -u" <<<"$out" && grep -qF "CH_PASSWORD=" <<<"$out" &&
+  ok "C1 message has rerun command" || ko "C1 message: ${out:0:300}"
+[[ -z $(pw) ]] && ok "C1 vars.yaml untouched" || ko "C1 vars.yaml changed: $(pw)"
+grep -q "set env" $tmp/calls && ko "C1 patched sts: $(cat $tmp/calls)" || ok "C1 no sts patch"
+
+# C2: empty password + CH_PASSWORD -> vars.yaml and sts patched, rollout awaited
+run $tmp/empty.yaml s3cret databases-clickhouse
+[[ $rc == 0 ]] && ok "C2 continues" || ko "C2 rc=$rc (${out:0:200})"
+[[ $(pw) == s3cret ]] && ok "C2 global.clickhouse.password written" || ko "C2 pw=$(pw)"
+[[ $(yq '.global.clickhouse | alias' $tmp/or/vars.yaml) == clickhouse ]] && ok "C2 anchor kept" || ko "C2 global.clickhouse alias lost"
+grep -qE "^set env statefulset.apps/databases-clickhouse .*-n db.* CLICKHOUSE_PASSWORD=s3cret|^set env statefulset.apps/databases-clickhouse CLICKHOUSE_PASSWORD=s3cret -n db" $tmp/calls &&
+  ok "C2 sts env patched" || ko "C2 calls: $(cat $tmp/calls)"
+grep -qE "^rollout status statefulset.apps/databases-clickhouse .*-n db" $tmp/calls && ok "C2 rollout awaited" || ko "C2 no rollout status: $(cat $tmp/calls)"
+grep -qF s3cret <<<"$out" && ko "C2 password printed: ${out:0:200}" || ok "C2 password not printed"
+
+# C3: password already set -> nothing to do
+run $tmp/set.yaml other databases-clickhouse
+[[ $rc == 0 && $(pw) == already && ! -s $tmp/calls ]] && ok "C3 set pw: no change" || ko "C3 rc=$rc pw=$(pw) calls=$(cat $tmp/calls)"
+
+# C4: existingSecret -> left to the migration check
+run $tmp/secret.yaml "" databases-clickhouse
+[[ $rc == 0 && -z $(pw) && ! -s $tmp/calls ]] && ok "C4 existingSecret: skipped" || ko "C4 rc=$rc pw=$(pw) calls=$(cat $tmp/calls)"
+
+# C5: no ClickHouse sts (external) -> vars.yaml written, warn, no patch
+run $tmp/empty.yaml s3cret ""
+[[ $rc == 0 && $(pw) == s3cret ]] && ok "C5 external: vars.yaml written" || ko "C5 rc=$rc pw=$(pw)"
+grep -q "set env" $tmp/calls && ko "C5 patched: $(cat $tmp/calls)" || ok "C5 no patch"
+grep -qi "WARN" <<<"$out" && ok "C5 warns" || ko "C5 no warning: ${out:0:200}"
+
+# C6: upgrade() runs the check on release upgrades, before clone_repo
+body=$(awk '/^function upgrade\(\)/,/^}/' $cli)
+chk=$(grep -n 'RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password' <<<"$body" | cut -d: -f1)
+clone=$(grep -n '^ *clone_repo' <<<"$body" | head -1 | cut -d: -f1)
+[[ -n $chk && -n $clone && $chk -lt $clone ]] && ok "C6 called from upgrade() before clone_repo" || ko "C6 check line=$chk clone line=$clone"
+
+echo "fails=$fails"
+exit $((fails > 0))
