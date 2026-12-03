@@ -2,6 +2,7 @@ import type { PlayerMsg } from '../../common/types';
 
 import TrackerBinaryReader from './TrackerBinaryReader.gen';
 import { MType } from './raw.gen';
+import { startsV1Block } from './protoFormat';
 import rewriteMessage from './rewriter/rewriteMessage';
 
 export type BatchKind = 'player' | 'assets' | 'devtools' | 'analytics';
@@ -12,11 +13,19 @@ export default class TrackerReader {
   private currentTab = '';
   private reader = new TrackerBinaryReader();
 
+  /** Stop before a sink-written v1 block (mixed files, see mayMixFormats); v1Ahead tells why reading stopped. */
+  public stopAtV1Block = false;
+  public v1Ahead = false;
+
   constructor(private startTime: number) {}
 
   append = (data: Uint8Array) => {
     this.reader.append(data);
   };
+
+  takeRest(): Uint8Array {
+    return this.reader.takeRest();
+  }
 
   /**
    * Append new data and parse all complete messages available so far.
@@ -26,6 +35,10 @@ export default class TrackerReader {
     const messages: Array<PlayerMsg | TsPlaceholder> = [];
 
     while (this.reader.hasNextByte()) {
+      if (this.stopAtV1Block && this.reader.lookahead(startsV1Block)) {
+        this.v1Ahead = true;
+        break;
+      }
       const raw = this.reader.readMessage();
       if (!raw) {
         break;

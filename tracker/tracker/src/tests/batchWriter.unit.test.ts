@@ -84,9 +84,8 @@ describe('BatchWriter', () => {
       opts.localDebug ?? false,
       onLocalSave,
     )
-    if (opts.protocolVersion) {
-      writer.setProtocolVersion(opts.protocolVersion)
-    }
+    // auth: nothing ships before the protocol version is known
+    writer.setProtocolVersion(opts.protocolVersion ?? 1)
     // v2 starts in the visual init phase; end it by default (signal w/ nothing buffered
     // emits no batch). Init-phase tests pass exitInit:false.
     if (opts.protocolVersion === 2 && opts.exitInit !== false) {

@@ -36,7 +36,7 @@ const MType = {
 } as const
 
 function createWriter(onBatch: jest.Mock, onOfflineEnd: jest.Mock) {
-  return new BatchWriter(
+  const writer = new BatchWriter(
     /* pageNo */ 1,
     /* timestamp */ 1000,
     /* url */ 'http://test.com',
@@ -44,6 +44,8 @@ function createWriter(onBatch: jest.Mock, onOfflineEnd: jest.Mock) {
     /* tabId */ 'tab-1',
     /* onOfflineEnd */ onOfflineEnd,
   )
+  writer.setProtocolVersion(1) // auth
+  return writer
 }
 
 describe('BatchWriter: header on every emit path', () => {

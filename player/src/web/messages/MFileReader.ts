@@ -3,7 +3,7 @@ import type { Message } from './message.gen';
 import type { RawMessage } from './raw.gen';
 import { MType, VALID_TP_SET } from './raw.gen';
 import RawMessageReader from './RawMessageReader.gen';
-import { headerVersion } from './protoFormat';
+import { headerVersion, startsV2Batch, v1BlockTab } from './protoFormat';
 import rewriteMessage from './rewriter/rewriteMessage';
 
 const INDEX_SIZE = 8;
@@ -22,6 +22,13 @@ export default class MFileReader extends RawMessageReader {
   private noIndexes: boolean = false;
   private headerSkipped: boolean = false;
   private indexesDetected: boolean = false;
+
+  /** Stop before a v2 batch (mixed files, see mayMixFormats); v2Ahead tells why reading stopped. */
+  public stopAtV2Batch = false;
+  public v2Ahead = false;
+  /** Mixed files interleave v1 batches of several tabs, each with its own indexes */
+  private batchTab: string | null = null;
+  private lastIndexByTab = new Map<string, number>();
 
   constructor(
     data: Uint8Array,
@@ -78,6 +85,35 @@ export default class MFileReader extends RawMessageReader {
     }
   }
 
+  /** The next bytes are a v1 block that came after v2 batches (always indexed). */
+  resumeBlock(): void {
+    this.headerSkipped = true;
+    this.indexesDetected = true;
+    this.noIndexes = false;
+  }
+
+  /** At a v1 batch of another tab, checks duplicates against that tab's last index. */
+  private trackTab(): void {
+    if (!this.stopAtV2Batch) return;
+    const tab = v1BlockTab(this.buf, this.p);
+    if (tab === null || tab === this.batchTab) return;
+    if (this.batchTab !== null) {
+      this.lastIndexByTab.set(this.batchTab, this.lastIndex);
+    }
+    this.lastIndex = this.lastIndexByTab.get(tab) ?? -1;
+    this.batchTab = tab;
+  }
+
+  /**
+   * A batch's Timestamp and TabData take indexes the tab's previous batch already used
+   * (the backend counts them, the tracker doesn't). They set time and tab, so they are read.
+   */
+  private headerAhead(): boolean {
+    if (!this.stopAtV2Batch) return false;
+    const tp = this.buf[this.p + INDEX_SIZE];
+    return tp === MType.Timestamp || tp === MType.TabData;
+  }
+
   private readIndexAt(pos: number): number {
     const b = this.buf;
     return (
@@ -109,6 +145,10 @@ export default class MFileReader extends RawMessageReader {
    * */
   private readRawMessage(): RawMessage | null {
     const start = this.p;
+    if (this.stopAtV2Batch && startsV2Batch(this.buf, start)) {
+      this.v2Ahead = true;
+      return null;
+    }
     try {
       if (!this.noIndexes) {
         if (!this.hasIndexAt(this.p)) return null;
@@ -136,17 +176,20 @@ export default class MFileReader extends RawMessageReader {
       }
 
       let skipped = 0;
+      this.trackTab();
       let index = this.nextIndex();
       while (
         !this.noIndexes &&
         this.lastIndex >= 0 &&
         this.hasIndexAt(this.p) &&
-        index < this.lastIndex
+        index < this.lastIndex &&
+        !this.headerAhead()
       ) {
         if (!this.readRawMessage()) {
           return null;
         }
         skipped++;
+        this.trackTab();
         index = this.nextIndex();
       }
       if (skipped > 0) {
@@ -158,7 +201,7 @@ export default class MFileReader extends RawMessageReader {
         return null;
       }
       if (!this.noIndexes) {
-        this.lastIndex = index;
+        this.lastIndex = Math.max(this.lastIndex, index);
       }
 
       if (rMsg.tp === MType.TabData) {
