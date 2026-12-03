@@ -512,15 +512,8 @@ export class OnloadStyleSheet extends PromiseQueue<CSSStyleSheet> {
             reject('Style node onload: sheet is null');
           }
         });
-        /**
-         * The replay iframe is sandboxed without `allow-scripts`, and WebKit
-         * (Safari) never fires `load` on a <style> inside such a frame, so
-         * waiting only for the event leaves every queued insertRule pending
-         * and CSS-in-JS sheets (styled-components, Emotion) replay empty.
-         * The sheet exists as soon as the node is attached to the document
-         * (the node is still detached when the stylesheet owner is announced),
-         * so also poll for it. The event stays as the primary path.
-         */
+        // WebKit never fires `load` on a <style> in the sandboxed replay frame
+        // (no allow-scripts), so also poll until the node is attached.
         const startedAt = Date.now();
         const pollForSheet = () => {
           if (settled) return;
