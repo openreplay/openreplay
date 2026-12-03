@@ -353,6 +353,10 @@ spec:
           - -c
         args:
           - |
+            [[ -z "${CH_PASSWORD}" ]] && {
+              echo "[error] ClickHouse password is empty. Set clickhouse.password in vars.yaml (or the existingSecret key) and upgrade again."
+              exit 100
+            }
             lowVersion=26.1
             highVersion=27
             [[ "${CH_PASSWORD}" != "" ]] && {
