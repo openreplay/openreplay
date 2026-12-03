@@ -355,6 +355,49 @@ describe('MobFileParser, files mixing v1 and v2 batches', () => {
     ).toEqual([1, 2, 3, 4]);
   });
 
+  // backend indexes: BatchMetadata = firstIndex, then +1 per message, Timestamp and TabData included
+  const v1Run = (page: number, firstIndex: number, tab: string, t: number, ids: number[]) =>
+    v1Batch(page, firstIndex + 1, tab, t, ids);
+
+  test('a tab returning after another tab keeps its own time', () => {
+    expect(
+      read(
+        bytes(
+          V1_HEADER,
+          v1Run(1, 0, 'A', 10, [1]), // indexes 1..3
+          v1Run(2, 0, 'B', 20, [2]),
+          v1Run(1, 1, 'A', 30, [3]), // its Timestamp is index 2, below A's last (3)
+          v2Batch(1, 'A', 40, [4]),
+        ),
+      ),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'B', 20],
+      [3, 'A', 30],
+      [4, 'A', 40],
+    ]);
+  });
+
+  test('a repeated v1 batch skips its content but not its time', () => {
+    expect(
+      read(
+        bytes(
+          V1_HEADER,
+          v1Run(1, 0, 'A', 10, [1, 2, 9]),
+          v1Run(1, 0, 'A', 10, [1, 2]),
+          v1Run(1, 3, 'A', 30, [3]),
+          v2Batch(1, 'A', 40, [4]),
+        ),
+      ),
+    ).toEqual([
+      [1, 'A', 10],
+      [2, 'A', 10],
+      [9, 'A', 10],
+      [3, 'A', 30],
+      [4, 'A', 40],
+    ]);
+  });
+
   test('the format carries over to the next file', () => {
     expect(
       read(

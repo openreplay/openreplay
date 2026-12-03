@@ -97,9 +97,21 @@ export default class MFileReader extends RawMessageReader {
     if (!this.stopAtV2Batch) return;
     const tab = v1BlockTab(this.buf, this.p);
     if (tab === null || tab === this.batchTab) return;
-    if (this.batchTab !== null) this.lastIndexByTab.set(this.batchTab, this.lastIndex);
+    if (this.batchTab !== null) {
+      this.lastIndexByTab.set(this.batchTab, this.lastIndex);
+    }
     this.lastIndex = this.lastIndexByTab.get(tab) ?? -1;
     this.batchTab = tab;
+  }
+
+  /**
+   * A batch's Timestamp and TabData take indexes the tab's previous batch already used
+   * (the backend counts them, the tracker doesn't). They set time and tab, so they are read.
+   */
+  private headerAhead(): boolean {
+    if (!this.stopAtV2Batch) return false;
+    const tp = this.buf[this.p + INDEX_SIZE];
+    return tp === MType.Timestamp || tp === MType.TabData;
   }
 
   private readIndexAt(pos: number): number {
@@ -170,7 +182,8 @@ export default class MFileReader extends RawMessageReader {
         !this.noIndexes &&
         this.lastIndex >= 0 &&
         this.hasIndexAt(this.p) &&
-        index < this.lastIndex
+        index < this.lastIndex &&
+        !this.headerAhead()
       ) {
         if (!this.readRawMessage()) {
           return null;
@@ -188,7 +201,7 @@ export default class MFileReader extends RawMessageReader {
         return null;
       }
       if (!this.noIndexes) {
-        this.lastIndex = index;
+        this.lastIndex = Math.max(this.lastIndex, index);
       }
 
       if (rMsg.tp === MType.TabData) {
