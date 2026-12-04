@@ -161,10 +161,16 @@ func TestParseSettings(t *testing.T) {
 		raw  string
 		want map[string]any
 	}{
-		{"null column", "", map[string]any{"modules": []any{}}},
-		{"not an object", `["assist"]`, map[string]any{"modules": []any{}}},
-		{"empty modules", `{"modules":null,"theme":"dark"}`, map[string]any{"modules": []any{}, "theme": "dark"}},
-		{"keeps modules", `{"modules":["assist"]}`, map[string]any{"modules": []any{"assist"}}},
+		{"null column", "", map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"not an object", `["assist"]`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"empty modules", `{"modules":null,"theme":"dark"}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}, "theme": "dark"}},
+		{"keeps modules", `{"modules":["assist"]}`, map[string]any{"modules": []any{"assist"}, "weekend": []any{6.0, 0.0}}},
+		{"keeps weekend", `{"weekend":[5,6]}`, map[string]any{"modules": []any{}, "weekend": []any{5.0, 6.0}}},
+		{"same day twice", `{"weekend":[6,6]}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"three days", `{"weekend":[4,5,6]}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"day out of range", `{"weekend":[7,0]}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"fractional day", `{"weekend":[5.5,6]}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
+		{"not a list", `{"weekend":"sat,sun"}`, map[string]any{"modules": []any{}, "weekend": []any{6.0, 0.0}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,6 +178,44 @@ func TestParseSettings(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSettingsRequest(t *testing.T) {
+	tests := []struct {
+		name    string
+		weekend []int
+		wantErr bool
+	}{
+		{"saturday and sunday", []int{6, 0}, false},
+		{"friday and saturday", []int{5, 6}, false},
+		{"missing", nil, true},
+		{"empty", []int{}, true},
+		{"one day", []int{6}, true},
+		{"three days", []int{5, 6, 0}, true},
+		{"same day twice", []int{0, 0}, true},
+		{"above saturday", []int{6, 7}, true},
+		{"negative", []int{-1, 0}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := (&SettingsRequest{Weekend: tt.weekend}).Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("got %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestSettingsRequestApply(t *testing.T) {
+	settings := map[string]any{"modules": []any{"assist"}, "weekend": []any{6.0, 0.0}, "other": 1.0}
+	settings = (&SettingsRequest{Weekend: []int{5, 6}}).apply(settings)
+	want := map[string]any{"modules": []any{"assist"}, "weekend": []any{5.0, 6.0}, "other": 1.0}
+	if !reflect.DeepEqual(settings, want) {
+		t.Fatalf("got %v, want %v", settings, want)
+	}
+	encoded, err := json.Marshal(settings["weekend"])
+	if err != nil || string(encoded) != "[5,6]" {
+		t.Fatalf("weekend must be stored as whole numbers, got %s %v", encoded, err)
 	}
 }
 

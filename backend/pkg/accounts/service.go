@@ -25,6 +25,7 @@ type Service interface {
 	GetWeeklyReport(ctx context.Context, tenantID, userID uint64) (*WeeklyReport, error)
 	UpdateWeeklyReport(ctx context.Context, tenantID, userID uint64, enabled bool) (*WeeklyReport, error)
 	UpdateModule(ctx context.Context, tenantID, userID uint64, module string, status bool) (*UserSettings, error)
+	UpdateSettings(ctx context.Context, tenantID, userID uint64, req *SettingsRequest) (*UserSettings, error)
 }
 
 type serviceImpl struct {
@@ -280,6 +281,16 @@ func (s *serviceImpl) UpdateWeeklyReport(ctx context.Context, tenantID, userID u
 }
 
 func (s *serviceImpl) UpdateModule(ctx context.Context, tenantID, userID uint64, module string, status bool) (*UserSettings, error) {
+	return s.updateSettings(ctx, tenantID, userID, func(settings map[string]any) map[string]any {
+		return applyModule(settings, module, status)
+	})
+}
+
+func (s *serviceImpl) UpdateSettings(ctx context.Context, tenantID, userID uint64, req *SettingsRequest) (*UserSettings, error) {
+	return s.updateSettings(ctx, tenantID, userID, req.apply)
+}
+
+func (s *serviceImpl) updateSettings(ctx context.Context, tenantID, userID uint64, apply func(map[string]any) map[string]any) (*UserSettings, error) {
 	tx, err := s.pgconn.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %s", err)
@@ -288,7 +299,7 @@ func (s *serviceImpl) UpdateModule(ctx context.Context, tenantID, userID uint64,
 	defer func() {
 		if !committed {
 			if rbErr := tx.TxRollback(); rbErr != nil {
-				s.log.Warn(ctx, "failed to rollback module update: %s", rbErr)
+				s.log.Warn(ctx, "failed to rollback settings update: %s", rbErr)
 			}
 		}
 	}()
@@ -307,7 +318,7 @@ func (s *serviceImpl) UpdateModule(ctx context.Context, tenantID, userID uint64,
 		}
 		return nil, fmt.Errorf("get user settings: %s", err)
 	}
-	settings := applyModule(parseSettings(raw), module, status)
+	settings := apply(parseSettings(raw))
 	encoded, err := json.Marshal(settings)
 	if err != nil {
 		return nil, fmt.Errorf("marshal settings: %s", err)
@@ -320,7 +331,7 @@ func (s *serviceImpl) UpdateModule(ctx context.Context, tenantID, userID uint64,
 		return nil, fmt.Errorf("update user settings: %s", err)
 	}
 	if err := tx.TxCommit(); err != nil {
-		return nil, fmt.Errorf("commit module update: %s", err)
+		return nil, fmt.Errorf("commit settings update: %s", err)
 	}
 	committed = true
 	return &UserSettings{Settings: settings}, nil

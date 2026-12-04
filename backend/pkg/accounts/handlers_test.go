@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	config "openreplay/backend/internal/config/api"
@@ -22,6 +23,7 @@ type fakeService struct {
 	gotModule   string
 	gotStatus   bool
 	gotReport   bool
+	gotWeekend  []int
 	accountErr  error
 	updatedName *string
 }
@@ -59,6 +61,11 @@ func (f *fakeService) UpdateWeeklyReport(_ context.Context, _, _ uint64, enabled
 
 func (f *fakeService) UpdateModule(_ context.Context, _, _ uint64, module string, status bool) (*UserSettings, error) {
 	f.gotModule, f.gotStatus = module, status
+	return &UserSettings{}, nil
+}
+
+func (f *fakeService) UpdateSettings(_ context.Context, _, _ uint64, req *SettingsRequest) (*UserSettings, error) {
+	f.gotWeekend = req.Weekend
 	return &UserSettings{}, nil
 }
 
@@ -168,5 +175,14 @@ func TestSettingsHandlers(t *testing.T) {
 	}
 	if _, code, _ := h.updateModule(newRequest(u, ``)); code != http.StatusBadRequest {
 		t.Fatalf("empty module body must be 400, got %d", code)
+	}
+	if _, code, _ := h.updateSettings(newRequest(u, `{"weekend":[5,6]}`)); code != 0 || !reflect.DeepEqual(svc.gotWeekend, []int{5, 6}) {
+		t.Fatalf("weekend update failed: %d %v", code, svc.gotWeekend)
+	}
+	for _, body := range []string{``, `null`, `{}`, `{"weekend":null}`, `{"weekend":[6,6]}`, `{"weekend":[5.5,6]}`, `{"weekend":["sat","sun"]}`, `{"theme":"dark"}`} {
+		svc.gotWeekend = nil
+		if _, code, _ := h.updateSettings(newRequest(u, body)); code != http.StatusBadRequest || svc.gotWeekend != nil {
+			t.Fatalf("body %q must be 400 and not saved, got %d", body, code)
+		}
 	}
 }

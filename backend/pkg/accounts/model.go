@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ const (
 	scopeSpotOnly   = 1
 	scopeFull       = 2
 	settingsModules = "modules"
+	settingsWeekend = "weekend"
 )
 
 var (
@@ -70,7 +72,26 @@ func normalizeSettings(settings map[string]any) map[string]any {
 	if modules, ok := settings[settingsModules].([]any); !ok || len(modules) == 0 {
 		settings[settingsModules] = []any{}
 	}
+	if !validWeekend(settings[settingsWeekend]) {
+		settings[settingsWeekend] = []any{6.0, 0.0}
+	}
 	return settings
+}
+
+func validWeekend(value any) bool {
+	days, ok := value.([]any)
+	if !ok || len(days) != 2 {
+		return false
+	}
+	var seen [7]bool
+	for _, d := range days {
+		n, ok := d.(float64)
+		if !ok || n != math.Trunc(n) || n < 0 || n > 6 || seen[int(n)] {
+			return false
+		}
+		seen[int(n)] = true
+	}
+	return true
 }
 
 type tenantInfo struct {
@@ -205,6 +226,34 @@ func (r *ModuleRequest) Validate() error {
 
 type UserSettings struct {
 	Settings map[string]any `json:"settings"`
+}
+
+type SettingsRequest struct {
+	Weekend []int `json:"weekend"`
+}
+
+func (r *SettingsRequest) Validate() error {
+	if r.Weekend == nil {
+		return errors.New("weekend is required")
+	}
+	if !validWeekend(r.weekend()) {
+		return errors.New("weekend must be two different days from 0 (Sunday) to 6 (Saturday)")
+	}
+	return nil
+}
+
+func (r *SettingsRequest) weekend() []any {
+	days := make([]any, len(r.Weekend))
+	for i, d := range r.Weekend {
+		days[i] = float64(d)
+	}
+	return days
+}
+
+func (r *SettingsRequest) apply(settings map[string]any) map[string]any {
+	settings = normalizeSettings(settings)
+	settings[settingsWeekend] = r.weekend()
+	return settings
 }
 
 func applyModule(settings map[string]any, module string, status bool) map[string]any {

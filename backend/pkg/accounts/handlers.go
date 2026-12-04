@@ -38,6 +38,7 @@ func NewHandlers(log logger.Logger, cfg *config.Config, req api.RequestHandler, 
 		{"/config/weekly_report", "GET", req.Handle(h.getWeeklyReport), api.NoPermissions, api.DoNotTrack},
 		{"/config/weekly_report", "POST", req.HandleWithBody(h.updateWeeklyReport), api.NoPermissions, "edit_weekly_report_config"},
 		{"/users/modules", "POST", req.HandleWithBody(h.updateModule), api.NoPermissions, "update_user_module"},
+		{"/users/settings", "POST", req.HandleWithBody(h.updateSettings), api.NoPermissions, "update_user_settings"},
 	}, h.editionHandlers(req)...)
 	return h, nil
 }
@@ -173,6 +174,22 @@ func (h *handlersImpl) updateModule(r *api.RequestContext) (any, int, error) {
 	res, err := h.service.UpdateModule(r.Request.Context(), u.TenantID, u.ID, req.Module, *req.Status)
 	if err != nil {
 		return h.fail(r, "update module", err)
+	}
+	return res, 0, nil
+}
+
+func (h *handlersImpl) updateSettings(r *api.RequestContext) (any, int, error) {
+	req := &SettingsRequest{}
+	if err := decodeRequired(r, req); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	u := api.GetUser(r.Request)
+	res, err := h.service.UpdateSettings(r.Request.Context(), u.TenantID, u.ID, req)
+	if err != nil {
+		return h.fail(r, "update settings", err)
 	}
 	return res, 0, nil
 }
