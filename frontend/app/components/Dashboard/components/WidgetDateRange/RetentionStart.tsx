@@ -24,8 +24,8 @@ const fromGridDay = (day: Date) =>
     day: day.getDate(),
   }).toMillis();
 
-/** A retention card's time: the day its users were first seen, and how long
-    they are followed, where other cards have their window. */
+/** A retention card's time: the first day of its window and how many days it
+    follows, where other cards have their date range. */
 function RetentionStart() {
   const { t } = useTranslation();
   const { metricStore, dashboardStore } = useStore();
@@ -36,7 +36,7 @@ function RetentionStart() {
   const day = first.toFormat(
     first.year === today.year ? 'LLL d' : 'LLL d, yyyy',
   );
-  const label = t('First seen {{day}}', { day });
+  const label = t('From {{day}}', { day });
   const selected = toGridDay(metric.firstSeen);
 
   return (
@@ -48,7 +48,7 @@ function RetentionStart() {
         className="m-dr__menu"
         content={
           <div role="menu">
-            <p className="m-dr__field">{t('First seen')}</p>
+            <p className="m-dr__field">{t('From')}</p>
             <div className="m-dr__picker">
               <Calendar
                 selected={{ from: selected, to: selected }}

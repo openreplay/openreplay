@@ -28,7 +28,8 @@ export const dayName = (ms: number) =>
 export const weekdayName = (ms: number) =>
   DateTime.fromMillis(ms).toFormat('ccc, LLL d');
 
-/** The users of one day, and how many of them came back on each later day. */
+/** A row: the users of one day (active that day, or for the line first seen
+    in the window), and how many of them came back on each later day. */
 export class RetentionCohort {
   date = 0;
   users = 0;
@@ -44,9 +45,11 @@ export class RetentionCohort {
     this.users = Number(json.usersCount) || 0;
     const days: unknown[] = Array.isArray(json.days) ? json.days : [];
     this.back = [this.users];
-    for (let k = 1; k <= follow; k++) {
+    // past what the API followed ends the row; `null` is a day not over yet
+    for (let k = 1; k <= Math.min(follow, days.length); k++) {
+      const n = days[k - 1];
       this.back.push(
-        addDays(this.date, k) > today ? null : Number(days[k - 1]) || 0,
+        n == null || addDays(this.date, k) > today ? null : Number(n) || 0,
       );
     }
     return this;

@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import React, { useId, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import 'App/components/Dashboard/charts.css';
@@ -16,13 +16,16 @@ import { useWidth } from './useWidth';
 export interface RetentionDatum {
   key: string;
   label: string;
-  /** the first-seen day of the users drilled into */
+  /** a row's day, or the window's first day for a point of the line */
   cohort: number;
-  /** days after it; 0 is the first-seen day itself */
+  /** days after it; 0 is the day itself */
   day: number;
+  /** a point of the line: its users were first seen anywhere in the window */
+  period?: boolean;
 }
 
-export const retentionDatum = (
+/** A grid cell: the users active on `cohort`, back `day` days later. */
+const cellDatum = (
   t: TFunction,
   cohort: number,
   day: number,
@@ -30,13 +33,33 @@ export const retentionDatum = (
   key: `${cohort}:${day}`,
   label:
     day === 0
-      ? t('First seen {{day}}', { day: dayName(cohort) })
-      : t('Back on day {{n}} · first seen {{day}}', {
+      ? t('Active on {{day}}', { day: dayName(cohort) })
+      : t('Back on day {{n}} · active {{day}}', {
           n: day,
           day: dayName(cohort),
         }),
   cohort,
   day,
+});
+
+/** A point of the line: users first seen in the window, back `day` days after
+    their own first visit. */
+const lineDatum = (
+  t: TFunction,
+  start: number,
+  day: number,
+): RetentionDatum => ({
+  key: `line:${day}`,
+  label:
+    day === 0
+      ? t('First seen from {{day}}', { day: dayName(start) })
+      : t('Back on day {{n}} · first seen from {{day}}', {
+          n: day,
+          day: dayName(start),
+        }),
+  cohort: start,
+  day,
+  period: true,
 });
 
 interface Props {
@@ -48,16 +71,17 @@ interface Props {
   selected?: string | null;
 }
 
-/** Line: the start date's users, the share back each later day. Cohorts:
-    the same for every first-seen day in the window, one row a day. Weekends
-    are a faint hatch; a day that has not happened is not drawn. */
+/** Line: the users first seen in the window, the share back each day after
+    their own first visit. Cohorts: the users active on each day of the window,
+    one row a day, the share back on each later date; weekends are a faint
+    hatch there. A day that has not happened is not drawn. */
 function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
   const { t } = useTranslation();
   const first = retention.first;
   if (!first) {
     return (
       <p className="m-ret__none">
-        {t('Nobody was first seen on {{day}} yet.', {
+        {t('No users from {{day}} yet.', {
           day: dayName(retention.start),
         })}
       </p>
@@ -70,7 +94,7 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
     <div
       className={`m-ret${inGrid ? ' is-compact' : ''}${onDrill ? '' : ' is-inert'}`}
     >
-      {hasWeekend && !inGrid ? (
+      {view === 'cohorts' && hasWeekend && !inGrid ? (
         <div className="m-ret__legend">
           <span>
             <i className="m-ret__hatch" aria-hidden="true" />
@@ -92,11 +116,15 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
         <p className="m-ret__note">
           {view === 'cohorts'
             ? t(
-                'Each row is the unique users first seen that day. Each cell is the share of them back that many days later.',
+                'Each row is the unique users active that day. Each cell is the share of them back that many days later.',
               )
             : t(
-                'The {{n}} unique users first seen on {{day}}, and the share of them back on each later day.',
-                { n: first.users.toLocaleString(), day: dayName(first.date) },
+                'The {{users}} unique users first seen in the {{n}} days from {{day}}, and the share of them back each day after their first visit.',
+                {
+                  users: first.users.toLocaleString(),
+                  n: retention.days,
+                  day: dayName(retention.start),
+                },
               )}
         </p>
       )}
@@ -117,14 +145,14 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
-  const hatch = `ret-hatch-${useId().replace(/:/g, '')}`;
   const cohort = retention.first!;
-  const span = retention.days;
+  // days after each user's own first visit: not dates, so no weekend
+  const span = Math.max(cohort.back.length - 1, 1);
   const H = inGrid ? 200 : 300;
   const L = 44;
   const R = 20;
   const T = 28;
-  const B = inGrid ? 26 : 42;
+  const B = 26;
   const stepX = W ? (W - L - R) / span : 0;
   const x = (d: number) => L + d * stepX;
   const y = (v: number) => H - B - (v / 100) * (H - B - T);
@@ -145,36 +173,10 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
           height={H}
           role="img"
           aria-label={t(
-            'Share of the unique users first seen on {{day}} who were back, by day',
-            { day: dayName(cohort.date) },
+            'Share of the unique users first seen from {{day}} who were back, by day after their first visit',
+            { day: dayName(retention.start) },
           )}
         >
-          <defs>
-            <pattern
-              id={hatch}
-              width={6}
-              height={6}
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <line x1={0} y1={0} x2={0} y2={6} className="m-ret__hatchline" />
-            </pattern>
-          </defs>
-          {Array.from({ length: span + 1 }, (_, d) => {
-            if (!isWeekend(addDays(cohort.date, d))) return null;
-            const x0 = Math.max(L, x(d) - stepX / 2);
-            const x1 = Math.min(W - R, x(d) + stepX / 2);
-            return (
-              <rect
-                key={`w${d}`}
-                x={x0}
-                y={T}
-                width={x1 - x0}
-                height={H - B - T}
-                fill={`url(#${hatch})`}
-              />
-            );
-          })}
           {[0, 25, 50, 75, 100].map((tick) => (
             <g key={tick}>
               <line
@@ -205,16 +207,6 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
                 >
                   {t('Day {{n}}', { n: d })}
                 </text>
-                {inGrid ? null : (
-                  <text
-                    x={x(d)}
-                    y={H - B + 33}
-                    textAnchor="middle"
-                    className="m-ret__axis is-date"
-                  >
-                    {dayName(addDays(cohort.date, d))}
-                  </text>
-                )}
               </g>
             ) : null,
           )}
@@ -224,7 +216,7 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
           />
           <path d={path} className="m-ret__stroke" />
           {known.map((p) => {
-            const datum = retentionDatum(t, cohort.date, p.d);
+            const datum = lineDatum(t, retention.start, p.d);
             const on = selected === datum.key;
             const drill = () => onDrill?.(datum);
             return (
@@ -238,8 +230,8 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
                 onKeyDown={activate(drill)}
               >
                 <title>
-                  {t('{{day}}: {{pct}}% back', {
-                    day: weekdayName(addDays(cohort.date, p.d)),
+                  {t('Day {{n}}: {{pct}}% back', {
+                    n: p.d,
                     pct: p.v.toFixed(1),
                   })}
                 </title>
@@ -288,7 +280,7 @@ function Cohorts({
         <thead>
           <tr>
             <th scope="col" className="is-lead">
-              {t('First seen')}
+              {t('Active on')}
             </th>
             <th scope="col" className="is-users">
               {t('Users')}
@@ -302,7 +294,7 @@ function Cohorts({
         </thead>
         <tbody>
           {retention.cohorts.map((c) => {
-            const lead = retentionDatum(t, c.date, 0);
+            const lead = cellDatum(t, c.date, 0);
             return (
               <tr key={c.date}>
                 <th scope="row" className="is-lead">
@@ -319,7 +311,7 @@ function Cohorts({
                   const v = c.share(d);
                   if (v === undefined) return <td key={d} className="is-out" />;
                   if (v === null) return <td key={d} className="is-later" />;
-                  const datum = retentionDatum(t, c.date, d);
+                  const datum = cellDatum(t, c.date, d);
                   const at = addDays(c.date, d);
                   return (
                     <td

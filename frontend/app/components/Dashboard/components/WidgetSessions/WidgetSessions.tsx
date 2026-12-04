@@ -114,7 +114,7 @@ function WidgetSessions() {
   const filter = dashboardStore.drillDownFilter;
   const datum = dashboardStore.drillDatum;
   const widget = metricStore.instance;
-  // a retention card lists its cohort's window until a day is drilled into
+  // a retention card lists its window until a datum is drilled into
   const cohortWindow = widget.metricType === RETENTION && !datum;
   const isSingleSeries = checkIsSingleSeries(widget);
   const focused = metricStore.focusedSeriesName;
@@ -458,7 +458,7 @@ function WidgetSessions() {
                   })} · `
                 : ''}
               {cohortWindow
-                ? t('first seen {{day}}, followed for {{n}} days', {
+                ? t('from {{day}}, followed for {{n}} days', {
                     day: dayName(widget.firstSeen),
                     n: widget.retentionDays,
                   })
@@ -509,9 +509,15 @@ function WidgetSessions() {
           <EmptyState
             className="m-cardp__none"
             mark="calendar"
-            title={t('No sessions {{window}}', {
-              window: windowPhrase(t, dashboardStore.drillDownPeriod),
-            })}
+            title={
+              cohortWindow
+                ? t('No sessions from {{day}}', {
+                    day: dayName(widget.firstSeen),
+                  })
+                : t('No sessions {{window}}', {
+                    window: windowPhrase(t, dashboardStore.drillDownPeriod),
+                  })
+            }
             hint={t(
               'Sessions that match the definition are listed here as they are recorded.',
             )}

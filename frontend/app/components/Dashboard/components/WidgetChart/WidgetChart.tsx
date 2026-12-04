@@ -290,7 +290,10 @@ function WidgetChart(props: Props) {
     series: _metric.series,
     excludes: _metric.excludes,
     startPoint: _metric.startPoint,
-    viewType: _metric.metricType === USER_PATH ? _metric.viewType : undefined,
+    // a journey and a retention card count differently per view
+    viewType: [USER_PATH, RETENTION].includes(_metric.metricType)
+      ? _metric.viewType
+      : undefined,
   });
   const fetchMetricChartData = (
     metric: any,
@@ -345,9 +348,12 @@ function WidgetChart(props: Props) {
     prevMetricRef.current = _metric;
     const timestmaps = drillDownPeriod.toTimestamps();
     const density = dashboardStore.selectedDensity;
-    // a retention card has a first-seen day, not the window
+    // a retention card has its first day and the days it follows (density),
+    // not the window
     const retention =
-      _metric.metricType === RETENTION ? _metric.retentionWindow : {};
+      _metric.metricType === RETENTION
+        ? { ..._metric.retentionWindow, density: _metric.retentionDays }
+        : {};
     const payload = isSaved
       ? { ...metricParams, density, ...retention }
       : { ...params, ...timestmaps, ..._metric.toJson(), density, ...retention };
@@ -450,14 +456,13 @@ function WidgetChart(props: Props) {
   // the users of a cohort back on a day: that day's sessions until the API
   // can narrow them to the cohort
   const onRetentionDrill = (datum: RetentionDatum) => {
+    // a point of the line is no one date: its users' whole window
     const start = addDays(datum.cohort, datum.day);
+    const window = datum.period
+      ? _metric.retentionWindow
+      : { startTimestamp: start, endTimestamp: addDays(start, 1) - 1 };
     dashboardStore.setDrillDatum({ key: datum.key, label: datum.label });
-    drillDownFilter.merge({
-      filters: [],
-      page: 1,
-      startTimestamp: start,
-      endTimestamp: addDays(start, 1) - 1,
-    });
+    drillDownFilter.merge({ filters: [], page: 1, ...window });
     metricStore.setDrillDown(true);
     props.onDatum?.();
   };
