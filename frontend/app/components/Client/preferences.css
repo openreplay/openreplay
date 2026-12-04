@@ -77,6 +77,14 @@
   color: var(--m-content-primary);
   font-weight: var(--m-weight-medium);
 }
+.m-pref__item-icon {
+  flex: none;
+  color: var(--m-content-muted);
+}
+.m-pref__item:hover .m-pref__item-icon,
+.m-pref__item.is-active .m-pref__item-icon {
+  color: currentColor;
+}
 .m-pref__item-label {
   flex: 1;
   min-width: 0;
