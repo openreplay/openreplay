@@ -768,7 +768,7 @@ export function ReportSlide({
       ))}
     </span>
   ) : slide.kind === 'features' ? (
-    <KindLegend axes={slide.chart === 'scatter'} />
+    <KindLegend />
   ) : slide.kind === 'vitals' ? (
     <span className="m-rep-s__legend is-top">
       {RATING_LABEL.map((l, i) => (
