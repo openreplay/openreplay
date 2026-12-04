@@ -1,3 +1,4 @@
+import { fixupPluginRules } from '@eslint/compat';
 import js from '@eslint/js';
 import ts from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
@@ -49,10 +50,11 @@ export default [
     },
     plugins: {
       '@typescript-eslint': ts,
-      react,
+      // react and import still call context methods that ESLint 10 removed.
+      react: fixupPluginRules(react),
       'react-hooks': reactHooks,
       // 'jsx-a11y': jsxA11y,
-      import: importPlugin,
+      import: fixupPluginRules(importPlugin),
       jest: pluginJest,
       i18next,
     },
@@ -167,7 +169,7 @@ export default [
     },
     plugins: {
       '@typescript-eslint': ts,
-      react,
+      react: fixupPluginRules(react),
       'react-hooks': reactHooks,
       jest: pluginJest,
     },
