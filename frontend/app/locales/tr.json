@@ -1578,5 +1578,22 @@
   "You have no cards yet": "Henüz kartınız yok",
   "Cards you make show up here.": "Oluşturduğunuz kartlar burada görünür.",
   "Mine": "Benim",
-  "Filter by owner": "Sahibine göre filtrele"
+  "Filter by owner": "Sahibine göre filtrele",
+  "Weekends": "Hafta sonları",
+  "The two days User retention marks as the weekend.": "User retention'ın hafta sonu olarak işaretlediği iki gün.",
+  "Weekend days": "Hafta sonu günleri",
+  "Mon": "Pzt",
+  "Tue": "Sal",
+  "Wed": "Çar",
+  "Thu": "Per",
+  "Fri": "Cum",
+  "Sat": "Cmt",
+  "Sun": "Paz",
+  "Monday": "Pazartesi",
+  "Tuesday": "Salı",
+  "Wednesday": "Çarşamba",
+  "Thursday": "Perşembe",
+  "Friday": "Cuma",
+  "Saturday": "Cumartesi",
+  "Sunday": "Pazar"
 }

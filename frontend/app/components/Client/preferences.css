@@ -506,9 +506,9 @@
 :root.dark .m-pref__card-mark {
   background: oklch(0.96 0.003 250);
 }
-.m-pref__field > [data-slot='segmented'],
-.m-pref__block > [data-slot='segmented'],
-.m-pref__block-body > [data-slot='segmented'] {
+.m-pref__field > :is([data-slot='segmented'], [data-slot='toggle-set']),
+.m-pref__block > :is([data-slot='segmented'], [data-slot='toggle-set']),
+.m-pref__block-body > :is([data-slot='segmented'], [data-slot='toggle-set']) {
   align-self: flex-start;
   width: auto;
 }
@@ -859,7 +859,7 @@
 }
 .m-pref--phone
   :is(.m-pref__field, .m-pref__block, .m-pref__block-body)
-  > [data-slot='segmented'] {
+  > :is([data-slot='segmented'], [data-slot='toggle-set']) {
   align-self: stretch;
   width: 100%;
 }
