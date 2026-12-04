@@ -552,21 +552,47 @@ class UserStore {
     return this.account.settings?.weekend ?? [6, 0];
   }
 
-  /** Saves at once and rolls back if the server refuses. */
-  updateWeekend = async (weekend: number[]) => {
-    const prev = this.account.settings;
-    this.account.settings = { ...prev, weekend };
-    try {
-      const data = await userService.updateSettings({ weekend });
-      runInAction(() => {
-        if (data.settings) this.account.settings = data.settings;
-      });
-    } catch (e) {
-      runInAction(() => {
-        this.account.settings = prev;
-      });
-      throw e;
-    }
+  private weekendSeq = 0;
+  private weekendQueue: Promise<void> = Promise.resolve();
+  /** What the server holds while picks are waiting to be saved. */
+  private weekendSaved: number[] | null = null;
+
+  /** Shows the pick at once; saves one at a time, only the latest pick, and
+   * goes back to the saved days if that save fails. */
+  updateWeekend = (weekend: number[]): Promise<void> => {
+    const seq = ++this.weekendSeq;
+    this.weekendSaved ??= this.weekend;
+    this.account.settings = { ...this.account.settings, weekend };
+
+    const save = this.weekendQueue.then(async () => {
+      if (seq !== this.weekendSeq) return;
+      try {
+        const data = await userService.updateSettings({ weekend });
+        runInAction(() => {
+          this.weekendSaved = data.settings?.weekend ?? weekend;
+          if (seq === this.weekendSeq && data.settings) {
+            this.account.settings = data.settings;
+          }
+        });
+      } catch (e) {
+        if (seq !== this.weekendSeq) return;
+        runInAction(() => {
+          if (this.weekendSaved) {
+            this.account.settings = {
+              ...this.account.settings,
+              weekend: this.weekendSaved,
+            };
+          }
+        });
+        throw e;
+      } finally {
+        runInAction(() => {
+          if (seq === this.weekendSeq) this.weekendSaved = null;
+        });
+      }
+    });
+    this.weekendQueue = save.catch(() => {});
+    return save;
   };
 
   updateAccount = async (params: any) => {
