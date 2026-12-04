@@ -28,12 +28,9 @@ export const dayName = (ms: number) =>
 export const weekdayName = (ms: number) =>
   DateTime.fromMillis(ms).toFormat('ccc, LLL d');
 
-/** identified users and anonymous ones never overlap: a count is both */
-const both = (a: unknown, b: unknown) =>
-  a == null && b == null ? null : (Number(a) || 0) + (Number(b) || 0);
-
 /** A row: the users of one day (active that day, or for the line everyone
-    seen in the window), and how many of them came back on each later day. */
+    seen in the window), and how many of them came back on each later day.
+    Users are unique user IDs: the API's anonymous ones (`uuid…`) are left out. */
 export class RetentionCohort {
   date = 0;
   users = 0;
@@ -41,21 +38,20 @@ export class RetentionCohort {
       a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
 
-  /** `{ usersCount, uuidUsersCount, days, uuidDays }`, `days[i]` back on day
-      i + 1, followed for `follow` days from `date` */
+  /** `{ usersCount, days }`, `days[i]` back on day i + 1, followed for
+      `follow` days from `date` */
   fromJSON(json: any, date: number, follow: number) {
     const today = startOfDay(Date.now());
-    const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-    const days = list(json.days);
-    const uuidDays = list(json.uuidDays);
+    const days: unknown[] = Array.isArray(json.days) ? json.days : [];
     this.date = date;
-    this.users = both(json.usersCount, json.uuidUsersCount) ?? 0;
+    this.users = Number(json.usersCount) || 0;
     this.back = [this.users];
     // past what the API followed ends the row; `null` is a day not over yet
-    const end = Math.min(follow, Math.max(days.length, uuidDays.length));
-    for (let k = 1; k <= end; k++) {
-      const n = both(days[k - 1], uuidDays[k - 1]);
-      this.back.push(n == null || addDays(date, k) > today ? null : n);
+    for (let k = 1; k <= Math.min(follow, days.length); k++) {
+      const n = days[k - 1];
+      this.back.push(
+        n == null || addDays(date, k) > today ? null : Number(n) || 0,
+      );
     }
     return this;
   }
