@@ -23,7 +23,7 @@ type CardBase struct {
 	MetricType    string         `json:"metricType" validate:"required,oneof=timeseries table funnel pathAnalysis heatMap webVital retention" db:"metric_type"`
 	MetricOf      string         `json:"metricOf" validate:"required" db:"metric_of"`
 	MetricFormat  string         `json:"metricFormat" validate:"required,oneof=default sessionCount userCount eventCount percentage" db:"metric_format"`
-	ViewType      string         `json:"viewType" validate:"required,oneof=lineChart areaChart barChart progressChart pieChart metric tableView table chart sunburst" db:"view_type"`
+	ViewType      string         `json:"viewType" validate:"required,oneof=lineChart areaChart barChart progressChart pieChart metric tableView table chart sunburst cohort" db:"view_type"`
 	MetricValue   []string       `json:"metricValue" validate:"omitempty" db:"metric_value"`
 	Series        []model.Series `json:"series" validate:"required,dive" db:"-"`
 	// The db tag makes pgx treat the embedded struct as a single field, so

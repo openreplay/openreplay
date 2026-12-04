@@ -20,6 +20,11 @@ const (
 	MetricSessionCount = "sessionCount"
 	MetricUserCount    = "userCount"
 	MetricEventCount   = "eventCount"
+
+	// metricRetentionUsers is internal to the retention metric: the sessions
+	// with both their user_id and their user_uuid. user_uuid only exists on the
+	// sessions table, so this one always reads it.
+	metricRetentionUsers = "retentionUsers"
 )
 
 func (t *TimeSeriesQueryBuilder) Execute(ctx context.Context, p *Payload, conn driver.Conn) (interface{}, error) {
@@ -209,7 +214,7 @@ func (t *TimeSeriesQueryBuilder) buildEventsBasedSubQuery(p *Payload, s model.Se
 	// The sessions table is only needed when a value has to come from it:
 	// a session-only filter or a session-level breakdown column.
 	sessionBreakdowns, _ := SplitBreakdowns(p.Breakdowns)
-	needsSessions := len(sessionOnlyFilters) > 0 || len(sessionBreakdowns) > 0
+	needsSessions := len(sessionOnlyFilters) > 0 || len(sessionBreakdowns) > 0 || metric == metricRetentionUsers
 
 	evtSelectCols := []string{
 		"main.session_id",
@@ -288,6 +293,8 @@ func (t *TimeSeriesQueryBuilder) getSessionsOnlyProjection(metric string) string
 	switch metric {
 	case MetricUserCount:
 		return "s.user_id AS user_id, s.datetime AS datetime"
+	case metricRetentionUsers:
+		return "s.user_id AS user_id, s.user_uuid AS user_uuid, s.datetime AS datetime"
 	default:
 		return "s.session_id AS session_id, s.datetime AS datetime"
 	}
@@ -305,6 +312,10 @@ func (t *TimeSeriesQueryBuilder) getProjectionAndJoin(metric string, p *Payload,
 	}
 
 	switch metric {
+	case metricRetentionUsers:
+		// always with the sessions table, see needsSessions
+		return "s.user_id AS user_id, s.user_uuid AS user_uuid, " + datetime, ""
+
 	case MetricUserCount:
 		if withSessions {
 			return "s.user_id AS user_id, " + datetime, ""

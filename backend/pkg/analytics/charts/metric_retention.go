@@ -12,37 +12,71 @@ import (
 	"openreplay/backend/pkg/logger"
 )
 
-// DefaultRetentionDays is how many days after a date we look for returning users.
-const DefaultRetentionDays = 14
-
 const dayMs = uint64(24 * time.Hour / time.Millisecond)
 
-// RetentionDay: the unique identified users of a date, and how many of them had
-// a session N days later (Days[0] is date+1, Days[1] is date+2, ...).
-// The window shrinks by one for each date after the first one of the range:
-// the first date has RetentionQueryBuilder.Days values, the next one a value
-// less, and the dates past the window have none.
+// RetentionDay: the unique users of a date, and how many of them had a session
+// N days later (Days[0] is date+1, Days[1] is date+2, ...).
+// The users are split in two groups that never overlap: the identified ones
+// (sessions with a user_id: UsersCount, Days) and the anonymous ones (sessions
+// without a user_id, told apart by their user_uuid: UuidUsersCount, UuidDays).
+// The size of the window is the density of the payload, and it shrinks by one
+// for each date after the first one of the range: the first date has `density`
+// values, the next one a value less, and the dates past the window have none.
+// A value is nil (null) when its day has not started yet.
 type RetentionDay struct {
-	Date       string   `json:"date"`
-	Timestamp  uint64   `json:"timestamp"`
-	UsersCount uint64   `json:"usersCount"`
-	Days       []uint64 `json:"days"`
+	Date           string    `json:"date"`
+	Timestamp      uint64    `json:"timestamp"`
+	UsersCount     *uint64   `json:"usersCount"`
+	UuidUsersCount *uint64   `json:"uuidUsersCount"`
+	Days           []*uint64 `json:"days"`
+	UuidDays       []*uint64 `json:"uuidDays"`
+}
+
+// RetentionCurve is the lineChart view: the users are pooled together whatever
+// the date of their first session of the range (day 0), and Days[N-1] is how
+// many of them had a session N days after that first day. Same two groups as
+// RetentionDay.
+type RetentionCurve struct {
+	UsersCount     uint64   `json:"usersCount"`
+	UuidUsersCount uint64   `json:"uuidUsersCount"`
+	Days           []uint64 `json:"days"`
+	UuidDays       []uint64 `json:"uuidDays"`
+}
+
+// retentionRow is a row of the query: a date with its full window.
+type retentionRow struct {
+	users, uuidUsers uint64
+	days, uuidDays   []uint64
 }
 
 type RetentionQueryBuilder struct {
 	Logger logger.Logger
-	// Days is the size of the retention window, DefaultRetentionDays if not set.
-	Days int
+	// now is the clock used to tell the future days, time.Now if not set.
+	now func() time.Time
 }
 
-func (r *RetentionQueryBuilder) days() int {
-	if r.Days > 0 {
-		return r.Days
+func (r *RetentionQueryBuilder) nowMs() uint64 {
+	if r.now != nil {
+		return uint64(r.now().UnixMilli())
 	}
-	return DefaultRetentionDays
+	return uint64(time.Now().UnixMilli())
+}
+
+// validate repeats the checks of the payload validation, for the callers that skip it.
+func (r *RetentionQueryBuilder) validate(p *Payload) error {
+	if p.EndTimestamp > p.StartTimestamp && p.EndTimestamp-p.StartTimestamp > model.MaxRetentionRangeMs {
+		return fmt.Errorf("retention: the time range can't exceed %d days", model.MaxRetentionRangeMs/dayMs)
+	}
+	if p.Density < model.MinRetentionDays || p.Density > model.MaxRetentionDays {
+		return fmt.Errorf("retention: density must be between %d and %d", model.MinRetentionDays, model.MaxRetentionDays)
+	}
+	return nil
 }
 
 func (r *RetentionQueryBuilder) Execute(ctx context.Context, p *Payload, conn driver.Conn) (interface{}, error) {
+	if err := r.validate(p); err != nil {
+		return nil, err
+	}
 	seriesMap := make(map[string]interface{}, len(p.Series))
 	for i, series := range p.Series {
 		query, params, err := r.buildQuery(p, series)
@@ -52,7 +86,15 @@ func (r *RetentionQueryBuilder) Execute(ctx context.Context, p *Payload, conn dr
 		}
 		_start := time.Now()
 		r.Logger.Debug(ctx, "Executing query: %s", query)
-		found, err := r.scan(ctx, conn, query, params)
+		var data interface{}
+		if p.ViewType == model.ViewTypeLineChart {
+			data, err = r.scanCurve(ctx, conn, query, params, p.Density)
+		} else {
+			var found map[string]retentionRow
+			if found, err = r.scan(ctx, conn, query, params, p.Density); err == nil {
+				data = r.fill(p.StartTimestamp, p.EndTimestamp, p.Density, found)
+			}
+		}
 		if err != nil {
 			r.Logger.Error(ctx, "Retention %s error: %v, query: %s", series.Name, err, query)
 			return nil, fmt.Errorf("series %s: %v", series.Name, err)
@@ -60,50 +102,80 @@ func (r *RetentionQueryBuilder) Execute(ctx context.Context, p *Payload, conn dr
 		if time.Since(_start) > 2*time.Second {
 			r.Logger.Warn(ctx, "Query execution took longer than 2s: %s", query)
 		}
-		seriesMap[SeriesKey(series.Name, fmt.Sprintf("Series %d", i+1))] = r.fill(p.StartTimestamp, p.EndTimestamp, found)
+		seriesMap[SeriesKey(series.Name, fmt.Sprintf("Series %d", i+1))] = data
 	}
 	return map[string]interface{}{"series": seriesMap}, nil
 }
 
 // scan returns the rows of the query by date; every row has the full window.
-func (r *RetentionQueryBuilder) scan(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[string]RetentionDay, error) {
+func (r *RetentionQueryBuilder) scan(ctx context.Context, conn driver.Conn, query string, params map[string]any, days int) (map[string]retentionRow, error) {
 	rows, err := conn.Query(ctx, query, convertParams(params)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	found := map[string]RetentionDay{}
+	found := map[string]retentionRow{}
 	for rows.Next() {
 		var day time.Time
-		item := RetentionDay{Days: make([]uint64, r.days())}
-		dest := []any{&day, &item.UsersCount}
-		for i := range item.Days {
-			dest = append(dest, &item.Days[i])
+		row := retentionRow{days: make([]uint64, days), uuidDays: make([]uint64, days)}
+		dest := []any{&day, &row.users, &row.uuidUsers}
+		for i := range row.days {
+			dest = append(dest, &row.days[i], &row.uuidDays[i])
 		}
 		if err = rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		found[day.Format(time.DateOnly)] = item
+		found[day.Format(time.DateOnly)] = row
 	}
 	return found, rows.Err()
 }
 
+// scanCurve reads the single row of the lineChart query.
+func (r *RetentionQueryBuilder) scanCurve(ctx context.Context, conn driver.Conn, query string, params map[string]any, days int) (RetentionCurve, error) {
+	res := RetentionCurve{Days: make([]uint64, days), UuidDays: make([]uint64, days)}
+	dest := []any{&res.UsersCount, &res.UuidUsersCount}
+	for i := range res.Days {
+		dest = append(dest, &res.Days[i], &res.UuidDays[i])
+	}
+	err := conn.QueryRow(ctx, query, convertParams(params)...).Scan(dest...)
+	return res, err
+}
+
 // fill returns one entry per date of the range: the dates without users are
-// zeroed, and each date only keeps what is left of the window.
-func (r *RetentionQueryBuilder) fill(startTimestamp, endTimestamp uint64, found map[string]RetentionDay) []RetentionDay {
+// zeroed, each date only keeps what is left of the window, and the days that
+// have not started yet are nil.
+func (r *RetentionQueryBuilder) fill(startTimestamp, endTimestamp uint64, days int, found map[string]retentionRow) []RetentionDay {
 	res := []RetentionDay{}
+	now := r.nowMs()
 	first := startTimestamp - startTimestamp%dayMs
 	for i, ts := 0, first; ts < endTimestamp; i, ts = i+1, ts+dayMs {
-		size := max(r.days()-i, 0)
+		size := max(days-i, 0)
+		// the days of the window that have started
+		started := 0
+		for started < size && ts+uint64(started+1)*dayMs <= now {
+			started++
+		}
+		window := func(values []uint64) []*uint64 {
+			out := make([]*uint64, size)
+			for j := 0; j < started; j++ {
+				var v uint64
+				if j < len(values) {
+					v = values[j]
+				}
+				out[j] = &v
+			}
+			return out
+		}
+		row := found[time.UnixMilli(int64(ts)).UTC().Format(time.DateOnly)]
 		item := RetentionDay{
 			Date:      time.UnixMilli(int64(ts)).UTC().Format(time.DateOnly),
 			Timestamp: ts,
-			Days:      make([]uint64, size),
+			Days:      window(row.days),
+			UuidDays:  window(row.uuidDays),
 		}
-		if row, ok := found[item.Date]; ok {
-			item.UsersCount = row.UsersCount
-			copy(item.Days, row.Days)
+		if ts <= now {
+			item.UsersCount, item.UuidUsersCount = &row.users, &row.uuidUsers
 		}
 		res = append(res, item)
 	}
@@ -111,48 +183,81 @@ func (r *RetentionQueryBuilder) fill(startTimestamp, endTimestamp uint64, found 
 }
 
 func (r *RetentionQueryBuilder) buildQuery(p *Payload, s model.Series) (string, map[string]any, error) {
+	if err := r.validate(p); err != nil {
+		return "", nil, err
+	}
 	qp := NewParams()
 	qp.Set("projectId", p.ProjectId)
 	qp.Set("startTimestamp", p.StartTimestamp)
 	qp.Set("endTimestamp", p.EndTimestamp)
 
-	// (user_id, datetime) of the sessions matching the filters of the series;
-	// same source as the userCount timeseries, breakdowns don't apply here.
+	// (user_id, user_uuid, datetime) of the sessions matching the filters of the
+	// series; same source as the userCount timeseries, breakdowns don't apply here.
 	metricPayload := *p.MetricPayload
 	metricPayload.Breakdowns = nil
 	source := *p
 	source.MetricPayload = &metricPayload
 	ts := &TimeSeriesQueryBuilder{Logger: r.Logger}
-	sub, err := ts.buildSubQuery(&source, s, MetricUserCount, qp)
+	sub, err := ts.buildSubQuery(&source, s, metricRetentionUsers, qp)
 	if err != nil {
 		return "", nil, fmt.Errorf("buildSubQuery: %w", err)
 	}
 
-	returned := make([]string, 0, r.days())
-	for i := 1; i <= r.days(); i++ {
-		// users of `day` who also had a session on day + i
-		returned = append(returned, fmt.Sprintf("countIf(has(days, day + %d)) AS day_%d", i, i))
-	}
-
-	q := fmt.Sprintf(`
-WITH user_days AS (
-    -- one row per (user, active day)
-    SELECT user_id, toDate(datetime, 'UTC') AS day
+	// one row per (user, active day); user = user_id, or user_uuid when there is no user_id
+	userDays := fmt.Sprintf(`user_days AS (
+    SELECT coalesce(nullIf(user_id, ''), toString(user_uuid)) AS uid,
+           isNull(nullIf(user_id, ''))                        AS is_uuid,
+           toDate(datetime, 'UTC')                            AS day
     FROM (%s) AS ps
     WHERE datetime >= toDateTime(@startTimestamp/1000)
       AND datetime < toDateTime(@endTimestamp/1000)
-      AND isNotNull(user_id)
-      AND user_id != ''
-    GROUP BY user_id, day),
-     per_user AS (SELECT user_id, groupArray(day) AS days
+    GROUP BY uid, is_uuid, day)`, sub)
+
+	// the cohort compares to each active day, the line chart to the first day of the user
+	origin := "day"
+	if p.ViewType == model.ViewTypeLineChart {
+		origin = "first_day"
+	}
+	returned := make([]string, 0, 2*p.Density)
+	for i := 1; i <= p.Density; i++ {
+		// users who also had a session i days after the origin
+		returned = append(returned,
+			fmt.Sprintf("countIf(NOT is_uuid AND has(days, %s + %d)) AS day_%d", origin, i, i),
+			fmt.Sprintf("countIf(is_uuid AND has(days, %s + %d)) AS u_day_%d", origin, i, i),
+		)
+	}
+	columns := strings.Join(returned, ",\n       ")
+
+	var q string
+	if p.ViewType == model.ViewTypeLineChart {
+		// retention relative to the first session day of each user (day 0), all
+		// the users pooled together whatever the date of that first session
+		q = fmt.Sprintf(`
+WITH %s,
+     per_user AS (SELECT uid, is_uuid, min(day) AS first_day, groupArray(day) AS days
                   FROM user_days
-                  GROUP BY user_id)
+                  GROUP BY uid, is_uuid)
+SELECT
+       -- users identified by user_id / by user_uuid only (no user_id); this is day 0
+       countIf(NOT is_uuid) AS users_count,
+       countIf(is_uuid) AS uuid_users_count,
+       %s
+FROM per_user;`, userDays, columns)
+	} else {
+		q = fmt.Sprintf(`
+WITH %s,
+     per_user AS (SELECT uid, is_uuid, groupArray(day) AS days
+                  FROM user_days
+                  GROUP BY uid, is_uuid)
 SELECT day,
-       count() AS users_count,
+       -- users identified by user_id / by user_uuid only (no user_id)
+       countIf(NOT is_uuid) AS users_count,
+       countIf(is_uuid) AS uuid_users_count,
        %s
 FROM per_user
          ARRAY JOIN days AS day
 GROUP BY day
-ORDER BY day;`, sub, strings.Join(returned, ",\n       "))
+ORDER BY day;`, userDays, columns)
+	}
 	return q, qp.Values(), nil
 }

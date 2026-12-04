@@ -67,6 +67,24 @@ var MetricOfPathAnalysis []string = []string{"sessionCount"}
 var MetricOfWebVital []string = []string{"webVitalUrl"}
 var MetricOfRetention []string = []string{"userCount"}
 
+// MaxRetentionRangeMs is the longest time range a retention metric accepts.
+// ViewTypeCohort is the default view of a retention metric: a cohort table,
+// one row per date. ViewTypeLineChart pools the users on their first day
+// instead. Any other view type of a retention metric falls back to the cohort.
+const (
+	ViewTypeCohort    = "cohort"
+	ViewTypeLineChart = "lineChart"
+)
+
+const MaxRetentionRangeMs uint64 = 20 * 24 * 60 * 60 * 1000
+
+// For a retention metric, density is the number of days after a date we look
+// for returning users (day+1 .. day+density).
+const (
+	MinRetentionDays = 2
+	MaxRetentionDays = 14
+)
+
 type Breakdown struct {
 	Name         string `json:"name" validate:"required,max=200"`
 	IsEvent      bool   `json:"isEvent"`
@@ -105,7 +123,7 @@ type MetricPayload struct {
 	MetricType       MetricType  `json:"metricType"`
 	MetricValue      []string    `json:"metricValue"`
 	MetricFormat     string      `json:"metricFormat" validate:"oneof=sessionCount userCount screenResolution eventCount"`
-	ViewType         string      `json:"viewType" validate:"oneof=lineChart areaChart barChart progressChart pieChart metric table chart columnChart list sunburst"`
+	ViewType         string      `json:"viewType" validate:"oneof=lineChart areaChart barChart progressChart pieChart metric table chart columnChart list sunburst cohort"`
 	Name             string      `json:"name"`
 	Series           []Series    `json:"series" validate:"max=5,dive"`
 	Limit            int         `json:"limit" validate:"required,min=1,max=200"`
@@ -156,8 +174,17 @@ func ValidateMetricFields(sl validator.StructLevel) {
 		if !slices.Contains(MetricOfRetention, in.MetricOf) {
 			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(MetricOfRetention, ",")), "")
 		}
+		if in.EndTimestamp > in.StartTimestamp && in.EndTimestamp-in.StartTimestamp > MaxRetentionRangeMs {
+			sl.ReportError(in.EndTimestamp, "EndTimestamp", "endTimestamp", "max_range_20_days", "")
+		}
+		if in.Density < MinRetentionDays || in.Density > MaxRetentionDays {
+			sl.ReportError(in.Density, "Density", "density", fmt.Sprintf("between_%d_and_%d", MinRetentionDays, MaxRetentionDays), "")
+		}
 	default:
 		sl.ReportError(in.MetricType, "MetricType", "metricType", "unsupported", "")
+	}
+	if in.ViewType == ViewTypeCohort && in.MetricType != "retention" {
+		sl.ReportError(in.ViewType, "ViewType", "viewType", "retention_only", "")
 	}
 
 }
