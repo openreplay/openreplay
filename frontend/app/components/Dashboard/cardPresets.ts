@@ -5,8 +5,10 @@ import { BarChart, SearchSlash, TrendingUp } from 'lucide-react';
 
 import {
   ERRORS,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
+  RETENTION,
   TABLE,
   TIMESERIES,
   USER_PATH,
@@ -107,6 +109,22 @@ export const CARD_LIST: (t: TFunction) => CardType[] = (t) => [
     cardType: USER_PATH,
     category: CARD_CATEGORIES(t)[0].key,
     viewType: 'lineChart',
+  },
+  {
+    title: 'Untitled User Retention',
+    key: RETENTION,
+    cardType: RETENTION,
+    metricOf: 'userCount',
+    category: CARD_CATEGORIES(t)[0].key,
+    viewType: 'lineChart',
+  },
+  {
+    title: 'Untitled Feature Usage',
+    key: FEATURE_USAGE,
+    cardType: FEATURE_USAGE,
+    metricOf: 'userCount',
+    category: CARD_CATEGORIES(t)[0].key,
+    viewType: 'scatter',
   },
   {
     title: 'Untitled Trend',

@@ -14,9 +14,11 @@ import {
   toBreakdown,
 } from 'App/components/Dashboard/components/BreakdownFilter/breakdownDimensions';
 import {
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
+  RETENTION,
   TABLE,
   TIMESERIES,
   USER_PATH,
@@ -44,9 +46,15 @@ import {
 import { ErrorInfo } from '../types/error';
 import Funnel from '../types/funnel';
 import Issue from '../types/issue';
+import FeatureUsage, { featureKindsOf } from './featureUsage';
 import Filter from './filter';
 import FilterItem from './filterItem';
 import FilterSeries from './filterSeries';
+import Retention, {
+  type RetentionDays,
+  defaultFirstSeen,
+  utcDayOf,
+} from './retention';
 import { SessionsByRow } from './sessionsCardData';
 
 export class InsightIssue {
@@ -133,6 +141,10 @@ export default class Widget {
   startPoint: FilterItem | null = null;
   excludes: FilterItem[] = [];
   hideExcess?: boolean = true;
+  /** retention: the day the cohort was first seen; like the period, not saved */
+  firstSeen: number = defaultFirstSeen();
+  /** retention: how many days the cohort is followed; not saved either */
+  retentionDays: RetentionDays = 7;
 
   /** saved as the retired sunburst: its saved endpoint still answers with tree data */
   savedAsSunburst = false;
@@ -324,6 +336,16 @@ export default class Widget {
         this.includeClickRage = json.includeClickRage;
       }
 
+      if (this.metricType === RETENTION) {
+        // the API reads any other view as the cohorts grid
+        this.viewType = json.viewType === 'lineChart' ? 'lineChart' : 'cohort';
+      }
+
+      if (this.metricType === FEATURE_USAGE) {
+        this.viewType = json.viewType === 'intensity' ? 'intensity' : 'scatter';
+        this.metricValue = featureKindsOf(json.metricValue) as any;
+      }
+
       if (this.metricType === WEBVITALS) {
         this.series[0].maxEvents = 1;
       }
@@ -377,7 +399,9 @@ export default class Widget {
           this.metricOf === FilterKey.SLOWEST_RESOURCES ||
           this.metricOf === FilterKey.MISSING_RESOURCE ||
           this.metricOf === FilterKey.PAGES_RESPONSE_TIME_DISTRIBUTION ||
-          this.metricType === USER_PATH
+          this.metricType === USER_PATH ||
+          this.metricType === RETENTION ||
+          this.metricType === FEATURE_USAGE
             ? 4
             : 2,
         row: this.metricType === USER_PATH ? 2 : 1,
@@ -395,7 +419,25 @@ export default class Widget {
     if (this.metricType === HEATMAP) {
       data.includeClickRage = this.includeClickRage;
     }
+
+    if (this.metricType === RETENTION) {
+      data.metricOf = 'userCount';
+      data.metricFormat = 'userCount';
+    }
+
+    if (this.metricType === FEATURE_USAGE) {
+      data.metricOf = 'userCount';
+    }
     return data;
+  }
+
+  /** retention: the first day and the days it is followed, in the API's UTC days */
+  get retentionWindow() {
+    const start = utcDayOf(this.firstSeen);
+    return {
+      startTimestamp: start,
+      endTimestamp: start + (this.retentionDays + 1) * 86_400_000,
+    };
   }
 
   updateStartPoint(startPoint: any) {
@@ -685,6 +727,20 @@ export default class Widget {
   ) {
     if (!data) return;
     const _data: any = {};
+
+    if (this.metricType === RETENTION || this.metricType === FEATURE_USAGE) {
+      if (this.metricType === RETENTION) {
+        _data.retention = new Retention().fromJSON(data, {
+          series: this.series[0]?.name,
+          start: this.firstSeen,
+          days: this.retentionDays,
+        });
+      } else {
+        _data.featureUsage = new FeatureUsage().fromJSON(data);
+      }
+      if (!isComparison) this.setDataValue(_data);
+      return _data;
+    }
 
     // 3.0 format with possible breakdown
     if (

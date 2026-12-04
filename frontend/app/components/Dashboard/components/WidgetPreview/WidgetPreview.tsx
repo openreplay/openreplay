@@ -8,8 +8,9 @@ import { observer } from 'mobx-react-lite';
 import React, { Suspense, lazy } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FUNNEL, TIMESERIES } from 'App/constants/card';
+import { FUNNEL, RETENTION, TIMESERIES } from 'App/constants/card';
 import { useStore } from 'App/mstore';
+import RetentionStart from 'Components/Dashboard/components/WidgetDateRange/RetentionStart';
 import WidgetDateRange from 'Components/Dashboard/components/WidgetDateRange/WidgetDateRange';
 import WidgetOptions from 'Components/Dashboard/components/WidgetOptions';
 
@@ -85,12 +86,16 @@ function WidgetPreview(props: Props) {
     >
       <div className="m-cardp__toolbar-left">
         <span className="m-pa__head-title">{t('Preview')}</span>
-        <WidgetDateRange
-          hasGranularSettings={hasGranularSettings}
-          hasGranularity={hasGranularity}
-          hasComparison={hasComparison}
-          presetComparison={presetComparison}
-        />
+        {metric.metricType === RETENTION ? (
+          <RetentionStart />
+        ) : (
+          <WidgetDateRange
+            hasGranularSettings={hasGranularSettings}
+            hasGranularity={hasGranularity}
+            hasComparison={hasComparison}
+            presetComparison={presetComparison}
+          />
+        )}
       </div>
       <div className="m-cardp__toolbar-right">
         <WidgetOptions />

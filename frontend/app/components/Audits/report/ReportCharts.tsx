@@ -1,6 +1,6 @@
 import type { Feature } from './slides';
 
-const KIND_COLOR: Record<Feature['kind'], string> = {
+export const KIND_COLOR: Record<Feature['kind'], string> = {
   page: 'var(--m-chart-7)',
   event: 'var(--m-chart-1)',
   click: 'var(--m-chart-3)',
@@ -12,7 +12,7 @@ const KIND_LABEL: Record<Feature['kind'], string> = {
 };
 
 /** Page a circle, click a square, custom event a triangle; `r` is the reach from the centre. */
-function KindShape({
+export function KindShape({
   kind,
   cx,
   cy,

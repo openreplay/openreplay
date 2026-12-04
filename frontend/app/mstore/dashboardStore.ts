@@ -1,13 +1,22 @@
 import { isScrollMapData } from '@/components/Dashboard/Widgets/CustomMetricsWidgets/ClickMapCard/scrollReach';
 import { defaultDensity } from '@/components/Dashboard/components/WidgetDateRange/RangeGranularity';
-import { HEATMAP, HEATMAP_CLICKS, HEATMAP_SCROLL_MAP } from '@/constants/card';
+import {
+  FEATURE_USAGE,
+  HEATMAP,
+  HEATMAP_CLICKS,
+  HEATMAP_SCROLL_MAP,
+} from '@/constants/card';
 import { CUSTOM_RANGE } from '@/dateRange';
 import { toast } from '@/ui/overlays/toast';
 import Period, { LAST_24_HOURS } from 'Types/app/period';
 import { makeAutoObservable, reaction, runInAction } from 'mobx';
 
 import { sessionStore, userStore } from 'App/mstore';
-import { dashboardService, metricService } from 'App/services';
+import {
+  dashboardService,
+  metricService,
+  productCardsService,
+} from 'App/services';
 import { getRE } from 'App/utils';
 
 import Dashboard from './types/dashboard';
@@ -15,6 +24,7 @@ import Filter from './types/filter';
 import Widget from './types/widget';
 
 export type DashboardScope = 'all' | 'team' | 'mine';
+export type DrillDatum = { key: string; label: string };
 
 interface DashboardFilter {
   query?: string;
@@ -37,7 +47,10 @@ export default class DashboardStore {
     filters: any[];
     startTimestamp: number;
     endTimestamp: number;
+    datum: DrillDatum | null;
   } | null = null;
+  /** the point, cell or feature a drill stands for, where no filter names it */
+  drillDatum: DrillDatum | null = null;
   drillDownPeriod: Record<string, any> = Period({ rangeName: LAST_24_HOURS });
   selectedDensity: number = 7;
   comparisonPeriods: Record<string, any> = {};
@@ -93,6 +106,7 @@ export default class DashboardStore {
       filters: [...f.filters],
       startTimestamp: f.startTimestamp,
       endTimestamp: f.endTimestamp,
+      datum: this.drillDatum,
     };
   }
 
@@ -102,6 +116,7 @@ export default class DashboardStore {
     // a placeholder chart of another card waits for the right one
     if (!carried || carried.metricId !== String(metricId)) return;
     this.carriedDrill = null;
+    this.drillDatum = carried.datum;
     this.drillDownFilter.merge({
       filters: carried.filters,
       startTimestamp: carried.startTimestamp,
@@ -114,8 +129,13 @@ export default class DashboardStore {
     this.carriedDrill = null;
   }
 
+  setDrillDatum(datum: DrillDatum | null) {
+    this.drillDatum = datum;
+  }
+
   resetDrillDownFilter() {
     this.drillDownFilter = new Filter();
+    this.drillDatum = null;
 
     // back to previous
     const timeStamps = this.drillDownPeriod.toTimestamps();
@@ -512,12 +532,17 @@ export default class DashboardStore {
         const data =
           isHeatmap && isSaved
             ? {}
-            : await metricService.getMetricChartData(
-                metric,
-                params,
-                isSaved,
-                abortSignal,
-              );
+            : metric.metricType === FEATURE_USAGE
+              ? await productCardsService.getFeatureUsage(
+                  { ...metric.toJson(), ...params },
+                  abortSignal,
+                )
+              : await metricService.getMetricChartData(
+                  metric,
+                  params,
+                  isSaved,
+                  abortSignal,
+                );
 
         if (isHeatmap && data.sessionId) {
           const sessionResp = await sessionStore.fetchSessionInfo(
