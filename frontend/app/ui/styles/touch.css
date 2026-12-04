@@ -197,10 +197,12 @@
     inset: -14px -8px;
   }
 
-  :root [data-slot='segmented'] > [data-state] {
+  :root :is([data-slot='segmented'], [data-slot='toggle-set']) > [data-state] {
     position: relative;
   }
-  :root [data-slot='segmented'] > [data-state]::after {
+  :root
+    :is([data-slot='segmented'], [data-slot='toggle-set'])
+    > [data-state]::after {
     content: '';
     position: absolute;
     inset: -3px 0;

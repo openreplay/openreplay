@@ -548,6 +548,62 @@ class UserStore {
 
   getJwt = () => this.jwt;
 
+  get weekend(): number[] {
+    return this.account.settings?.weekend ?? [6, 0];
+  }
+
+  private weekendSeq = 0;
+  private weekendQueue: Promise<void> = Promise.resolve();
+  /** What the server holds while picks are waiting to be saved. */
+  private weekendSaved: { owner: string; days: number[] } | null = null;
+
+  /** Shows the pick at once; saves one at a time, only the latest pick, and
+   * goes back to the saved days if that save fails. A pick is dropped once
+   * another account (or none) is signed in. */
+  updateWeekend = (weekend: number[]): Promise<void> => {
+    const seq = ++this.weekendSeq;
+    const owner = this.account.id;
+    if (this.weekendSaved?.owner !== owner) {
+      this.weekendSaved = { owner, days: this.weekend };
+    }
+    this.account.settings = { ...this.account.settings, weekend };
+    const stale = () => seq !== this.weekendSeq || this.account.id !== owner;
+
+    const save = this.weekendQueue.then(async () => {
+      if (stale()) return;
+      try {
+        const data = await userService.updateSettings({ weekend });
+        runInAction(() => {
+          if (this.account.id !== owner) return;
+          this.weekendSaved = {
+            owner,
+            days: data.settings?.weekend ?? weekend,
+          };
+          if (seq === this.weekendSeq && data.settings) {
+            this.account.settings = data.settings;
+          }
+        });
+      } catch (e) {
+        if (stale()) return;
+        runInAction(() => {
+          if (this.weekendSaved) {
+            this.account.settings = {
+              ...this.account.settings,
+              weekend: this.weekendSaved.days,
+            };
+          }
+        });
+        throw e;
+      } finally {
+        runInAction(() => {
+          if (seq === this.weekendSeq) this.weekendSaved = null;
+        });
+      }
+    });
+    this.weekendQueue = save.catch(() => {});
+    return save;
+  };
+
   updateAccount = async (params: any) => {
     runInAction(() => {
       this.loading = true;

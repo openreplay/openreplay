@@ -1,7 +1,7 @@
 import { Button } from '@/ui/actions/button';
 import { NumberInput } from '@/ui/inputs/number-input';
 import { SimpleSelect } from '@/ui/inputs/select';
-import { Segmented } from '@/ui/inputs/toggle-group';
+import { Segmented, ToggleSet } from '@/ui/inputs/toggle-group';
 import { useToast } from '@/ui/overlays/toast';
 import withPageTitle from 'HOCs/withPageTitle';
 import { observer } from 'mobx-react-lite';
@@ -58,6 +58,7 @@ function SessionsListingSettings() {
         />
       </PrefBlock>
       <Timezone />
+      <Weekends />
       <PrefBlock
         flush
         title={t('While you watch')}
@@ -263,6 +264,47 @@ const Timezone = observer(() => {
           </div>
         </PrefField>
       ) : null}
+    </PrefBlock>
+  );
+});
+
+const WEEK_DAYS = [
+  { day: 1, short: 'Mon', long: 'Monday' },
+  { day: 2, short: 'Tue', long: 'Tuesday' },
+  { day: 3, short: 'Wed', long: 'Wednesday' },
+  { day: 4, short: 'Thu', long: 'Thursday' },
+  { day: 5, short: 'Fri', long: 'Friday' },
+  { day: 6, short: 'Sat', long: 'Saturday' },
+  { day: 0, short: 'Sun', long: 'Sunday' },
+] as const;
+
+const Weekends = observer(() => {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { userStore } = useStore();
+
+  return (
+    <PrefBlock
+      title={t('Weekends')}
+      hint={t('The two days User retention marks as the weekend.')}
+    >
+      <PrefField wide>
+        <ToggleSet
+          value={userStore.weekend.map(String)}
+          count={2}
+          ariaLabel={t('Weekend days')}
+          onChange={(days) =>
+            userStore
+              .updateWeekend(days.map(Number))
+              .catch(() => toast.error(t('Something went wrong')))
+          }
+          options={WEEK_DAYS.map((d) => ({
+            value: String(d.day),
+            label: t(d.short),
+            title: t(d.long),
+          }))}
+        />
+      </PrefField>
     </PrefBlock>
   );
 });
