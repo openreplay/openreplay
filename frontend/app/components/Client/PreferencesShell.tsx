@@ -296,20 +296,28 @@ function PreferencesShell({ children }: { children: ReactNode }) {
                   <hr className="m-pref__rule" />
                   <h2 className="m-pref__group-label">{g.label}</h2>
                   <div className="m-pref__group">
-                    {g.rows.map((r) => (
-                      <button
-                        key={r.key}
-                        type="button"
-                        className={`m-pref__item m-hover${r.key === active ? ' is-active' : ''}`}
-                        aria-current={r.key === active ? 'page' : undefined}
-                        onClick={() => {
-                          const to = routes[r.key];
-                          if (to) navigate(to());
-                        }}
-                      >
-                        <span className="m-pref__item-label">{r.label}</span>
-                      </button>
-                    ))}
+                    {g.rows.map((r) => {
+                      const Icon = SECTION_ICON[r.key] ?? Settings2;
+                      return (
+                        <button
+                          key={r.key}
+                          type="button"
+                          className={`m-pref__item m-hover${r.key === active ? ' is-active' : ''}`}
+                          aria-current={r.key === active ? 'page' : undefined}
+                          onClick={() => {
+                            const to = routes[r.key];
+                            if (to) navigate(to());
+                          }}
+                        >
+                          <Icon
+                            size={16}
+                            className="m-pref__item-icon"
+                            aria-hidden="true"
+                          />
+                          <span className="m-pref__item-label">{r.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
