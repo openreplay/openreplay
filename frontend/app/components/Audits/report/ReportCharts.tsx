@@ -90,8 +90,8 @@ export function KindBadge({ kind, n }: { kind: Feature['kind']; n: number }) {
   );
 }
 
-export function KindLegend({ axes = false }: { axes?: boolean }) {
-  const shapes = (
+export function KindLegend() {
+  return (
     <span className="m-rep-s__legend is-top">
       {(['page', 'click', 'event'] as const).map((k) => (
         <span key={k}>
@@ -102,20 +102,6 @@ export function KindLegend({ axes = false }: { axes?: boolean }) {
         </span>
       ))}
     </span>
-  );
-  if (!axes) return shapes;
-  return (
-    <div className="m-rep-s__legendbox">
-      {shapes}
-      <span className="m-rep-s__defs">
-        <span>
-          <b>Popularity</b> share of unique users who used it
-        </span>
-        <span>
-          <b>Frequency</b> share of all interactions
-        </span>
-      </span>
-    </div>
   );
 }
 
