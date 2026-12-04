@@ -3328,7 +3328,7 @@
   "From {{day}}": "From {{day}}",
   "No users from {{day}} yet.": "No users from {{day}} yet.",
   "Share of the unique users first seen from {{day}} who were back, by day after their first visit": "Share of the unique users first seen from {{day}} who were back, by day after their first visit",
-  "The {{users}} unique users first seen in the {{n}} days from {{day}}, and the share of them back each day after their first visit.": "The {{users}} unique users first seen in the {{n}} days from {{day}}, and the share of them back each day after their first visit.",
+  "The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.": "The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.",
   "from {{day}}, followed for {{n}} days": "from {{day}}, followed for {{n}} days",
   "No sessions from {{day}}": "No sessions from {{day}}"
 }

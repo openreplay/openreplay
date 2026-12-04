@@ -28,8 +28,12 @@ export const dayName = (ms: number) =>
 export const weekdayName = (ms: number) =>
   DateTime.fromMillis(ms).toFormat('ccc, LLL d');
 
-/** A row: the users of one day (active that day, or for the line first seen
-    in the window), and how many of them came back on each later day. */
+/** identified users and anonymous ones never overlap: a count is both */
+const both = (a: unknown, b: unknown) =>
+  a == null && b == null ? null : (Number(a) || 0) + (Number(b) || 0);
+
+/** A row: the users of one day (active that day, or for the line everyone
+    seen in the window), and how many of them came back on each later day. */
 export class RetentionCohort {
   date = 0;
   users = 0;
@@ -37,20 +41,21 @@ export class RetentionCohort {
       a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
 
-  /** an API row `{ date, usersCount, days }`, `days[i]` back on day i + 1,
-      followed for `follow` days */
-  fromJSON(json: any, follow: number) {
+  /** `{ usersCount, uuidUsersCount, days, uuidDays }`, `days[i]` back on day
+      i + 1, followed for `follow` days from `date` */
+  fromJSON(json: any, date: number, follow: number) {
     const today = startOfDay(Date.now());
-    this.date = dayOf(json.date);
-    this.users = Number(json.usersCount) || 0;
-    const days: unknown[] = Array.isArray(json.days) ? json.days : [];
+    const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+    const days = list(json.days);
+    const uuidDays = list(json.uuidDays);
+    this.date = date;
+    this.users = both(json.usersCount, json.uuidUsersCount) ?? 0;
     this.back = [this.users];
     // past what the API followed ends the row; `null` is a day not over yet
-    for (let k = 1; k <= Math.min(follow, days.length); k++) {
-      const n = days[k - 1];
-      this.back.push(
-        n == null || addDays(this.date, k) > today ? null : Number(n) || 0,
-      );
+    const end = Math.min(follow, Math.max(days.length, uuidDays.length));
+    for (let k = 1; k <= end; k++) {
+      const n = both(days[k - 1], uuidDays[k - 1]);
+      this.back.push(n == null || addDays(date, k) > today ? null : n);
     }
     return this;
   }
@@ -67,20 +72,25 @@ export default class Retention {
   /** the first day the window starts on */
   start = 0;
   days: number = 7;
-  /** one per day from the start up to today; the first is the line */
+  /** the cohorts view: one per day from the start up to today; the line: one,
+      everyone seen in the window pooled on their own first day */
   cohorts: RetentionCohort[] = [];
 
-  /** `{ series: { [name]: rows } }`: the card's one series, followed `days`
-      days from `start`, the API's longer window cut to it */
+  /** `{ series: { [name]: rows or the line } }`: the card's one series,
+      followed `days` days from `start`, the API's longer window cut to it */
   fromJSON(json: any, { series, start, days }: RetentionQuery) {
     const bySeries = json?.series ?? {};
-    const rows: any[] =
-      (series ? bySeries[series] : undefined) ??
-      Object.values(bySeries)[0] ??
-      [];
+    const found =
+      (series ? bySeries[series] : undefined) ?? Object.values(bySeries)[0];
     const today = startOfDay(Date.now());
     this.start = start;
     this.days = days;
+    if (found && !Array.isArray(found)) {
+      const line = new RetentionCohort().fromJSON(found, start, days);
+      this.cohorts = line.users ? [line] : [];
+      return this;
+    }
+    const rows: any[] = found ?? [];
     this.cohorts = rows
       .filter((r) => r?.date)
       .map((r) => {
@@ -92,7 +102,9 @@ export default class Retention {
         return { r, date, off };
       })
       .filter(({ date, off }) => off >= 0 && off < days && date <= today)
-      .map(({ r, off }) => new RetentionCohort().fromJSON(r, days - off));
+      .map(({ r, date, off }) =>
+        new RetentionCohort().fromJSON(r, date, days - off),
+      );
     return this;
   }
 

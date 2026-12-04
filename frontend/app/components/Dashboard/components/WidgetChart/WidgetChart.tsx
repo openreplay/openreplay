@@ -815,7 +815,7 @@ function WidgetChart(props: Props) {
       return (
         <RetentionChart
           retention={data.retention}
-          view={viewType === 'table' ? 'cohorts' : 'lineChart'}
+          view={viewType === 'lineChart' ? 'lineChart' : 'cohorts'}
           inGrid={!props.isPreview}
           onDrill={onRetentionDrill}
           selected={dashboardStore.drillDatum?.key}

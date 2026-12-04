@@ -337,8 +337,8 @@ export default class Widget {
       }
 
       if (this.metricType === RETENTION) {
-        // the API takes the cohorts grid as a table view
-        this.viewType = json.viewType === 'table' ? 'table' : 'lineChart';
+        // the API reads any other view as the cohorts grid
+        this.viewType = json.viewType === 'lineChart' ? 'lineChart' : 'cohort';
       }
 
       if (this.metricType === FEATURE_USAGE) {

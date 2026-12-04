@@ -119,11 +119,11 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
                 'Each row is the unique users active that day. Each cell is the share of them back that many days later.',
               )
             : t(
-                'The {{users}} unique users first seen in the {{n}} days from {{day}}, and the share of them back each day after their first visit.',
+                'The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.',
                 {
                   users: first.users.toLocaleString(),
-                  n: retention.days,
-                  day: dayName(retention.start),
+                  from: dayName(retention.start),
+                  to: dayName(addDays(retention.start, retention.days)),
                 },
               )}
         </p>
