@@ -330,29 +330,6 @@
   height: 11px;
   border-radius: 50%;
 }
-.m-rep-s__legendbox {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-}
-.m-rep-s__legendbox .m-rep-s__legend.is-top {
-  margin: 0;
-}
-.m-rep-s__defs {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--m-content-muted);
-}
-.m-rep-s__defs b {
-  font-weight: 500;
-  color: var(--m-content-secondary);
-  margin-right: 6px;
-}
 .m-rep-s__eyebrow {
   display: flex;
   align-items: center;
