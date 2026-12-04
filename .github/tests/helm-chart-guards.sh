@@ -42,6 +42,26 @@ for c in databases openreplay; do
   expect_ok "c/$c templated vars.yaml" helm template $c $charts/$c -f $tmp/vars.yaml
 done
 
+# (i) leftover placeholders under minio.* only matter when minio is used.
+# External-S3 installs (minio off) never fill them; global.s3 still counts.
+ph='{{ randAlphaNum 20 }}'
+cat >$tmp/minio-ph.yaml <<EOF
+minio:
+  enabled: false
+  global:
+    minio:
+      accessKey: "$ph"
+      secretKey: "$ph"
+EOF
+printf 'global:\n  s3:\n    accessKey: "%s"\n' "$ph" >$tmp/s3-ph.yaml
+for c in databases openreplay; do
+  m="helm template $c $charts/$c -f $tmp/vars.yaml -f $tmp/minio-ph.yaml"
+  expect_ok "i/$c minio off ignores minio placeholders" $m
+  expect_fail "i/$c minio on keeps guard" "vars.yaml is not templated" $m --set minio.enabled=true
+  expect_fail "i/$c minio forceInit keeps guard" "vars.yaml is not templated" $m --set minio.forceInit=true
+  expect_fail "i/$c s3 placeholder still caught" "vars.yaml is not templated" $m -f $tmp/s3-ph.yaml
+done
+
 # (d) published package
 make -s -n -C $charts publish VERSION=$V DEST=$tmp/pkg 2>&1 |
   grep -q "helm push .* oci://public.ecr.aws/op3nr3play/helm" &&
