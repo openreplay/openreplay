@@ -226,7 +226,7 @@ const VIEW_TYPES = (
   [USER_PATH]: [],
   [RETENTION]: [
     { value: 'lineChart', label: t('Line'), icon: <ChartLine /> },
-    { value: 'cohorts', label: t('Cohorts'), icon: <Grid3x3 /> },
+    { value: 'table', label: t('Cohorts'), icon: <Grid3x3 /> },
   ],
   [FEATURE_USAGE]: [
     {

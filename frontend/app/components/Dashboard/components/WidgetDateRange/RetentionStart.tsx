@@ -81,7 +81,6 @@ function RetentionStart() {
         onChange={(v) => {
           dashboardStore.resetDrillDownFilter();
           metric.update({ retentionDays: Number(v) as RetentionDays });
-          metric.updateKey('hasChanged', true);
         }}
         options={RETENTION_DAYS.map((n) => ({
           value: String(n),

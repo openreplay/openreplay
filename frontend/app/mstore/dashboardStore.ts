@@ -5,7 +5,6 @@ import {
   HEATMAP,
   HEATMAP_CLICKS,
   HEATMAP_SCROLL_MAP,
-  RETENTION,
 } from '@/constants/card';
 import { CUSTOM_RANGE } from '@/dateRange';
 import { toast } from '@/ui/overlays/toast';
@@ -533,22 +532,17 @@ export default class DashboardStore {
         const data =
           isHeatmap && isSaved
             ? {}
-            : metric.metricType === RETENTION
-              ? await productCardsService.getRetention(
+            : metric.metricType === FEATURE_USAGE
+              ? await productCardsService.getFeatureUsage(
                   { ...metric.toJson(), ...params },
                   abortSignal,
                 )
-              : metric.metricType === FEATURE_USAGE
-                ? await productCardsService.getFeatureUsage(
-                    { ...metric.toJson(), ...params },
-                    abortSignal,
-                  )
-                : await metricService.getMetricChartData(
-                    metric,
-                    params,
-                    isSaved,
-                    abortSignal,
-                  );
+              : await metricService.getMetricChartData(
+                  metric,
+                  params,
+                  isSaved,
+                  abortSignal,
+                );
 
         if (isHeatmap && data.sessionId) {
           const sessionResp = await sessionStore.fetchSessionInfo(

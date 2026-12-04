@@ -52,8 +52,8 @@ import FilterItem from './filterItem';
 import FilterSeries from './filterSeries';
 import Retention, {
   type RetentionDays,
-  addDays,
   defaultFirstSeen,
+  utcDayOf,
 } from './retention';
 import { SessionsByRow } from './sessionsCardData';
 
@@ -143,7 +143,7 @@ export default class Widget {
   hideExcess?: boolean = true;
   /** retention: the day the cohort was first seen; like the period, not saved */
   firstSeen: number = defaultFirstSeen();
-  /** retention: how many days the cohort is followed */
+  /** retention: how many days the cohort is followed; not saved either */
   retentionDays: RetentionDays = 7;
 
   /** saved as the retired sunburst: its saved endpoint still answers with tree data */
@@ -337,8 +337,8 @@ export default class Widget {
       }
 
       if (this.metricType === RETENTION) {
-        this.viewType = json.viewType === 'cohorts' ? 'cohorts' : 'lineChart';
-        this.retentionDays = json.retentionDays === 14 ? 14 : 7;
+        // the API takes the cohorts grid as a table view
+        this.viewType = json.viewType === 'table' ? 'table' : 'lineChart';
       }
 
       if (this.metricType === FEATURE_USAGE) {
@@ -422,7 +422,7 @@ export default class Widget {
 
     if (this.metricType === RETENTION) {
       data.metricOf = 'userCount';
-      data.retentionDays = this.retentionDays;
+      data.metricFormat = 'userCount';
     }
 
     if (this.metricType === FEATURE_USAGE) {
@@ -431,11 +431,12 @@ export default class Widget {
     return data;
   }
 
-  /** retention: the first-seen day and the days it is followed */
+  /** retention: the first day and the days it is followed, in the API's UTC days */
   get retentionWindow() {
+    const start = utcDayOf(this.firstSeen);
     return {
-      startTimestamp: this.firstSeen,
-      endTimestamp: addDays(this.firstSeen, this.retentionDays + 1),
+      startTimestamp: start,
+      endTimestamp: start + (this.retentionDays + 1) * 86_400_000,
     };
   }
 
@@ -729,7 +730,11 @@ export default class Widget {
 
     if (this.metricType === RETENTION || this.metricType === FEATURE_USAGE) {
       if (this.metricType === RETENTION) {
-        _data.retention = new Retention().fromJSON(data);
+        _data.retention = new Retention().fromJSON(data, {
+          series: this.series[0]?.name,
+          start: this.firstSeen,
+          days: this.retentionDays,
+        });
       } else {
         _data.featureUsage = new FeatureUsage().fromJSON(data);
       }

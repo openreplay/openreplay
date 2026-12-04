@@ -10,11 +10,14 @@ export const startOfDay = (ms: number) =>
 export const addDays = (ms: number, n: number) =>
   DateTime.fromMillis(ms).plus({ days: n }).toMillis();
 export const isWeekend = (ms: number) => DateTime.fromMillis(ms).weekday >= 6;
-/** An API date ("2026-11-26") as the midnight starting it, in the app's timezone. */
+/** An API date ("2026-11-26", a UTC day) as that calendar day's midnight here */
 export const dayOf = (date: string) =>
   DateTime.fromISO(date).startOf('day').toMillis();
-/** "2026-11-26" */
-export const dateOf = (ms: number) => DateTime.fromMillis(ms).toISODate()!;
+/** The UTC midnight of the calendar day `ms` falls on here: the API counts UTC days */
+export const utcDayOf = (ms: number) =>
+  DateTime.fromISO(DateTime.fromMillis(ms).toISODate()!, {
+    zone: 'utc',
+  }).toMillis();
 /** A week ago: the latest start whose seven days are all known. */
 export const defaultFirstSeen = () => addDays(startOfDay(Date.now()), -7);
 
@@ -25,7 +28,7 @@ export const dayName = (ms: number) =>
 export const weekdayName = (ms: number) =>
   DateTime.fromMillis(ms).toFormat('ccc, LLL d');
 
-/** The users first seen on one day, and how many came back on each later day. */
+/** The users of one day, and how many of them came back on each later day. */
 export class RetentionCohort {
   date = 0;
   users = 0;
@@ -33,21 +36,18 @@ export class RetentionCohort {
       a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
 
-  /** one row: `{ off, date, people, cells: [{ k, onDay }] }` */
-  fromJSON(json: any, start: number, span: number) {
-    const off = Number(json?.off) || 0;
-    this.date = json?.date ? dayOf(json.date) : addDays(start, off);
-    this.users = Number(json?.people) || 0;
-    const cells = new Map<number, any>(
-      (Array.isArray(json?.cells) ? json.cells : []).map((c: any) => [
-        Number(c?.k),
-        c,
-      ]),
-    );
+  /** an API row `{ date, usersCount, days }`, `days[i]` back on day i + 1,
+      followed for `follow` days */
+  fromJSON(json: any, follow: number) {
+    const today = startOfDay(Date.now());
+    this.date = dayOf(json.date);
+    this.users = Number(json.usersCount) || 0;
+    const days: unknown[] = Array.isArray(json.days) ? json.days : [];
     this.back = [this.users];
-    for (let k = 1; k <= span - off; k++) {
-      const c = cells.get(k);
-      this.back.push(c ? Number(c.onDay ?? c.users) || 0 : null);
+    for (let k = 1; k <= follow; k++) {
+      this.back.push(
+        addDays(this.date, k) > today ? null : Number(days[k - 1]) || 0,
+      );
     }
     return this;
   }
@@ -61,21 +61,35 @@ export class RetentionCohort {
 }
 
 export default class Retention {
-  /** the first-seen day the window starts on */
+  /** the first day the window starts on */
   start = 0;
   days: number = 7;
-  /** one per first-seen day from the start up to today; the first is the line */
+  /** one per day from the start up to today; the first is the line */
   cohorts: RetentionCohort[] = [];
 
-  /** `{ start, days, groups }`; rows as the audit report's retention groups */
-  fromJSON(json: any) {
-    this.start = json?.start ? dayOf(json.start) : 0;
-    this.days = Number(json?.days) || 7;
-    this.cohorts = Array.isArray(json?.groups)
-      ? json.groups.map((g: any) =>
-          new RetentionCohort().fromJSON(g, this.start, this.days),
-        )
-      : [];
+  /** `{ series: { [name]: rows } }`: the card's one series, followed `days`
+      days from `start`, the API's longer window cut to it */
+  fromJSON(json: any, { series, start, days }: RetentionQuery) {
+    const bySeries = json?.series ?? {};
+    const rows: any[] =
+      (series ? bySeries[series] : undefined) ??
+      Object.values(bySeries)[0] ??
+      [];
+    const today = startOfDay(Date.now());
+    this.start = start;
+    this.days = days;
+    this.cohorts = rows
+      .filter((r) => r?.date)
+      .map((r) => {
+        const date = dayOf(r.date);
+        const off = Math.round(
+          DateTime.fromMillis(date).diff(DateTime.fromMillis(start), 'days')
+            .days,
+        );
+        return { r, date, off };
+      })
+      .filter(({ date, off }) => off >= 0 && off < days && date <= today)
+      .map(({ r, off }) => new RetentionCohort().fromJSON(r, days - off));
     return this;
   }
 
@@ -92,4 +106,11 @@ export default class Retention {
     );
     return all.length ? [Math.min(...all), Math.max(...all)] : [0, 0];
   }
+}
+
+export interface RetentionQuery {
+  /** the card's series name, the key of its rows */
+  series?: string;
+  start: number;
+  days: number;
 }

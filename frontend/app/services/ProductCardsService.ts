@@ -3,32 +3,16 @@ import {
   TOP_FEATURES,
   featureKindsOf,
 } from 'App/mstore/types/featureUsage';
-import {
-  addDays,
-  dateOf,
-  defaultFirstSeen,
-  isWeekend,
-  startOfDay,
-} from 'App/mstore/types/retention';
 
 import BaseService from './BaseService';
 
 /**
- * Chart data of the User retention and Feature usage cards. The API does not
- * serve either type yet: both answer from fixtures, in the shape the card
- * parsers (`Retention`, `FeatureUsage`) read, seeded by the definition so the
- * same card draws the same thing twice and a filter visibly moves it.
+ * Chart data of the Feature usage card. The API does not serve it yet: it
+ * answers from fixtures, in the shape `FeatureUsage` reads, seeded by the
+ * definition so the same card draws the same thing twice and a filter
+ * visibly moves it.
  */
 export default class ProductCardsService extends BaseService {
-  async getRetention(params: any, signal?: AbortSignal): Promise<any> {
-    await latency(signal);
-    const start = startOfDay(
-      Number(params.startTimestamp) || defaultFirstSeen(),
-    );
-    const days = Number(params.retentionDays) === 14 ? 14 : 7;
-    return retentionFixture(seedOf(params), start, days);
-  }
-
   async getFeatureUsage(params: any, signal?: AbortSignal): Promise<any> {
     await latency(signal);
     const seed = `${seedOf(params)}|${params.startTimestamp}|${params.endTimestamp}`;
@@ -61,93 +45,6 @@ const seedOf = (params: any) =>
       (s.filter?.filters ?? []).map((f: any) => [f.name, f.operator, f.value]),
     ),
   );
-
-const pct1 = (n: number, of: number) =>
-  of ? Math.round((n / of) * 1000) / 10 : 0;
-
-/** Falls off quickly, then holds; fewer people come back
-    on a weekend, and people first seen on a weekend come back less. */
-function retentionFixture(seed: string, start: number, days: number) {
-  const today = startOfDay(Date.now());
-  const scale = 0.82 + unit(`ret:scale:${seed}`) * 0.3;
-  const groups: {
-    off: number;
-    date: string;
-    people: number;
-    cells: {
-      k: number;
-      date: string;
-      users: number;
-      pct: number;
-      onDay: number;
-      onDayPct: number;
-    }[];
-  }[] = [];
-  for (let off = 0; off < days; off++) {
-    const date = addDays(start, off);
-    if (date > today) break;
-    const weekendGroup = isWeekend(date);
-    const u = unit(`ret:u:${seed}:${date}`);
-    const people = Math.round(
-      (weekendGroup ? 34 + u * 30 : 104 + u * 92) * scale,
-    );
-    const onDay: number[] = [];
-    for (let k = 1; k <= days - off; k++) {
-      const at = addDays(date, k);
-      if (at > today) break;
-      const base = 19 + 21 * Math.exp(-(k - 1) / 4.5);
-      const jitter = 0.84 + unit(`ret:j:${seed}:${date}:${k}`) * 0.32;
-      const pct =
-        base *
-        jitter *
-        scale *
-        (isWeekend(at) ? 0.46 : 1) *
-        (weekendGroup ? 0.42 : 1);
-      onDay.push(Math.round((people * Math.min(96, Math.max(1, pct))) / 100));
-    }
-    // back on day k or a later one: never below the day itself, never rising
-    const later: number[] = [];
-    for (let i = onDay.length - 1; i >= 0; i--) {
-      const next = later[i + 1] ?? 0;
-      later[i] = Math.min(
-        people,
-        Math.max(next, onDay[i] + Math.round(next * 0.4)),
-      );
-    }
-    groups.push({
-      off,
-      date: dateOf(date),
-      people,
-      cells: onDay.map((n, i) => ({
-        k: i + 1,
-        date: dateOf(addDays(date, i + 1)),
-        users: later[i],
-        pct: pct1(later[i], people),
-        onDay: n,
-        onDayPct: pct1(n, people),
-      })),
-    });
-  }
-  const first = groups[0];
-  return {
-    unit: 'day',
-    start: dateOf(start),
-    days,
-    users: first?.people ?? 0,
-    points: first
-      ? [
-          { k: 0, users: first.people, of: first.people, pct: 100 },
-          ...first.cells.map((c) => ({
-            k: c.k,
-            users: c.onDay,
-            of: first.people,
-            pct: c.onDayPct,
-          })),
-        ]
-      : [],
-    groups,
-  };
-}
 
 type Fixture = {
   label: string;
