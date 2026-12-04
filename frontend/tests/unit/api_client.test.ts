@@ -1,3 +1,6 @@
+/**
+ * @jest-environment-options {"url": "https://example.com/"}
+ */
 import APIClient from '../../app/api_client';
 import ENV from '../../env';
 
@@ -46,11 +49,6 @@ describe('APIClient URL Replacer Logic', () => {
     };
     Object.defineProperty(global, 'localStorage', {
       value: localStorageMock,
-      writable: true,
-    });
-
-    Object.defineProperty(window, 'location', {
-      value: { origin: 'https://example.com' },
       writable: true,
     });
   });
