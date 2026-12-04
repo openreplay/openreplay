@@ -1,4 +1,4 @@
-FROM openresty/openresty:1.27.1.2-alpine
+FROM openresty/openresty:1.31.9.1-alpine
 
 RUN apk add --no-cache curl
 
