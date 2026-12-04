@@ -186,6 +186,13 @@ export default class UserService extends BaseService {
     return this.updateClient(data);
   }
 
+  updateSettings(data: { weekend: number[] }) {
+    return this.client
+      .post('/users/settings', data)
+      .then((response: { json: () => any }) => response.json())
+      .then((response: { data: any }) => response.data || {});
+  }
+
   resendEmailVerification() {
     return this.client
       .post('/re-validate')

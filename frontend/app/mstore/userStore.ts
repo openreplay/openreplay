@@ -548,6 +548,27 @@ class UserStore {
 
   getJwt = () => this.jwt;
 
+  get weekend(): number[] {
+    return this.account.settings?.weekend ?? [6, 0];
+  }
+
+  /** Saves at once and rolls back if the server refuses. */
+  updateWeekend = async (weekend: number[]) => {
+    const prev = this.account.settings;
+    this.account.settings = { ...prev, weekend };
+    try {
+      const data = await userService.updateSettings({ weekend });
+      runInAction(() => {
+        if (data.settings) this.account.settings = data.settings;
+      });
+    } catch (e) {
+      runInAction(() => {
+        this.account.settings = prev;
+      });
+      throw e;
+    }
+  };
+
   updateAccount = async (params: any) => {
     runInAction(() => {
       this.loading = true;
