@@ -555,32 +555,41 @@ class UserStore {
   private weekendSeq = 0;
   private weekendQueue: Promise<void> = Promise.resolve();
   /** What the server holds while picks are waiting to be saved. */
-  private weekendSaved: number[] | null = null;
+  private weekendSaved: { owner: string; days: number[] } | null = null;
 
   /** Shows the pick at once; saves one at a time, only the latest pick, and
-   * goes back to the saved days if that save fails. */
+   * goes back to the saved days if that save fails. A pick is dropped once
+   * another account (or none) is signed in. */
   updateWeekend = (weekend: number[]): Promise<void> => {
     const seq = ++this.weekendSeq;
-    this.weekendSaved ??= this.weekend;
+    const owner = this.account.id;
+    if (this.weekendSaved?.owner !== owner) {
+      this.weekendSaved = { owner, days: this.weekend };
+    }
     this.account.settings = { ...this.account.settings, weekend };
+    const stale = () => seq !== this.weekendSeq || this.account.id !== owner;
 
     const save = this.weekendQueue.then(async () => {
-      if (seq !== this.weekendSeq) return;
+      if (stale()) return;
       try {
         const data = await userService.updateSettings({ weekend });
         runInAction(() => {
-          this.weekendSaved = data.settings?.weekend ?? weekend;
+          if (this.account.id !== owner) return;
+          this.weekendSaved = {
+            owner,
+            days: data.settings?.weekend ?? weekend,
+          };
           if (seq === this.weekendSeq && data.settings) {
             this.account.settings = data.settings;
           }
         });
       } catch (e) {
-        if (seq !== this.weekendSeq) return;
+        if (stale()) return;
         runInAction(() => {
           if (this.weekendSaved) {
             this.account.settings = {
               ...this.account.settings,
-              weekend: this.weekendSaved,
+              weekend: this.weekendSaved.days,
             };
           }
         });

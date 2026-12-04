@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import userStore from '../../app/mstore/userStore';
 import { userService } from '../../app/services';
+import Account from '../../app/types/account';
 
 jest.mock('../../app/services', () => ({
   userService: { updateSettings: jest.fn() },
@@ -25,7 +26,10 @@ const reply = (weekend: number[]) => ({ settings: { modules: [], weekend } });
 describe('userStore.updateWeekend', () => {
   beforeEach(() => {
     updateSettings.mockReset();
-    userStore.account.settings = { modules: [], weekend: [6, 0] };
+    userStore.account = new Account({
+      id: 'a',
+      settings: { modules: [], weekend: [6, 0] },
+    });
   });
 
   it('sends one save at a time and only the latest of the queued picks', async () => {
@@ -98,5 +102,27 @@ describe('userStore.updateWeekend', () => {
     updateSettings.mockRejectedValueOnce(new Error('400'));
     await expect(userStore.updateWeekend([1, 2])).rejects.toThrow('400');
     expect(userStore.weekend).toEqual([6, 0]);
+  });
+
+  it('drops waiting picks once another account signs in', async () => {
+    const first = deferred();
+    updateSettings.mockReturnValueOnce(first.promise);
+
+    const a = userStore.updateWeekend([0, 3]);
+    await flush();
+    const b = userStore.updateWeekend([3, 4]);
+    userStore.account = new Account({
+      id: 'b',
+      settings: { modules: [], weekend: [5, 6] },
+    });
+
+    first.resolve(reply([0, 3]));
+    await Promise.all([a, b]);
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(userStore.weekend).toEqual([5, 6]);
+
+    updateSettings.mockRejectedValueOnce(new Error('400'));
+    await expect(userStore.updateWeekend([1, 2])).rejects.toThrow('400');
+    expect(userStore.weekend).toEqual([5, 6]);
   });
 });
