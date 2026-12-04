@@ -17,6 +17,11 @@ The same file is used by the openreplay and databases charts.
 {{- if not .Values.fromVersion -}}
 {{- fail (printf "\n\n[vars.yaml REQUIRED] Install this chart with a templated vars.yaml:%s" $help) -}}
 {{- end -}}
-{{- if contains "randAlphaNum" (toYaml .Values) -}}
+{{- /* minio.* placeholders are dead config when minio is unused (external S3) */ -}}
+{{- $vals := .Values.AsMap -}}
+{{- if not (or (dig "minio" "enabled" false $vals) (dig "minio" "forceInit" false $vals)) -}}
+{{- $vals = omit $vals "minio" -}}
+{{- end -}}
+{{- if contains "randAlphaNum" (toYaml $vals) -}}
 {{- fail (printf "\n\n[vars.yaml is not templated] Secrets still contain {{ randAlphaNum }} placeholders. Run:%s" $help) -}}
 {{- end -}}
