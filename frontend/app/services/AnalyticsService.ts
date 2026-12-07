@@ -1,5 +1,9 @@
-import BaseService from 'App/services/BaseService';
 import { Filter } from '@/mstore/types/filterConstants';
+
+import BaseService from 'App/services/BaseService';
+
+const userPath = (userId: string) =>
+  `/PROJECT_ID/users/${encodeURIComponent(userId)}`;
 
 export interface EventsPayload {
   filters: Filter[];
@@ -163,7 +167,7 @@ export default class AnalyticsService extends BaseService {
   };
 
   getUser = async (userId: string): Promise<UserResp> => {
-    const r = await this.client.get(`/PROJECT_ID/users/${userId}`);
+    const r = await this.client.get(userPath(userId));
     const { data } = await r.json();
     return data;
   };
@@ -172,16 +176,13 @@ export default class AnalyticsService extends BaseService {
     userId: string,
     payload: ActivityPayload,
   ): Promise<EventsResponse> => {
-    const r = await this.client.post(
-      `/PROJECT_ID/users/${userId}/activity`,
-      payload,
-    );
+    const r = await this.client.post(`${userPath(userId)}/activity`, payload);
     const { data } = await r.json();
     return data;
   };
 
   deleteUser = async (userId: string): Promise<void> => {
-    await this.client.delete(`/PROJECT_ID/users/${userId}`);
+    await this.client.delete(userPath(userId));
   };
 
   updateUser = async (
@@ -189,6 +190,6 @@ export default class AnalyticsService extends BaseService {
     /** can be partial user data */
     user: Partial<UserResp>,
   ): Promise<void> => {
-    await this.client.put(`/PROJECT_ID/users/${userId}`, user);
+    await this.client.put(userPath(userId), user);
   };
 }
