@@ -77,14 +77,14 @@ function startCall(socket, agentID) {
         "timestamp": tsNow,
     });
     // Save uniq eventID to cache
-    cache.set(`${socket.handshake.query.sessId}_call`, eventID);
+    cache.set(`${socket.handshake.query.sessId}_${agentID}_call`, eventID);
     // Debug logs
     logger.debug(`s_call_started, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
 }
 
 function endCall(socket, agentID) {
     const tsNow = +new Date();
-    const eventID = cache.get(`${socket.handshake.query.sessId}_call`);
+    const eventID = cache.get(`${socket.handshake.query.sessId}_${agentID}_call`);
     if (eventID === undefined) {
         logger.debug(`have to skip s_call_ended, no eventID in the cache, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
         return
@@ -98,7 +98,7 @@ function endCall(socket, agentID) {
         "event_state": "end",
         "timestamp": tsNow,
     });
-    cache.delete(`${socket.handshake.query.sessId}_call`)
+    cache.delete(`${socket.handshake.query.sessId}_${agentID}_call`)
     // Debug logs
     logger.debug(`s_call_ended, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
 }
@@ -115,14 +115,14 @@ function startControl(socket, agentID) {
         "event_state": "start",
         "timestamp": tsNow,
     });
-    cache.set(`${socket.handshake.query.sessId}_control`, eventID)
+    cache.set(`${socket.handshake.query.sessId}_${agentID}_control`, eventID)
     // Debug logs
     logger.debug(`s_control_started, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${+new Date()}`);
 }
 
 function endControl(socket, agentID) {
     const tsNow = +new Date();
-    const eventID = cache.get(`${socket.handshake.query.sessId}_control`);
+    const eventID = cache.get(`${socket.handshake.query.sessId}_${agentID}_control`);
     if (eventID === undefined) {
         logger.debug(`have to skip s_control_ended, no eventID in the cache, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
         return
@@ -136,7 +136,7 @@ function endControl(socket, agentID) {
         "event_state": "end",
         "timestamp": tsNow,
     });
-    cache.delete(`${socket.handshake.query.sessId}_control`)
+    cache.delete(`${socket.handshake.query.sessId}_${agentID}_control`)
     // Debug logs
     logger.debug(`s_control_ended, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${+new Date()}`);
 }
@@ -153,14 +153,14 @@ function startRecord(socket, agentID) {
         "event_state": "start",
         "timestamp": tsNow,
     });
-    cache.set(`${socket.handshake.query.sessId}_record`, eventID)
+    cache.set(`${socket.handshake.query.sessId}_${agentID}_record`, eventID)
     // Debug logs
     logger.debug(`s_recording_started, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${+new Date()}`);
 }
 
 function endRecord(socket, agentID) {
     const tsNow = +new Date();
-    const eventID = cache.get(`${socket.handshake.query.sessId}_record`);
+    const eventID = cache.get(`${socket.handshake.query.sessId}_${agentID}_record`);
     if (eventID === undefined) {
         logger.debug(`have to skip s_recording_ended, no eventID in the cache, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${tsNow}`);
         return
@@ -174,7 +174,7 @@ function endRecord(socket, agentID) {
         "event_state": "end",
         "timestamp": tsNow,
     });
-    cache.delete(`${socket.handshake.query.sessId}_record`)
+    cache.delete(`${socket.handshake.query.sessId}_${agentID}_record`)
     // Debug logs
     logger.debug(`s_recording_ended, agentID: ${agentID}, sessID: ${socket.handshake.query.sessId}, projID: ${socket.handshake.query.projectId}, time: ${+new Date()}`);
 }
