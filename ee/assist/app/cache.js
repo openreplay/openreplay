@@ -2,6 +2,7 @@ const {logger} = require('./logger');
 const Redis = require("ioredis");
 const crypto = require("crypto");
 const { Mutex } = require("async-mutex");
+const {IDENTITIES} = require('./assist');
 
 const REDIS_URL = process.env.REDIS_URL || "localhost:6379";
 const redisClient = new Redis(REDIS_URL);
@@ -70,6 +71,16 @@ const removeSession = async function (sessionID) {
     });
 }
 
+const missingSessions = async function (pipeline, batch) {
+    try {
+        const results = await pipeline.exec();
+        return batch.filter((_, i) => !results?.[i] || results[i][0] || results[i][1] === 0);
+    } catch (error) {
+        logger.error(`Redis pipeline error: ${error}`);
+        return batch;
+    }
+}
+
 const updateNodeCache = async function (io) {
     logger.debug('Background refresh triggered');
     try {
@@ -83,15 +94,13 @@ const updateNodeCache = async function (io) {
         let toDelete = [];
         await mutex.runExclusive(() => {
             result.forEach((socket) => {
-                if (socket.handshake.query.sessId) {
-                    const sessID = socket.handshake.query.sessId;
-                    if (sessionIDs.has(sessID)) {
-                        return;
-                    }
-                    sessionIDs.add(sessID);
-                    if (localCache.addedSessions.has(sessID)) {
-                        toAdd.set(sessID, socket.handshake.query.sessionInfo);
-                    }
+                const sessID = socket.handshake.query.sessId;
+                if (!sessID) {
+                    return;
+                }
+                sessionIDs.add(sessID);
+                if (socket.handshake.query.identity === IDENTITIES.session && localCache.addedSessions.has(sessID) && !toAdd.has(sessID)) {
+                    toAdd.set(sessID, socket.handshake.query.sessionInfo);
                 }
             });
             toUpdate = [...localCache.updatedSessions];
@@ -124,7 +133,10 @@ const updateNodeCache = async function (io) {
             for (const sessionID of batch) {
                 pipeline.expire(`assist:online_sessions:${sessionID}`, pingInterval);
             }
-            await pipeline.exec();
+            const missing = await missingSessions(pipeline, batch);
+            if (missing.length > 0) {
+                await mutex.runExclusive(() => missing.forEach((sessionID) => localCache.addedSessions.add(sessionID)));
+            }
         }
         logger.info(`step 2 (toRenew) complete: ${(performance.now() - currStepTs).toFixed(2)}ms, ${toRenew.length} sockets`);
         currStepTs = performance.now();
