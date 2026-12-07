@@ -84,6 +84,16 @@ describe('Session', () => {
     expect(session.getInfo().userID).toBe('u1')
   })
 
+  test('replaces slashes in the user id', () => {
+    const callback = jest.fn()
+    session.attachUpdateCallback(callback)
+    session.setUserID('org/team/42')
+    expect(callback).toHaveBeenLastCalledWith({ userID: 'org_team_42' })
+    session.assign({ userID: 'a/b', timestamp: 5 })
+    expect(callback).toHaveBeenLastCalledWith({ userID: 'a_b', timestamp: 5 })
+    expect(session.getInfo().userID).toBe('a_b')
+  })
+
   test('increments page number and stores it', () => {
     store.pageno_key = '2'
     expect(session.incPageNo()).toEqual(3)

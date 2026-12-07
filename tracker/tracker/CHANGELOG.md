@@ -1,5 +1,6 @@
 ## 20.0.0
 
+- user ids from `setUserID()` / `identify()`, `start({ userID })` and `analytics.identify()` are sent with each `/` replaced by `_`: the People API takes the id as a URL path segment, where a slash can't pass
 - web-vitals 6: no extra CLS of 0 after a back/forward cache restore, INP memory leak fixes; same metrics and browser support
 - batches are encoded ~3.5x faster in the worker (short ASCII strings written directly, others via `TextEncoder.encodeInto` into the batch buffer, bitwise varints); the bytes sent are unchanged
 - SVG sprites: a sprite file is fetched once and shared by every `<use>` pointing at it (others waited on a 100 ms poll); a `<use>` with both `href` and `xlink:href` records `href`, as browsers render it; a hidden `<use>` gets no copy of its symbol
