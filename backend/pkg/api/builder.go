@@ -274,7 +274,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
-	chartsService, err := charts.New(log, chconn, chSessionFactory, segmentsService)
+	chartsService, err := charts.New(log, chconn, chSessionFactory, segmentsService, tagAdminService)
 	if err != nil {
 		return nil, err
 	}
