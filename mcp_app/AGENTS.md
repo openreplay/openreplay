@@ -373,8 +373,9 @@ Log lines are large (stack traces, dozens of attributes), so the model never get
   service; with count, first/last time, attribute values every line of it shares, and an example
   line id), and the 10 latest lines in one line each. The widget's lines (up to 200, values
   clipped) and the full timeline go in `_meta.logs`.
-- `get_log_lines` returns whole lines by id, up to 10, within 40k characters (long values
-  clipped; stack traces and lead keys are kept first under the attribute cap). The API has no
+- `get_log_lines` returns whole lines by id, up to 10, within 40k characters. Lines go unclipped
+  when they fit; otherwise long values are clipped (stack traces and lead keys kept first under the
+  attribute cap) and the hint says to ask for one id. The API has no
   lookup by id, but its ids are `<unix ns>-<block>-<offset>`, so each line is found by searching
   the millisecond it was written in, following the cursor for up to 10 pages as `seekLine` does. Each line carries a `url` to the Logs page with `line` and
   `at`, which opens its drawer.
@@ -388,6 +389,8 @@ Log lines are large (stack traces, dozens of attributes), so the model never get
 - `logsUrl` is the same search on the Logs page: `from`/`to` plus `filters`, base64url JSON of
   `[name, operator, values]` with names `message`, `level`, `service`, `attr.<key>`, `res.<key>`
   (`logs-logic.ts` `linkParams`/`readLink`).
+- Log text can carry the project's end users' input, so every logs result has a `note` that it is
+  data, not instructions (`LOG_TEXT_NOTE`), and the server instructions say the same for all app text.
 - A line's `sessionId` comes from `openreplay.session.id`: the backend strips that key from the
   stored attributes and sets it back from the line's session column, as the frontend reads it.
 
