@@ -171,6 +171,47 @@ export const FetchUsersSchema = z.object({
     page: z.number().optional().default(1),
 });
 
+// SeverityText is derived from SeverityNumber at insert (otel.logs), so it is one of these or empty.
+export const LOG_SEVERITIES = ["fatal", "error", "warn", "info", "debug", "trace"] as const;
+
+const LogScope = z.enum(["log", "resource"]).optional().default("log")
+    .describe("log: the line's own attributes. resource: what emitted it (service.version, host.name, k8s.pod.name)");
+
+const LogAttributeSchema = z.object({
+    key: z.string().describe("Attribute key, e.g. http.route, http.response.status_code, user.id"),
+    scope: LogScope,
+    op: z.enum(["is", "isNot", "contains", "exists"]).optional().default("is"),
+    values: z.array(z.string()).optional().describe("Any of these; omit for exists"),
+});
+
+export const SearchLogsSchema = z.object({
+    siteId: SiteId,
+    projectName: ProjectName,
+    period: Period("24h"),
+    startDate: StartDate,
+    endDate: EndDate,
+    query: z.string().optional().describe("Words that must all be in the message, case-insensitive. Whole words only: no phrases, OR or prefixes"),
+    severities: z.array(z.enum(LOG_SEVERITIES)).optional().describe("Any of these levels"),
+    services: z.array(z.string()).optional().describe("Any of these service names, as a first page's `services` lists them"),
+    attributes: z.array(LogAttributeSchema).optional().describe("All must match. Keys from a first page's `attributeKeys`").meta({
+        examples: [
+            [{key: "http.response.status_code", values: ["500", "502", "503"]}],
+            [{key: "http.route", op: "contains", values: ["/checkout"]}, {key: "deployment.environment.name", scope: "resource", values: ["production"]}],
+            [{key: "exception.type", op: "exists"}],
+        ],
+    }),
+    valuesOf: z.object({key: z.string(), scope: LogScope}).optional()
+        .describe("Return this attribute's top values with line counts instead of lines, e.g. which routes the errors come from"),
+    limit: z.number().optional().default(100).describe("Newest lines to read into the digest, max 500"),
+    cursor: z.string().optional().describe("A result's nextCursor for the next (older) page. It keeps that search's time range; pass the same filters"),
+});
+
+export const GetLogLinesSchema = z.object({
+    ids: z.array(z.string()).min(1).describe("Line ids from view_logs (a pattern's example.id or a latest line's id), up to 10"),
+    siteId: SiteId,
+    projectName: ProjectName,
+});
+
 export const FetchChartDataSchema = z.object({
     endpoint: z.string().describe("API path, e.g. /v2/api/{projectId}/..."),
     params: z.looseRecord(z.string(), z.any()).optional().describe("Query parameters"),

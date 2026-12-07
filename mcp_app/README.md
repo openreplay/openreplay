@@ -132,6 +132,7 @@ These render a view alongside the result.
 | `view_web_vitals` | Core Web Vitals cards + percentile table |
 | `view_table_chart` | Ranked bars (top pages, browsers, countries…) |
 | `view_funnel` | Step-by-step conversion funnel |
+| `view_logs` | Backend logs (OpenTelemetry): the model gets counts and message patterns, the widget the lines |
 | `view_session_replay` | Interactive replay with DOM reconstruction |
 
 ### Server tools
@@ -148,6 +149,7 @@ These render a view alongside the result.
 | `get_available_filters` | Filter catalog for a project |
 | `get_session_details` | Session summary, errors and issues with times, event timeline |
 | `fetch_events` / `fetch_users` | Data-management queries |
+| `get_log_lines` | Full log lines by id (attributes, stack traces) |
 | `fetch_chart_data` | Generic `/cards/try` proxy |
 | `search_docs` | Search the OpenReplay documentation index |
 

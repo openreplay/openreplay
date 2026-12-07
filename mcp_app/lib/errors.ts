@@ -119,7 +119,9 @@ function describeApiError(err: ApiError): ErrorInfo {
         return {
             type: "error", code: "bad_request", isAuthError: false,
             error: `OpenReplay rejected the query${said || " (no reason given)"}.`,
-            nextStep: "Fix the arguments and retry. Filter and property names must come from get_available_filters.",
+            nextStep: endpoint.includes("/logs/")
+                ? "Fix the argument the error names and retry."
+                : "Fix the arguments and retry. Filter and property names must come from get_available_filters.",
         };
     }
     if (status === 402) {

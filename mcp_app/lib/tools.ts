@@ -24,6 +24,8 @@ import {
   ProjectSchema,
   FetchEventsSchema,
   FetchUsersSchema,
+  SearchLogsSchema,
+  GetLogLinesSchema,
   SearchDocsSchema,
   RefreshReplayUrlsSchema,
   FetchUrlSchema,
@@ -36,6 +38,7 @@ import {
   GetSmartTestRunSchema,
   TriggerSmartTestRunSchema,
 } from "./schemas.js";
+import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues, TOP_VALUE_CHARS, LOG_TEXT_NOTE } from "./logs.js";
 import { fetchSmartIssues, fetchSmartIssue, fetchSmartTests, fetchSmartTest, fetchSmartTestRuns, fetchSmartTestRun, triggerSmartTestRun } from "./agents.js";
 
 // Format timestamp for chart x-axis labels based on time range
@@ -791,6 +794,104 @@ export function registerUITools(server: McpServer, resourceUri: string) {
 
   registerAppTool(
     server,
+    "view_logs",
+    {
+      title: "Logs",
+      annotations: readOnly,
+      description:
+        "Search backend logs (the OpenTelemetry log lines the user's services send to OpenReplay) and show them in a list " +
+        "the user can expand. Returns a digest, not raw lines: counts per level and where errors peak, the newest lines' " +
+        "messages grouped into patterns (with count, service and an example line id), the latest lines in one line each, " +
+        "and the services and attribute keys seen, to filter on. Full lines (attributes, stack traces) come from " +
+        "get_log_lines with those ids. `query` words must all be in the message; severities, services and attributes " +
+        "narrow it. `valuesOf` returns an attribute's top values instead. Last 24 hours by default, 30 days at most. " +
+        "e.g. checkout errors: severities ['error','fatal'], services ['checkout']; where they come from: the same with " +
+        "valuesOf {key:'http.route'}.",
+      inputSchema: SearchLogsSchema,
+      _meta: ui(),
+    },
+    guard(async (args) => {
+      const siteId = await resolveSiteId(args);
+      const warnings: string[] = [];
+      const paged = args.cursor ? unpackCursor(args.cursor) : null;
+      const filter = buildLogsFilter(args, paged ?? rangeOf(args, DAY_MS), warnings);
+      const head = {
+        siteId,
+        project: projectName(siteId),
+        ...describeRange({ startTs: filter.startTime, endTs: filter.endTime }),
+      };
+      const logsUrl = logsPageUrl(siteId, filter);
+
+      if (args.valuesOf) {
+        const { key, scope } = args.valuesOf;
+        const data = await fetchLogValues(siteId, filter, scope, key);
+        const values = topValues(data);
+        return jsonResult({
+          type: "log_values",
+          ...head, key, scope,
+          ...(data?.sampled ? { countsSampled: true } : {}),
+          ...withWarnings(warnings),
+          values,
+          ...(values.some((v) => v.clipped)
+            ? { hint: `Values with clipped: true are their first ${TOP_VALUE_CHARS} characters: filter on them with op contains, not is.` }
+            : {}),
+          note: LOG_TEXT_NOTE,
+          logsUrl,
+        });
+      }
+
+      const limit = Math.min(Math.max(Math.floor(args.limit || 100), 1), 500);
+      const firstPage = !args.cursor;
+      const extra = (what: string, load: () => Promise<any>) =>
+        firstPage
+          ? load().catch((err) => {
+              warnings.push(`${what} unavailable: ${describeError(err).error}`);
+              return null;
+            })
+          : null;
+      const [page, histogram, facets] = await Promise.all([
+        searchLogs(siteId, filter, limit, paged?.cursor ?? args.cursor),
+        extra("Counts", () => fetchLogsHistogram(siteId, filter)),
+        extra("Services and keys", () => fetchLogsFacets(siteId, filter)),
+      ]);
+
+      const counts = histogram ? summarizeHistogram(histogram) : null;
+      const filtered = Boolean(filter.query || filter.services || filter.severities || filter.attributes);
+      const hint = page.logs.length > 0
+        ? undefined
+        : !firstPage
+          ? "No older lines."
+          : filtered
+            ? "Nothing matched. Widen the period (up to 30d) or loosen the filters before concluding."
+            : "No log lines in this range. Widen the period (up to 30d); if it stays empty, this project receives no OpenTelemetry logs.";
+      const widget = widgetLines(page.logs);
+
+      return jsonResult(
+        {
+          type: "logs",
+          ...head,
+          ...(counts ? {
+            total: counts.total,
+            levels: counts.levels,
+            ...(counts.errorPeaks ? { errorPeaks: counts.errorPeaks } : {}),
+            ...(counts.busiest ? { busiest: counts.busiest, bucket: counts.step } : {}),
+          } : {}),
+          returned: page.logs.length,
+          ...(page.nextCursor ? { nextCursor: packCursor(page.nextCursor, filter) } : {}),
+          ...(hint ? { hint } : {}),
+          ...withWarnings(warnings),
+          ...(facets ? summarizeFacets(facets) : {}),
+          ...digestLogs(page.logs),
+          note: LOG_TEXT_NOTE,
+          logsUrl,
+        },
+        { logs: { lines: widget.lines, resource: widget.resource, timeline: counts?.timeline, ...(firstPage ? {} : { older: true }) } },
+      );
+    })
+  );
+
+  registerAppTool(
+    server,
     "view_session_replay",
     {
       title: "OpenReplay Session Replay",
@@ -1513,6 +1614,47 @@ export function registerInternalTools(server: McpServer) {
       return jsonResult({
         siteId, ...describeRange(range), total: data?.total ?? 0, page, limit,
         users: data?.users ?? [],
+      });
+    })
+  );
+
+  server.registerTool(
+    "get_log_lines",
+    {
+      title: "Log Lines",
+      annotations: readOnly,
+      description:
+        "Full log lines by id, as view_logs returns them in its patterns and latest lines: the message, attributes and " +
+        "stack traces, what emitted the line (service, version, host, pod), the trace id, and a link that opens the line " +
+        "in OpenReplay. Lines come whole when they fit in about 40k characters; otherwise long values are clipped. " +
+        "Up to 10 ids per call.",
+      inputSchema: GetLogLinesSchema,
+    },
+    guard(async (args) => {
+      const siteId = await resolveSiteId(args);
+      const ids = [...new Set(args.ids)];
+      if (ids.length > MAX_LINE_IDS) {
+        throw new UsageError(`At most ${MAX_LINE_IDS} ids per call.`, "Ask for the lines that matter in a few calls.");
+      }
+      const { logs, missing } = await fetchLogLines(siteId, ids);
+      const { lines, clipped } = detailLines(logs);
+      const notIncluded = logs.slice(lines.length).map((l) => l.id);
+      const hints = [
+        ...(missing.length ? ["notFound lines are gone (retention) or their ids were changed: pass ids exactly as view_logs returned them."] : []),
+        ...(notIncluded.length ? ["notIncluded lines didn't fit: ask for them in another call."] : []),
+        ...(clipped ? [lines.length > 1
+          ? "Long values (…) were clipped to fit: ask for one id to read that line whole."
+          : "This line is too long to send whole, so long values (…) were clipped: its url opens it whole in OpenReplay."] : []),
+      ];
+      return jsonResult({
+        siteId,
+        project: projectName(siteId),
+        returned: lines.length,
+        ...(missing.length ? { notFound: missing } : {}),
+        ...(notIncluded.length ? { notIncluded } : {}),
+        ...(hints.length ? { hint: hints.join(" ") } : {}),
+        note: LOG_TEXT_NOTE,
+        lines: lines.map((l) => ({ ...l, url: lineUrl(siteId, l.id, l.time) })),
       });
     })
   );

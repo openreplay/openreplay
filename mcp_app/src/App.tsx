@@ -7,6 +7,7 @@ import SankeyView from './components/SankeyView';
 import WebVitalsView from './components/WebVitalsView';
 import TableChartView from './components/TableChartView';
 import FunnelView from './components/FunnelView';
+import LogsView from './components/LogsView';
 import SessionReplayView from './components/SessionReplayView';
 import ErrorView, { type LoginState } from './components/ErrorView';
 import IdleView from './components/IdleView';
@@ -295,6 +296,10 @@ function App() {
 
         {state.currentView === 'funnel' && state.funnelData && (
           <FunnelView data={state.funnelData} />
+        )}
+
+        {state.currentView === 'logs' && state.logsData && (
+          <LogsView data={state.logsData} onOpenLink={openLink} />
         )}
 
         {state.currentView === 'session_replay' && state.replayData && (
