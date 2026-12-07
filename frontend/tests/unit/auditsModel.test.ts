@@ -337,10 +337,8 @@ describe('AuditItem', () => {
   it('tracks status', () => {
     const queued = new AuditItem(audit());
     expect(queued.isActive).toBe(true);
-    expect(queued.canRerun).toBe(false);
     const ready = new AuditItem(audit({ status: 'ready', progress: 99 }));
     expect(ready.progress).toBe(100);
-    expect(ready.canRerun).toBe(true);
   });
 });
 

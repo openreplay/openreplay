@@ -97,16 +97,6 @@ export function cancelAudit(
     .then(toJson<Audit>);
 }
 
-/** Creates a new audit from the original's config; the original is untouched. */
-export function rerunAudit(
-  projectId: string | number,
-  auditId: string,
-): Promise<Audit> {
-  return client
-    .post(`${base(projectId)}/${auditId}/rerun`, {})
-    .then(toJson<Audit>);
-}
-
 /** 409 until the audit is ready. */
 export function getReport(
   projectId: string | number,
