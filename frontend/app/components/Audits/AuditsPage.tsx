@@ -25,7 +25,6 @@ import { ListFooter } from '@/ui/layout/ListFooter';
 import { PageCard } from '@/ui/layout/PageCard';
 import { setRowsPerPage, useRowsPerPage } from '@/ui/layout/rows-per-page';
 import { ConfirmDialog } from '@/ui/overlays/ConfirmDialog';
-import { RenameDialog } from '@/ui/overlays/RenameDialog';
 import { useToast } from '@/ui/overlays/toast';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { LAST_30_DAYS } from 'Types/app/period';
@@ -34,10 +33,8 @@ import {
   Download,
   Link2,
   MoreHorizontal,
-  Pencil,
   Plus,
   Presentation,
-  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
@@ -71,8 +68,6 @@ import {
   useDeleteAudit,
   useOpenArtifact,
   useProjectId,
-  useRenameAudit,
-  useRerunAudit,
 } from './queries';
 import { type AuditFilterKey, auditsUi as ui } from './store';
 
@@ -147,14 +142,11 @@ function AuditsPage() {
   }, [legacyId]);
   const [creating, setCreating] = React.useState(false);
   const [draftKey, setDraftKey] = React.useState(0);
-  const [renaming, setRenaming] = React.useState<AuditItem | null>(null);
   const [deleting, setDeleting] = React.useState<AuditItem | null>(null);
   const [cancelling, setCancelling] = React.useState<AuditItem | null>(null);
 
-  const rename = useRenameAudit();
   const remove = useDeleteAudit();
   const cancel = useCancelAudit();
-  const rerun = useRerunAudit();
   const artifact = useOpenArtifact();
   const failed = (e: unknown) =>
     toast.error(e instanceof Error ? e.message : t('Something went wrong.'));
@@ -200,16 +192,6 @@ function AuditsPage() {
   const copyLink = (a: AuditItem) =>
     void copyWithToast(reportLink(projectId, a.id), t('Link copied'));
 
-  const doRerun = (a: AuditItem) =>
-    rerun.mutate(a.id, {
-      onSuccess: () => {
-        ui.showAll();
-        setQuery('');
-        toast.success(t('Audit started again, ready in a few minutes'));
-      },
-      onError: failed,
-    });
-
   const rowMenu = (a: AuditItem): MenuItem[] => {
     const items: MenuItem[] = [];
     if (a.isReady)
@@ -218,20 +200,6 @@ function AuditsPage() {
         icon: <Presentation size={13} />,
         label: t('Open report'),
         onClick: () => openReport(a),
-      });
-    if (a.canEdit)
-      items.push({
-        key: 'rename',
-        icon: <Pencil size={13} />,
-        label: t('Rename'),
-        onClick: () => setRenaming(a),
-      });
-    if (a.canRerun)
-      items.push({
-        key: 'rerun',
-        icon: <RotateCcw size={13} />,
-        label: t('Run again'),
-        onClick: () => doRerun(a),
       });
     if (a.isActive && a.canEdit)
       items.push({
@@ -619,17 +587,6 @@ function AuditsPage() {
           setQuery('');
         }}
       />
-      <RenameDialog
-        open={renaming != null}
-        title={t('Rename audit')}
-        value={renaming?.name ?? ''}
-        onCancel={() => setRenaming(null)}
-        onOk={(name) => {
-          if (renaming)
-            rename.mutate({ auditId: renaming.id, name }, { onError: failed });
-          setRenaming(null);
-        }}
-      />
       <ConfirmDialog
         open={deleting != null}
         title={t('Delete this audit?')}
@@ -666,12 +623,9 @@ function AuditsPage() {
           setCancelling(null);
         }}
       >
-        {t(
-          '“{{name}}” stops and makes no report. You can run it again later.',
-          {
-            name: cancelling?.name,
-          },
-        )}
+        {t('“{{name}}” stops and makes no report.', {
+          name: cancelling?.name,
+        })}
       </ConfirmDialog>
     </PageCard>
   );

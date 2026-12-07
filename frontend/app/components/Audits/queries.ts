@@ -252,20 +252,6 @@ export function useCreateAudit() {
   });
 }
 
-export function useRenameAudit() {
-  const projectId = useProjectId();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ auditId, name }: { auditId: string; name: string }) =>
-      api.patchAudit(projectId, auditId, { name }),
-    onSuccess: (audit) => {
-      replaceAudit(queryClient, projectId, audit);
-      // the name decides search matches and name order
-      void invalidateLists(queryClient, projectId);
-    },
-  });
-}
-
 export function useCancelAudit() {
   const projectId = useProjectId();
   const queryClient = useQueryClient();
@@ -273,18 +259,6 @@ export function useCancelAudit() {
     mutationFn: (auditId: string) => api.cancelAudit(projectId, auditId),
     onSuccess: (audit) => {
       replaceAudit(queryClient, projectId, audit);
-      void invalidateLists(queryClient, projectId);
-    },
-  });
-}
-
-export function useRerunAudit() {
-  const projectId = useProjectId();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (auditId: string) => api.rerunAudit(projectId, auditId),
-    onSuccess: (audit) => {
-      prependAudit(queryClient, projectId, audit);
       void invalidateLists(queryClient, projectId);
     },
   });

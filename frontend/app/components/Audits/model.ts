@@ -514,11 +514,6 @@ export class AuditItem {
     return this.raw.canEdit;
   }
 
-  /** Rerun is refused (409) while the original is queued or running. */
-  get canRerun(): boolean {
-    return !this.isActive;
-  }
-
   get progress(): number {
     return this.isReady ? 100 : this.raw.progress;
   }
