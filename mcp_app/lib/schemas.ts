@@ -203,7 +203,7 @@ export const SearchLogsSchema = z.object({
     valuesOf: z.object({key: z.string(), scope: LogScope}).optional()
         .describe("Return this attribute's top values with line counts instead of lines, e.g. which routes the errors come from"),
     limit: z.number().optional().default(100).describe("Newest lines to read into the digest, max 500"),
-    cursor: z.string().optional().describe("A result's nextCursor for the next (older) page, with the other arguments unchanged"),
+    cursor: z.string().optional().describe("A result's nextCursor for the next (older) page. It keeps that search's time range; pass the same filters"),
 });
 
 export const GetLogLinesSchema = z.object({

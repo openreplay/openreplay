@@ -38,7 +38,7 @@ import {
   GetSmartTestRunSchema,
   TriggerSmartTestRunSchema,
 } from "./schemas.js";
-import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS } from "./logs.js";
+import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues } from "./logs.js";
 import { fetchSmartIssues, fetchSmartIssue, fetchSmartTests, fetchSmartTest, fetchSmartTestRuns, fetchSmartTestRun, triggerSmartTestRun } from "./agents.js";
 
 // Format timestamp for chart x-axis labels based on time range
@@ -813,7 +813,8 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     guard(async (args) => {
       const siteId = await resolveSiteId(args);
       const warnings: string[] = [];
-      const filter = buildLogsFilter(args, rangeOf(args, DAY_MS), warnings);
+      const paged = args.cursor ? unpackCursor(args.cursor) : null;
+      const filter = buildLogsFilter(args, paged ?? rangeOf(args, DAY_MS), warnings);
       const head = {
         siteId,
         project: projectName(siteId),
@@ -829,7 +830,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
           ...head, key, scope,
           ...(data?.sampled ? { countsSampled: true } : {}),
           ...withWarnings(warnings),
-          values: data?.values ?? [],
+          values: topValues(data),
           logsUrl,
         });
       }
@@ -844,7 +845,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
             })
           : null;
       const [page, histogram, facets] = await Promise.all([
-        searchLogs(siteId, filter, limit, args.cursor),
+        searchLogs(siteId, filter, limit, paged?.cursor ?? args.cursor),
         extra("Counts", () => fetchLogsHistogram(siteId, filter)),
         extra("Services and keys", () => fetchLogsFacets(siteId, filter)),
       ]);
@@ -871,14 +872,14 @@ export function registerUITools(server: McpServer, resourceUri: string) {
             ...(counts.busiest ? { busiest: counts.busiest, bucket: counts.step } : {}),
           } : {}),
           returned: page.logs.length,
-          ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+          ...(page.nextCursor ? { nextCursor: packCursor(page.nextCursor, filter) } : {}),
           ...(hint ? { hint } : {}),
           ...withWarnings(warnings),
           ...(facets ? summarizeFacets(facets) : {}),
           ...digestLogs(page.logs),
           logsUrl,
         },
-        { logs: { lines: widget.lines, resource: widget.resource, timeline: counts?.timeline } },
+        { logs: { lines: widget.lines, resource: widget.resource, timeline: counts?.timeline, ...(firstPage ? {} : { older: true }) } },
       );
     })
   );
@@ -1617,9 +1618,9 @@ export function registerInternalTools(server: McpServer) {
       title: "Log Lines",
       annotations: readOnly,
       description:
-        "Full log lines by id, as view_logs returns them in its patterns and latest lines: the whole message, every " +
-        "attribute with stack traces, what emitted the line (service, version, host, pod), the trace id, and a link " +
-        "that opens the line in OpenReplay. Up to 10 ids per call.",
+        "Full log lines by id, as view_logs returns them in its patterns and latest lines: the message, attributes and " +
+        "stack traces (very long values clipped), what emitted the line (service, version, host, pod), the trace id, " +
+        "and a link that opens the line in OpenReplay. Up to 10 ids per call.",
       inputSchema: GetLogLinesSchema,
     },
     guard(async (args) => {
@@ -1629,13 +1630,19 @@ export function registerInternalTools(server: McpServer) {
         throw new UsageError(`At most ${MAX_LINE_IDS} ids per call.`, "Ask for the lines that matter in a few calls.");
       }
       const { logs, missing } = await fetchLogLines(siteId, ids);
-      const { lines, cut } = detailLines(logs);
+      const { lines } = detailLines(logs);
+      const notIncluded = logs.slice(lines.length).map((l) => l.id);
+      const hints = [
+        ...(missing.length ? ["notFound lines are gone (retention) or their ids were changed: pass ids exactly as view_logs returned them."] : []),
+        ...(notIncluded.length ? ["notIncluded lines didn't fit: ask for them in another call."] : []),
+      ];
       return jsonResult({
         siteId,
         project: projectName(siteId),
         returned: lines.length,
-        ...(missing.length ? { notFound: missing, hint: "Those lines are gone (retention) or the ids were changed: pass them exactly as view_logs returned them." } : {}),
-        ...(cut ? { cut, hint: `${cut} more lines didn't fit: ask for them in another call.` } : {}),
+        ...(missing.length ? { notFound: missing } : {}),
+        ...(notIncluded.length ? { notIncluded } : {}),
+        ...(hints.length ? { hint: hints.join(" ") } : {}),
         lines: lines.map((l) => ({ ...l, url: lineUrl(siteId, l.id, l.time) })),
       });
     })

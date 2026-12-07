@@ -163,7 +163,7 @@ export function useOpenReplayApp() {
       setState(prev => ({
         ...prev,
         currentView: 'logs',
-        logsData: { ...data, logs: view?.lines ?? data.recent ?? [], resource: view?.resource, timeline: view?.timeline },
+        logsData: { ...data, logs: view?.lines ?? data.recent ?? [], resource: view?.resource, timeline: view?.timeline, older: view?.older },
         error: null,
         retry: null,
         pendingInput: null,

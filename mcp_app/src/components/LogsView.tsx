@@ -30,6 +30,7 @@ export interface LogsData {
   total?: number;
   levels?: Record<string, number>;
   returned: number;
+  older?: boolean;
   nextCursor?: string;
   warnings?: string[];
   timeline?: { step: string; buckets: Bucket[] };
@@ -203,9 +204,11 @@ function LinesView({ data, onOpenLink }: { data: LogsData; onOpenLink: (url: str
   const levelTotal = LEVELS.reduce((sum, l) => sum + counts[l], 0);
 
   const more = data.total != null ? data.total - data.logs.length : 0;
-  const subtitle = data.total != null
-    ? `${formatNumber(data.total)} lines${data.logs.length ? ` · newest ${formatNumber(data.logs.length)} shown` : ''}`
-    : `${formatNumber(data.returned)} older lines`;
+  const subtitle = data.older
+    ? `${formatNumber(data.returned)} older lines`
+    : data.total != null
+      ? `${formatNumber(data.total)} lines${data.logs.length ? ` · newest ${formatNumber(data.logs.length)} shown` : ''}`
+      : `Newest ${formatNumber(data.logs.length)} lines`;
 
   return (
     <div className="logs-view">
@@ -281,8 +284,8 @@ function ValuesView({ data, onOpenLink }: { data: LogValuesData; onOpenLink: (ur
       ) : (
         <div className="view-container">
           <div className="table-list">
-            {values.map((v) => (
-              <div key={v.value} className="table-row">
+            {values.map((v, i) => (
+              <div key={i} className="table-row">
                 <div className="table-row-content">
                   <div className="table-row-header">
                     <span className="table-row-name logs-value" title={v.value}>{v.value || '(empty)'}</span>

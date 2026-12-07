@@ -279,7 +279,7 @@ Project & Range & {       // last 24h by default, 30 days at most
   attributes?: { key: string, scope?: "log" | "resource", op?: "is" | "isNot" | "contains" | "exists", values?: string[] }[],
   valuesOf?: { key: string, scope?: "log" | "resource" },  // top values instead of lines
   limit?: number,         // newest lines read into the digest, default 100, max 500
-  cursor?: string         // nextCursor of the previous page
+  cursor?: string         // nextCursor of the previous page; keeps its time range
 }
 ```
 

@@ -96,6 +96,19 @@ export async function searchLogs(siteId: string, filter: LogsFilter, limit: numb
     return {logs: (data?.logs ?? []) as any[], nextCursor: (data?.nextCursor ?? null) as string | null};
 }
 
+// The API's cursor counts back from the search's end, so later pages reuse the
+// first page's range instead of resolving "last 24h" again.
+export const packCursor = (cursor: string, filter: LogsFilter) =>
+    Buffer.from(JSON.stringify({c: cursor, s: filter.startTime, e: filter.endTime})).toString("base64url");
+
+export function unpackCursor(s: string): {cursor: string; startTs: number; endTs: number} | null {
+    try {
+        const o = JSON.parse(Buffer.from(s, "base64url").toString());
+        if (typeof o?.c === "string" && Number.isFinite(o.s) && Number.isFinite(o.e)) return {cursor: o.c, startTs: o.s, endTs: o.e};
+    } catch {}
+    return null;
+}
+
 export const fetchLogsHistogram = (siteId: string, filter: LogsFilter) => post(siteId, "histogram", filter);
 
 export const fetchLogsFacets = (siteId: string, filter: LogsFilter) => post(siteId, "facets", filter);
@@ -109,6 +122,9 @@ export const fetchLogValues = (siteId: string, filter: LogsFilter, scope: Attrib
 // ---- What the model reads ----
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+
+export const topValues = (data: any): {value: string; count: number}[] =>
+    (data?.values ?? []).map((v: any) => ({value: clip(String(v.value ?? ""), 200), count: v.count}));
 
 // Copies of what a line already shows as its message, level and time. The
 // collector flattens JSON bodies into attributes, so these come back as both.
@@ -140,7 +156,14 @@ const IDENTITY_RESOURCE = [
     "cloud.region",
 ];
 
-// Lead keys first, stack traces last.
+// Kept first under a cap: stack traces, then lead keys, then the rest.
+const keepRank = (k: string) => {
+    if (STACK_KEYS.has(k)) return -1;
+    const i = LEAD_ATTRIBUTES.indexOf(k);
+    return i < 0 ? LEAD_ATTRIBUTES.length : i;
+};
+
+// Shown lead keys first, stack traces last.
 const leadFirst = (a: string, b: string) => {
     const sa = STACK_KEYS.has(a);
     if (sa !== STACK_KEYS.has(b)) return sa ? 1 : -1;
@@ -198,8 +221,9 @@ function attributesOf(log: any): Record<string, string> {
     for (const [k, v] of Object.entries(own)) {
         if (!k.startsWith(INTERNAL_PREFIX) && !BODY_KEYS.has(k)) bag[k] = v;
     }
+    const flattened = new Set(Object.keys(own).map((k) => k.split(".", 1)[0]));
     for (const [k, v] of Object.entries(readJsonBody(log.body ?? "")?.fields ?? {})) {
-        if (!(k in own)) bag[k] = typeof v === "string" ? v : JSON.stringify(v);
+        if (!(k in own) && !flattened.has(k)) bag[k] = typeof v === "string" ? v : JSON.stringify(v);
     }
     return bag;
 }
@@ -211,10 +235,9 @@ const messageOf = (log: any): string => readJsonBody(log.body ?? "")?.text ?? lo
 
 function compactLog(log: any, caps: Caps): CompactLog {
     const bag = attributesOf(log);
-    const keys = Object.keys(bag).sort(leadFirst);
-    const attrs = Object.fromEntries(
-        keys.slice(0, caps.attrs).map((k) => [k, clip(bag[k], STACK_KEYS.has(k) ? caps.stack : caps.value)]),
-    );
+    const keys = Object.keys(bag);
+    const kept = keys.sort((a, b) => keepRank(a) - keepRank(b) || a.localeCompare(b)).slice(0, caps.attrs).sort(leadFirst);
+    const attrs = Object.fromEntries(kept.map((k) => [k, clip(bag[k], STACK_KEYS.has(k) ? caps.stack : caps.value)]));
     const res: Record<string, string> = log.resourceAttributes ?? {};
     const resource = Object.fromEntries(IDENTITY_RESOURCE.filter((k) => res[k]).map((k) => [k, clip(res[k], caps.value)]));
     return {
@@ -284,14 +307,14 @@ const PATTERN_RULES: [RegExp, string][] = [
     [/[\w.+-]+@[\w-]+\.[\w.-]+/g, "<email>"],
     [/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, "<ip>"],
     [/\b(?:0x)?(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b/gi, "<hex>"],
-    [/"[^"]*"|'[^']*'/g, "<str>"],
+    [/"[^"]*"|(?<!\w)'[^']*'(?!\w)/g, "<str>"],
     [/\d+(\.\d+)?/g, "<n>"],
 ];
 
 // The message's first line with the variable parts (ids, numbers, times) masked,
 // so lines that differ only in those group together.
 export function messagePattern(text: string): string {
-    let s = text.split("\n", 1)[0].trim();
+    let s = text.split("\n", 1)[0].slice(0, 500).trim();
     for (const [re, to] of PATTERN_RULES) s = s.replace(re, to);
     return clip(s.replace(/\s+/g, " "), 160);
 }
@@ -355,6 +378,9 @@ export function digestLogs(logs: any[]) {
 const LINE_ID = /^(\d{7,})-\d+-\d+$/;
 export const MAX_LINE_IDS = 10;
 
+// As the Logs page's seekLine (RELATED_PAGES).
+const LINE_PAGES = 10;
+
 export async function fetchLogLines(siteId: string, ids: string[]) {
     const byMs = new Map<number, Set<string>>();
     for (const id of ids) {
@@ -365,8 +391,13 @@ export async function fetchLogLines(siteId: string, ids: string[]) {
     }
     const found = new Map<string, any>();
     await Promise.all([...byMs].map(async ([ms, want]) => {
-        const {logs} = await searchLogs(siteId, {startTime: ms, endTime: ms + 1}, 500);
-        for (const l of logs) if (want.has(l.id)) found.set(l.id, l);
+        let cursor: string | undefined;
+        for (let i = 0; i < LINE_PAGES && want.size; i++) {
+            const page = await searchLogs(siteId, {startTime: ms, endTime: ms + 1}, 500, cursor);
+            for (const l of page.logs) if (want.delete(l.id)) found.set(l.id, l);
+            if (!page.nextCursor) break;
+            cursor = page.nextCursor;
+        }
     }));
     return {logs: ids.filter((id) => found.has(id)).map((id) => found.get(id)), missing: ids.filter((id) => !found.has(id))};
 }
