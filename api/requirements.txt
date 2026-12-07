@@ -12,7 +12,7 @@ clickhouse-connect==1.13.0
 jira==3.10.5
 cachetools==8.0.4
 
-fastapi==0.165.0
+fastapi==0.165.1
 uvicorn[standard]==0.55.0
 python-decouple==3.8
 pydantic[email]==2.14.4
