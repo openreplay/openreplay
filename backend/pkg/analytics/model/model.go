@@ -66,6 +66,13 @@ var MetricOfHeatMap []string = []string{"heatMapUrl", "scrollMapUrl"}
 var MetricOfPathAnalysis []string = []string{"sessionCount"}
 var MetricOfWebVital []string = []string{"webVitalUrl"}
 var MetricOfRetention []string = []string{"userCount"}
+var MetricOfFeatures []string = []string{"userCount"}
+
+// ViewTypeFeatures are the views of a features metric; ViewTypeScatterPlot is
+// only for that metric.
+const ViewTypeScatterPlot = "scatterPlot"
+
+var ViewTypeFeatures []string = []string{ViewTypeScatterPlot, "barChart"}
 
 // MaxRetentionRangeMs is the longest time range a retention metric accepts.
 // ViewTypeCohort is the default view of a retention metric: a cohort table,
@@ -123,7 +130,7 @@ type MetricPayload struct {
 	MetricType       MetricType  `json:"metricType"`
 	MetricValue      []string    `json:"metricValue"`
 	MetricFormat     string      `json:"metricFormat" validate:"oneof=sessionCount userCount screenResolution eventCount"`
-	ViewType         string      `json:"viewType" validate:"oneof=lineChart areaChart barChart progressChart pieChart metric table chart columnChart list sunburst cohort"`
+	ViewType         string      `json:"viewType" validate:"oneof=lineChart areaChart barChart progressChart pieChart metric table chart columnChart list sunburst cohort scatterPlot"`
 	Name             string      `json:"name"`
 	Series           []Series    `json:"series" validate:"max=5,dive"`
 	Limit            int         `json:"limit" validate:"required,min=1,max=200"`
@@ -180,8 +187,18 @@ func ValidateMetricFields(sl validator.StructLevel) {
 		if in.Density < MinRetentionDays || in.Density > MaxRetentionDays {
 			sl.ReportError(in.Density, "Density", "density", fmt.Sprintf("between_%d_and_%d", MinRetentionDays, MaxRetentionDays), "")
 		}
+	case "features":
+		if !slices.Contains(MetricOfFeatures, in.MetricOf) {
+			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(MetricOfFeatures, ",")), "")
+		}
+		if !slices.Contains(ViewTypeFeatures, in.ViewType) {
+			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(ViewTypeFeatures, ",")), "")
+		}
 	default:
 		sl.ReportError(in.MetricType, "MetricType", "metricType", "unsupported", "")
+	}
+	if in.ViewType == ViewTypeScatterPlot && in.MetricType != "features" {
+		sl.ReportError(in.ViewType, "ViewType", "viewType", "features_only", "")
 	}
 	if in.ViewType == ViewTypeCohort && in.MetricType != "retention" {
 		sl.ReportError(in.ViewType, "ViewType", "viewType", "retention_only", "")

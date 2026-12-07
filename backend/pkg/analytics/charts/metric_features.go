@@ -1,0 +1,302 @@
+package charts
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"openreplay/backend/pkg/analytics/model"
+	"openreplay/backend/pkg/logger"
+	tagAdmin "openreplay/backend/pkg/tags/admin"
+)
+
+const tagTriggerEvent = "TAG_TRIGGER"
+
+// tagIdExpr reads the tag of a TAG_TRIGGER event; same accessor as the tag_id
+// filter (see propertyKeyMap), cast to an integer.
+const tagIdExpr = `toInt64(toFloat64OrNull(toString(getSubcolumn(main."$properties", 'tag_id'))))`
+
+// FeatureTags lists the tags (features) stored for a project.
+type FeatureTags interface {
+	ListForFilters(projectID int) ([]tagAdmin.TagsForFiltersItem, error)
+}
+
+// FeatureUsers is the number of unique users who triggered a tag.
+type FeatureUsers struct {
+	TagID      int64  `json:"tagId"`
+	TagName    string `json:"tagName"`
+	UsersCount uint64 `json:"usersCount"`
+}
+
+// FeaturesData is the result of a series of the features metric.
+// TagsUsersCount is the plain sum of the users of each tag (a user who
+// triggered two tags counts twice); TotalUsersCount is the number of unique
+// users of the period, whatever they did.
+// A user is a user_id, or a user_uuid when the session has no user_id.
+type FeaturesData struct {
+	Tags            []FeatureUsers `json:"tags"`
+	TagsUsersCount  uint64         `json:"tagsUsersCount"`
+	TotalUsersCount uint64         `json:"totalUsersCount"`
+}
+
+type FeaturesQueryBuilder struct {
+	Logger logger.Logger
+	Tags   FeatureTags
+}
+
+func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn driver.Conn) (interface{}, error) {
+	if f.Tags == nil {
+		return nil, fmt.Errorf("features: the tags service is not available")
+	}
+	stored, err := f.Tags.ListForFilters(p.ProjectId)
+	if err != nil {
+		return nil, fmt.Errorf("features: list tags: %w", err)
+	}
+
+	seriesMap := make(map[string]interface{}, len(p.Series))
+	for i, series := range p.Series {
+		tagFilters, others := splitTagFilters(series.Filter.Filters)
+		tags := selectTags(tagFilters, stored)
+		res := FeaturesData{Tags: tags}
+
+		_start := time.Now()
+		if len(tags) > 0 {
+			query, params, err := f.buildTagsQuery(p, series, others, tags)
+			if err != nil {
+				f.Logger.Error(ctx, "buildTagsQuery %s: %v", series.Name, err)
+				return nil, fmt.Errorf("series %s: %v", series.Name, err)
+			}
+			f.Logger.Debug(ctx, "Executing query: %s", query)
+			counts, err := f.scanTags(ctx, conn, query, params)
+			if err != nil {
+				f.Logger.Error(ctx, "Features %s error: %v, query: %s", series.Name, err, query)
+				return nil, fmt.Errorf("series %s: %v", series.Name, err)
+			}
+			for j := range tags {
+				tags[j].UsersCount = counts[tags[j].TagID]
+				res.TagsUsersCount += tags[j].UsersCount
+			}
+			sort.SliceStable(tags, func(a, b int) bool { return tags[a].UsersCount > tags[b].UsersCount })
+		}
+
+		query, params, err := f.buildTotalQuery(p, series, others)
+		if err != nil {
+			f.Logger.Error(ctx, "buildTotalQuery %s: %v", series.Name, err)
+			return nil, fmt.Errorf("series %s: %v", series.Name, err)
+		}
+		f.Logger.Debug(ctx, "Executing query: %s", query)
+		if err = conn.QueryRow(ctx, query, convertParams(params)...).Scan(&res.TotalUsersCount); err != nil {
+			f.Logger.Error(ctx, "Features total %s error: %v, query: %s", series.Name, err, query)
+			return nil, fmt.Errorf("series %s: %v", series.Name, err)
+		}
+		if time.Since(_start) > 2*time.Second {
+			f.Logger.Warn(ctx, "Query execution took longer than 2s: %s", query)
+		}
+		seriesMap[SeriesKey(series.Name, fmt.Sprintf("Series %d", i+1))] = res
+	}
+	return map[string]interface{}{"series": seriesMap}, nil
+}
+
+func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]uint64, error) {
+	rows, err := conn.Query(ctx, query, convertParams(params)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := map[int64]uint64{}
+	for rows.Next() {
+		var tagID *int64
+		var users uint64
+		if err = rows.Scan(&tagID, &users); err != nil {
+			return nil, err
+		}
+		if tagID != nil {
+			counts[*tagID] = users
+		}
+	}
+	return counts, rows.Err()
+}
+
+// splitTagFilters separates the TAG_TRIGGER events, which select the tags of
+// the metric, from the other filters, which narrow the users.
+func splitTagFilters(filters []model.Filter) (tagFilters, others []model.Filter) {
+	for _, flt := range filters {
+		if flt.IsEvent && flt.Name == tagTriggerEvent {
+			tagFilters = append(tagFilters, flt)
+		} else {
+			others = append(others, flt)
+		}
+	}
+	return
+}
+
+func isTagIdProperty(name string) bool {
+	return strings.ToUpper(strings.ReplaceAll(name, "_", "")) == "TAGID"
+}
+
+// tagFilterIds returns the tags a TAG_TRIGGER filter asks for (included) or
+// rejects (excluded). The ids come from the value of the event itself or from
+// its tag_id properties. all is true when the filter doesn't name any tag.
+func tagFilterIds(flt model.Filter) (included, excluded []int64, all bool) {
+	collect := func(values []string, operator string) {
+		for _, v := range values {
+			id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			if err != nil {
+				continue
+			}
+			if isNegativeOperator(operator) || operator == "notOn" {
+				excluded = append(excluded, id)
+			} else {
+				included = append(included, id)
+			}
+		}
+	}
+	collect(flt.Value, flt.Operator)
+	for _, sub := range flt.Filters {
+		if isTagIdProperty(sub.Name) {
+			collect(sub.Value, sub.Operator)
+		}
+	}
+	return included, excluded, len(included) == 0
+}
+
+// selectTags returns the tags of a series: the ones of its TAG_TRIGGER
+// filters, or all the stored tags of the project when no filter names a tag.
+// A tag that is not stored anymore is kept, without a name.
+func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem) []FeatureUsers {
+	names := make(map[int64]string, len(stored))
+	for _, t := range stored {
+		names[int64(t.TagID)] = t.Name
+	}
+
+	all := len(tagFilters) == 0
+	var included []int64
+	excluded := map[int64]bool{}
+	for _, flt := range tagFilters {
+		in, ex, anyTag := tagFilterIds(flt)
+		included = append(included, in...)
+		for _, id := range ex {
+			excluded[id] = true
+		}
+		all = all || anyTag
+	}
+	if all {
+		// the stored tags first, they are sorted by name
+		ids := make([]int64, 0, len(stored)+len(included))
+		for _, t := range stored {
+			ids = append(ids, int64(t.TagID))
+		}
+		included = append(ids, included...)
+	}
+
+	res := make([]FeatureUsers, 0, len(included))
+	seen := map[int64]bool{}
+	for _, id := range included {
+		if seen[id] || excluded[id] {
+			continue
+		}
+		seen[id] = true
+		res = append(res, FeatureUsers{TagID: id, TagName: names[id]})
+	}
+	return res
+}
+
+// source returns the payload and the series used to find the sessions
+// matching the filters that are not tags; breakdowns don't apply here.
+func (f *FeaturesQueryBuilder) source(p *Payload, s model.Series, others []model.Filter) (*Payload, model.Series) {
+	metricPayload := *p.MetricPayload
+	metricPayload.Breakdowns = nil
+	source := *p
+	source.MetricPayload = &metricPayload
+	s.Filter.Filters = others
+	return &source, s
+}
+
+func newFeaturesParams(p *Payload) *Params {
+	qp := NewParams()
+	qp.Set("projectId", p.ProjectId)
+	qp.Set("startTimestamp", p.StartTimestamp)
+	qp.Set("endTimestamp", p.EndTimestamp)
+	return qp
+}
+
+// buildTagsQuery counts the unique users of each tag.
+func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []model.Filter, tags []FeatureUsers) (string, map[string]any, error) {
+	qp := newFeaturesParams(p)
+
+	ids := make([]string, len(tags))
+	for i, t := range tags {
+		ids[i] = qp.Add(t.TagID)
+	}
+	where := []string{
+		"main.project_id = @projectId",
+		fmt.Sprintf(`main."$event_name" = '%s'`, tagTriggerEvent),
+		"main.created_at >= toDateTime(@startTimestamp / 1000)",
+		"main.created_at <= toDateTime(@endTimestamp / 1000)",
+		fmt.Sprintf("tag_id IN (%s)", strings.Join(ids, ", ")),
+	}
+
+	if len(others) > 0 {
+		// The session filters that exist on the events table run on the tag
+		// events themselves; anything else needs the matching sessions.
+		onEvents, onlyOnEvents := sessionFiltersOnEvents(others)
+		if onlyOnEvents {
+			where = append(where, BuildSessionConditionsOnEvents(onEvents, "main", qp)...)
+		} else {
+			source, series := f.source(p, s, others)
+			ts := &TimeSeriesQueryBuilder{Logger: f.Logger}
+			sub, err := ts.buildSubQuery(source, series, MetricSessionCount, qp)
+			if err != nil {
+				return "", nil, fmt.Errorf("buildSubQuery: %w", err)
+			}
+			where = append(where, fmt.Sprintf("main.session_id IN (SELECT session_id FROM (%s) AS fs)", sub))
+		}
+	}
+
+	q := fmt.Sprintf(`
+SELECT %s AS tag_id,
+       uniqExact(main.distinct_id) AS users_count
+FROM %s AS main
+WHERE %s
+GROUP BY tag_id
+ORDER BY users_count DESC, tag_id;`, tagIdExpr, getMainEventsTable(p.StartTimestamp), strings.Join(where, "\n  AND "))
+	return q, qp.Values(), nil
+}
+
+// buildTotalQuery counts the unique users of the period matching the filters
+// that are not tags.
+func (f *FeaturesQueryBuilder) buildTotalQuery(p *Payload, s model.Series, others []model.Filter) (string, map[string]any, error) {
+	qp := newFeaturesParams(p)
+	source, series := f.source(p, s, others)
+	ts := &TimeSeriesQueryBuilder{Logger: f.Logger}
+	sub, err := ts.buildSubQuery(source, series, metricRetentionUsers, qp)
+	if err != nil {
+		return "", nil, fmt.Errorf("buildSubQuery: %w", err)
+	}
+	// same identity as events.distinct_id: user_id, or user_uuid without one
+	q := fmt.Sprintf(`
+SELECT uniqExact(coalesce(nullIf(user_id, ''), toString(user_uuid))) AS total_users
+FROM (%s) AS ps;`, sub)
+	return q, qp.Values(), nil
+}
+
+// sessionFiltersOnEvents reports whether all the filters are session filters
+// with an equivalent column on the events table, and returns them.
+func sessionFiltersOnEvents(filters []model.Filter) ([]model.Filter, bool) {
+	for _, flt := range filters {
+		if flt.IsEvent {
+			return nil, false
+		}
+		name := sessionFilterName(flt)
+		if _, ok := SessionColumns[name]; !ok || !CanRunOnEventsTable(flt) {
+			return nil, false
+		}
+	}
+	return filters, true
+}
