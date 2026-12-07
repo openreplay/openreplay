@@ -12,6 +12,7 @@ lib/
   tools.ts                   All tool registrations (UI + internal + agent)
   api.ts                     OpenReplay REST API client functions
   agents.ts                  Smart Issues / Smart Tests API calls + compaction for the model
+  logs.ts                    OTel logs API calls, filter checks, compaction for the model
   state.ts                   In-memory state (auth, projects, filter cache, mob-URL allowlist)
   schemas.ts                 Zod validation schemas for tool inputs
   errors.ts                  Typed errors + describeError: every failure -> {code, error, nextStep}
@@ -34,6 +35,7 @@ src/
     TableChartView.tsx       Pure CSS ranked bar list (top X)
     WebVitalsView.tsx        Pure CSS vitals cards + percentile table
     FunnelView.tsx           Pure CSS step-by-step conversion bars
+    LogsView.tsx             Log lines (expandable), level counts and timeline; top values
     SessionList.tsx          Session list with play buttons
     SessionReplayView.tsx    Interactive session replay player
     ErrorView.tsx            Inline notice: failed request (Retry) or sign-in prompt
@@ -51,6 +53,7 @@ src/
     theme.css                CSS custom properties (--or-*) + dark mode
     forms.css                Form element styling
     charts.css               Shared view classes + chart-specific CSS
+    logs.css                 Logs view
     session-list.css         Session list layout
     replay.css               Session replay player layout + controls
     utilities.css            Utility classes
@@ -96,14 +99,16 @@ mcp_app's own files. Run bare `npx tsc --noEmit` if you want to see the player's
    - `"web_vitals"` -> WebVitalsView
    - `"table_chart"` -> TableChartView
    - `"funnel"` -> FunnelView
+   - `"logs"`, `"log_values"` -> LogsView
    - `"session_replay"` -> SessionReplayView
    - `"error"` (or any `isError` result) -> ErrorView above the current view; with
      `isAuthError: true` it is the sign-in prompt
 
-`view_session_replay` is the one result that isn't all text: the model-visible `content`
-holds the session summary, and the signed file URLs + `fileKey` travel in the result's
-`_meta.replay`, which hosts pass to the widget but not to the model. A host that drops
-`_meta` still works: the view calls `_refresh_replay_urls` itself.
+Two results aren't all text. In `view_session_replay` the model-visible `content` holds the
+session summary, and the signed file URLs + `fileKey` travel in the result's `_meta.replay`,
+which hosts pass to the widget but not to the model. A host that drops `_meta` still works: the
+view calls `_refresh_replay_urls` itself. In `view_logs` the model gets a digest and the lines
+the widget lists travel in `_meta.logs`; without them the widget lists the digest's latest lines.
 
 ---
 
@@ -121,6 +126,7 @@ Registered with `registerAppTool()`. The host renders the React app alongside th
 | `view_web_vitals` | WebVitalsView | Core Web Vitals cards (LCP, CLS, TTFB, etc.) |
 | `view_table_chart` | TableChartView | Ranked bar chart (top pages, browsers, countries...) |
 | `view_funnel` | FunnelView | Step-by-step conversion funnel |
+| `view_logs` | LogsView | Backend log lines, level counts, timeline; top values of an attribute |
 | `view_session_replay` | SessionReplayView | Interactive session replay with DOM reconstruction |
 
 ### Internal Tools (`server.registerTool`)
@@ -141,6 +147,7 @@ No UI — return plain text/JSON to the model.
 | `get_available_filters` | Filter catalog for a project (events, event properties, attributes, segments, features) |
 | `fetch_events` | Event feed; optional `filters`, `userId` (activity feed), `eventId` (one event in full) |
 | `fetch_users` | User list; optional `userId` (profile + latest events) |
+| `get_log_lines` | Full log lines by id (from `view_logs`), with a link to each line on the Logs page. See Logs |
 | `search_docs` | Search the OpenReplay docs index |
 
 ### Agent Tools (`registerAgentTools`, plain `server.registerTool`)
@@ -279,6 +286,7 @@ All API calls require `Authorization: Bearer <jwt>`. The JWT is stored in `state
 | `/v2/api/{siteId}/users` | POST | Data-management user list |
 | `/v2/smart-issues/{siteId}[/issue,/search]` | POST/GET | Smart Issues (responses wrapped in `data`) |
 | `/v2/api/{siteId}/browser-tests/{tests,runs,environments}` | GET/POST | Smart Tests (responses **not** wrapped in `data`) |
+| `/v2/api/{siteId}/logs/{search,histogram,facets}` | POST | OTel logs (`view_logs`, `get_log_lines`) |
 
 Pass endpoints with their full self-hosted prefix (`/v2/api/...` or `/api/...`).
 `/v2/smart-issues/...` is the exception: it lives at the origin root on both shapes
@@ -347,6 +355,40 @@ X-axis labels based on range:
 - <=30d -> "Feb 18" (date only)
 - Longer -> "Feb 18, 2025" (include year)
 
+### Logs (`view_logs`, `get_log_lines`)
+
+The Logs page's client is the contract (`frontend/app/services/OtelLogsService.ts`, read the way
+`components/Observability/logs-logic.ts` reads it); limits are `backend/pkg/otel_logs/query.go`'s.
+Logs have their own filters, not the session `filters`: `query` (whole words, all ANDed, no
+phrases), `severities`, `services`, and `attributes` (`log` or `resource` scope; is, isNot,
+contains, exists). `SeverityText` is derived from `SeverityNumber` at insert, so it is always one
+of fatal/error/warn/info/debug/trace or empty, hence the enum.
+
+Log lines are large (stack traces, dozens of attributes), so the model never gets a page of them:
+
+- `view_logs` reads up to `limit` lines (default 100, API max 500) and returns a digest
+  (`digestLogs`, a few KB whatever the page): counts per level, the three biggest error buckets
+  and the busiest one, the services and attribute keys seen, the lines grouped into `patterns`
+  (first line of the message with ids, numbers, times, quoted strings masked; per level and
+  service; with count, first/last time, attribute values every line of it shares, and an example
+  line id), and the 10 latest lines in one line each. The widget's lines (up to 200, values
+  clipped) and the full timeline go in `_meta.logs`.
+- `get_log_lines` returns whole lines by id, up to 10, within 40k characters. The API has no
+  lookup by id, but its ids are `<unix ns>-<block>-<offset>`, so each line is found by searching
+  the millisecond it was written in. Each line carries a `url` to the Logs page with `line` and
+  `at`, which opens its drawer.
+- A first page runs search, histogram and facets in parallel (as the page does); the histogram
+  is the only total there is. A failed histogram or facets call is a warning, not an error.
+  Pages after a `cursor` run search only.
+- Lines are trimmed in `lib/logs.ts`: the message comes out of pino/winston JSON bodies,
+  attributes the collector flattened from that body (msg, level, time) are dropped, `openreplay.*`
+  is never shown, and the resource is cut to identity keys.
+- `logsUrl` is the same search on the Logs page: `from`/`to` plus `filters`, base64url JSON of
+  `[name, operator, values]` with names `message`, `level`, `service`, `attr.<key>`, `res.<key>`
+  (`logs-logic.ts` `linkParams`/`readLink`).
+- A line's `sessionId` comes from `openreplay.session.id`, which the backend strips today, so
+  it never shows yet; the frontend reads it the same way.
+
 ---
 
 ## Filter System
@@ -407,13 +449,14 @@ into the result (`range` for the model, local `startDate`/`endDate` for the view
 
 ```typescript
 interface AppState {
-  currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'session_replay' | 'idle';
+  currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'logs' | 'session_replay' | 'idle';
   sessionListData: { sessions: any[]; siteId: string; total?: number; startDate?: string; endDate?: string } | null;
   chartData: any | null;
   sankeyData: any | null;
   webVitalsData: any | null;
   tableChartData: any | null;
   funnelData: any | null;
+  logsData: LogsData | LogValuesData | null;  // lines from the result's _meta.logs
   replayData: ReplayData | null;   // summary + files (null = fetch them) + startAtMs
   error: ViewError | null;         // shown above the current view
   retry: (() => Promise<void>) | null;

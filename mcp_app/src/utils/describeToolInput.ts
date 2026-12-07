@@ -9,6 +9,7 @@ const TITLES: Record<string, string> = {
   view_web_vitals: 'Measuring web vitals',
   view_table_chart: 'Ranking',
   view_funnel: 'Building funnel',
+  view_logs: 'Searching logs',
   view_session_replay: 'Opening session replay',
 };
 
@@ -26,6 +27,7 @@ const METRIC_LABELS: Record<string, string> = {
 
 const DEFAULT_RANGE: Record<string, string> = {
   view_recent_sessions: 'last 24h',
+  view_logs: 'last 24h',
   view_session_replay: '',
 };
 
@@ -43,6 +45,23 @@ function describeFilter(filter: any): string {
     ? filter.properties.map((p: any) => (text(p?.name) ? `${p.name} ${condition(p)}`.trim() : '')).filter(Boolean)
     : [];
   return properties.length ? `${name}: ${properties.join(', ')}` : `${name} ${condition(filter)}`.trim();
+}
+
+function describeLogsInput(a: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(text).filter(Boolean).join(', ') : '');
+  if (text(a.query)) out.push(`"${text(a.query)}"`);
+  if (list(a.severities)) out.push(list(a.severities));
+  if (list(a.services)) out.push(list(a.services));
+  if (Array.isArray(a.attributes)) {
+    for (const attr of a.attributes as any[]) {
+      const key = text(attr?.key);
+      if (key) out.push(`${key} ${text(attr?.op) || 'is'} ${list(attr?.values)}`.trim());
+    }
+  }
+  const valuesOf = a.valuesOf as any;
+  if (text(valuesOf?.key)) out.push(`top ${text(valuesOf.key)}`);
+  return out;
 }
 
 export interface ToolInputSummary {
@@ -84,6 +103,7 @@ export function describeToolInput(tool: string | undefined, args: Record<string,
       .filter(Boolean);
     if (steps.length) details.push(steps.join(' → '));
   }
+  if (tool === 'view_logs') details.push(...describeLogsInput(a));
   if (Array.isArray(a.filters)) {
     for (const filter of a.filters) {
       const label = describeFilter(filter);

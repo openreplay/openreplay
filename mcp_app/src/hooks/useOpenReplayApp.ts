@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { App } from '@modelcontextprotocol/ext-apps/react';
+import type { LogsData, LogValuesData } from '../components/LogsView';
 
 export interface ReplayFiles {
   fileUrls: string[];
@@ -28,7 +29,7 @@ export interface ViewError {
 }
 
 interface AppState {
-  currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'session_replay' | 'idle';
+  currentView: 'session_list' | 'chart' | 'sankey' | 'web_vitals' | 'table_chart' | 'funnel' | 'logs' | 'session_replay' | 'idle';
   sessionListData: {
     sessions: any[];
     siteId: string;
@@ -41,6 +42,7 @@ interface AppState {
   webVitalsData: any | null;
   tableChartData: any | null;
   funnelData: any | null;
+  logsData: LogsData | LogValuesData | null;
   replayData: ReplayData | null;
   error: ViewError | null;
   retry: (() => Promise<void>) | null;
@@ -54,6 +56,7 @@ const VIEW_BY_TYPE: Record<string, { view: AppState['currentView']; field: keyof
   web_vitals: { view: 'web_vitals', field: 'webVitalsData' },
   table_chart: { view: 'table_chart', field: 'tableChartData' },
   funnel: { view: 'funnel', field: 'funnelData' },
+  log_values: { view: 'logs', field: 'logsData' },
 };
 
 function parseResult(result: any): any | null {
@@ -75,6 +78,7 @@ export function useOpenReplayApp() {
     webVitalsData: null,
     tableChartData: null,
     funnelData: null,
+    logsData: null,
     replayData: null,
     error: null,
     retry: null,
@@ -146,6 +150,20 @@ export function useOpenReplayApp() {
           startedAt: data.startedAt,
           replayUrl: data.replayUrl,
         },
+        error: null,
+        retry: null,
+        pendingInput: null,
+      }));
+      return;
+    }
+
+    if (data.type === 'logs') {
+      // Whole lines and the timeline are for the widget only (_meta); the model reads the digest.
+      const view = result?._meta?.logs;
+      setState(prev => ({
+        ...prev,
+        currentView: 'logs',
+        logsData: { ...data, logs: view?.lines ?? data.recent ?? [], resource: view?.resource, timeline: view?.timeline },
         error: null,
         retry: null,
         pendingInput: null,

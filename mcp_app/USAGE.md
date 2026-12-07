@@ -270,6 +270,26 @@ Project & Range & {
 }
 ```
 
+### `view_logs`
+```typescript
+Project & Range & {       // last 24h by default, 30 days at most
+  query?: string,         // words that must all be in the message
+  severities?: ("fatal" | "error" | "warn" | "info" | "debug" | "trace")[],
+  services?: string[],
+  attributes?: { key: string, scope?: "log" | "resource", op?: "is" | "isNot" | "contains" | "exists", values?: string[] }[],
+  valuesOf?: { key: string, scope?: "log" | "resource" },  // top values instead of lines
+  limit?: number,         // newest lines read into the digest, default 100, max 500
+  cursor?: string         // nextCursor of the previous page
+}
+```
+
+### `get_log_lines`
+```typescript
+Project & {
+  ids: string[]           // up to 10, from view_logs patterns or latest lines
+}
+```
+
 ### `fetch_chart_data`
 ```typescript
 {
