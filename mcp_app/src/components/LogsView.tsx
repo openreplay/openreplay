@@ -43,7 +43,7 @@ export interface LogValuesData {
   type: 'log_values';
   key: string;
   scope: 'log' | 'resource';
-  values: { value: string; count: number }[];
+  values: { value: string; count: number; clipped?: boolean }[];
   countsSampled?: boolean;
   startDate?: string;
   endDate?: string;
@@ -288,7 +288,7 @@ function ValuesView({ data, onOpenLink }: { data: LogValuesData; onOpenLink: (ur
               <div key={i} className="table-row">
                 <div className="table-row-content">
                   <div className="table-row-header">
-                    <span className="table-row-name logs-value" title={v.value}>{v.value || '(empty)'}</span>
+                    <span className="table-row-name logs-value" title={v.value}>{v.value || '(empty)'}{v.clipped ? '…' : ''}</span>
                     <span className="table-row-count">{formatNumber(v.count)}</span>
                   </div>
                   <div className="table-row-bar-track">

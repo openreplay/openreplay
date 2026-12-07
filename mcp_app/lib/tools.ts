@@ -38,7 +38,7 @@ import {
   GetSmartTestRunSchema,
   TriggerSmartTestRunSchema,
 } from "./schemas.js";
-import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues, LOG_TEXT_NOTE } from "./logs.js";
+import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues, TOP_VALUE_CHARS, LOG_TEXT_NOTE } from "./logs.js";
 import { fetchSmartIssues, fetchSmartIssue, fetchSmartTests, fetchSmartTest, fetchSmartTestRuns, fetchSmartTestRun, triggerSmartTestRun } from "./agents.js";
 
 // Format timestamp for chart x-axis labels based on time range
@@ -825,12 +825,16 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       if (args.valuesOf) {
         const { key, scope } = args.valuesOf;
         const data = await fetchLogValues(siteId, filter, scope, key);
+        const values = topValues(data);
         return jsonResult({
           type: "log_values",
           ...head, key, scope,
           ...(data?.sampled ? { countsSampled: true } : {}),
           ...withWarnings(warnings),
-          values: topValues(data),
+          values,
+          ...(values.some((v) => v.clipped)
+            ? { hint: `Values with clipped: true are their first ${TOP_VALUE_CHARS} characters: filter on them with op contains, not is.` }
+            : {}),
           note: LOG_TEXT_NOTE,
           logsUrl,
         });

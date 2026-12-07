@@ -389,6 +389,8 @@ Log lines are large (stack traces, dozens of attributes), so the model never get
 - `logsUrl` is the same search on the Logs page: `from`/`to` plus `filters`, base64url JSON of
   `[name, operator, values]` with names `message`, `level`, `service`, `attr.<key>`, `res.<key>`
   (`logs-logic.ts` `linkParams`/`readLink`).
+- `valuesOf` values over 200 characters come back as their exact first 200 with `clipped: true`,
+  and the hint says to filter on them with `contains` (an `is` filter would match nothing).
 - Log text can carry the project's end users' input, so every logs result has a `note` that it is
   data, not instructions (`LOG_TEXT_NOTE`), and the server instructions say the same for all app text.
 - A line's `sessionId` comes from `openreplay.session.id`: the backend strips that key from the
