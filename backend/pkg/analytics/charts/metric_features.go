@@ -17,6 +17,10 @@ import (
 
 const tagTriggerEvent = "TAG_TRIGGER"
 
+// MaxFeaturesTags is the most tags returned when the filters don't name the
+// tags: the ones with the most users are kept.
+const MaxFeaturesTags = 100
+
 // tagIdExpr reads the tag of a TAG_TRIGGER event; same accessor as the tag_id
 // filter (see propertyKeyMap), cast to an integer.
 const tagIdExpr = `toInt64(toFloat64OrNull(toString(getSubcolumn(main."$properties", 'tag_id'))))`
@@ -26,22 +30,28 @@ type FeatureTags interface {
 	ListForFilters(projectID int) ([]tagAdmin.TagsForFiltersItem, error)
 }
 
-// FeatureUsers is the number of unique users who triggered a tag.
+// FeatureUsers is the number of unique users who triggered a tag, and how
+// many times the tag was triggered.
 type FeatureUsers struct {
 	TagID      int64  `json:"tagId"`
 	TagName    string `json:"tagName"`
 	UsersCount uint64 `json:"usersCount"`
+	UsageCount uint64 `json:"usageCount"`
+}
+
+// tagCounts is a row of the tags query.
+type tagCounts struct {
+	users, usage uint64
 }
 
 // FeaturesData is the result of a series of the features metric.
-// TagsUsersCount is the plain sum of the users of each tag (a user who
-// triggered two tags counts twice); TotalUsersCount is the number of unique
-// users of the period, whatever they did.
-// A user is a user_id, or a user_uuid when the session has no user_id.
+// TotalUsers is the plain sum of the users of each tag (a user who
+// triggered two tags counts twice); TotalUsage is the sum of their usage.
+// A user is a user_id, or the distinct_id (user_uuid) when there is no user_id.
 type FeaturesData struct {
-	Tags            []FeatureUsers `json:"tags"`
-	TagsUsersCount  uint64         `json:"tagsUsersCount"`
-	TotalUsersCount uint64         `json:"totalUsersCount"`
+	Tags       []FeatureUsers `json:"tags"`
+	TotalUsers uint64         `json:"totalUsers"`
+	TotalUsage uint64         `json:"totalUsage"`
 }
 
 type FeaturesQueryBuilder struct {
@@ -61,11 +71,11 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 	seriesMap := make(map[string]interface{}, len(p.Series))
 	for i, series := range p.Series {
 		tagFilters, others := splitTagFilters(series.Filter.Filters)
-		tags := selectTags(tagFilters, stored)
+		tags, allTags := selectTags(tagFilters, stored)
 		res := FeaturesData{Tags: tags}
 
-		_start := time.Now()
 		if len(tags) > 0 {
+			_start := time.Now()
 			query, params, err := f.buildTagsQuery(p, series, others, tags)
 			if err != nil {
 				f.Logger.Error(ctx, "buildTagsQuery %s: %v", series.Name, err)
@@ -77,50 +87,54 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 				f.Logger.Error(ctx, "Features %s error: %v, query: %s", series.Name, err, query)
 				return nil, fmt.Errorf("series %s: %v", series.Name, err)
 			}
-			for j := range tags {
-				tags[j].UsersCount = counts[tags[j].TagID]
-				res.TagsUsersCount += tags[j].UsersCount
+			res.Tags = rankTags(tags, counts, allTags)
+			for _, tag := range res.Tags {
+				res.TotalUsers += tag.UsersCount
+				res.TotalUsage += tag.UsageCount
 			}
-			sort.SliceStable(tags, func(a, b int) bool { return tags[a].UsersCount > tags[b].UsersCount })
-		}
-
-		query, params, err := f.buildTotalQuery(p, series, others)
-		if err != nil {
-			f.Logger.Error(ctx, "buildTotalQuery %s: %v", series.Name, err)
-			return nil, fmt.Errorf("series %s: %v", series.Name, err)
-		}
-		f.Logger.Debug(ctx, "Executing query: %s", query)
-		if err = conn.QueryRow(ctx, query, convertParams(params)...).Scan(&res.TotalUsersCount); err != nil {
-			f.Logger.Error(ctx, "Features total %s error: %v, query: %s", series.Name, err, query)
-			return nil, fmt.Errorf("series %s: %v", series.Name, err)
-		}
-		if time.Since(_start) > 2*time.Second {
-			f.Logger.Warn(ctx, "Query execution took longer than 2s: %s", query)
+			if time.Since(_start) > 2*time.Second {
+				f.Logger.Warn(ctx, "Query execution took longer than 2s: %s", query)
+			}
 		}
 		seriesMap[SeriesKey(series.Name, fmt.Sprintf("Series %d", i+1))] = res
 	}
 	return map[string]interface{}{"series": seriesMap}, nil
 }
 
-func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]uint64, error) {
+func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]tagCounts, error) {
 	rows, err := conn.Query(ctx, query, convertParams(params)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	counts := map[int64]uint64{}
+	counts := map[int64]tagCounts{}
 	for rows.Next() {
 		var tagID *int64
-		var users uint64
-		if err = rows.Scan(&tagID, &users); err != nil {
+		var c tagCounts
+		if err = rows.Scan(&tagID, &c.users, &c.usage); err != nil {
 			return nil, err
 		}
 		if tagID != nil {
-			counts[*tagID] = users
+			counts[*tagID] = c
 		}
 	}
 	return counts, rows.Err()
+}
+
+// rankTags sets the users and the usage of the tags and sorts them, the most used first.
+// When the tags were not named by the filters, only the first
+// MaxFeaturesTags are kept.
+func rankTags(tags []FeatureUsers, counts map[int64]tagCounts, allTags bool) []FeatureUsers {
+	for i := range tags {
+		c := counts[tags[i].TagID]
+		tags[i].UsersCount, tags[i].UsageCount = c.users, c.usage
+	}
+	sort.SliceStable(tags, func(a, b int) bool { return tags[a].UsersCount > tags[b].UsersCount })
+	if allTags && len(tags) > MaxFeaturesTags {
+		tags = tags[:MaxFeaturesTags]
+	}
+	return tags
 }
 
 // splitTagFilters separates the TAG_TRIGGER events, which select the tags of
@@ -169,13 +183,14 @@ func tagFilterIds(flt model.Filter) (included, excluded []int64, all bool) {
 // selectTags returns the tags of a series: the ones of its TAG_TRIGGER
 // filters, or all the stored tags of the project when no filter names a tag.
 // A tag that is not stored anymore is kept, without a name.
-func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem) []FeatureUsers {
+// all is true when the stored tags were used.
+func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem) (tags []FeatureUsers, all bool) {
 	names := make(map[int64]string, len(stored))
 	for _, t := range stored {
 		names[int64(t.TagID)] = t.Name
 	}
 
-	all := len(tagFilters) == 0
+	all = len(tagFilters) == 0
 	var included []int64
 	excluded := map[int64]bool{}
 	for _, flt := range tagFilters {
@@ -204,7 +219,7 @@ func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem)
 		seen[id] = true
 		res = append(res, FeatureUsers{TagID: id, TagName: names[id]})
 	}
-	return res
+	return res, all
 }
 
 // source returns the payload and the series used to find the sessions
@@ -226,7 +241,8 @@ func newFeaturesParams(p *Payload) *Params {
 	return qp
 }
 
-// buildTagsQuery counts the unique users of each tag.
+// buildTagsQuery counts the unique users of each tag and how many times it
+// was triggered.
 func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []model.Filter, tags []FeatureUsers) (string, map[string]any, error) {
 	qp := newFeaturesParams(p)
 
@@ -259,30 +275,16 @@ func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others
 		}
 	}
 
+	// use "$user_id", or distinct_id when the user is not identified
 	q := fmt.Sprintf(`
 SELECT %s AS tag_id,
-       uniqExact(main.distinct_id) AS users_count
+       uniqExact(coalesce(nullIf(main."$user_id", ''), main.distinct_id)) AS users_count,
+       -- by event_id: the table may hold a row twice until its parts are merged
+       uniqExact(main.event_id) AS usage_count
 FROM %s AS main
 WHERE %s
 GROUP BY tag_id
 ORDER BY users_count DESC, tag_id;`, tagIdExpr, getMainEventsTable(p.StartTimestamp), strings.Join(where, "\n  AND "))
-	return q, qp.Values(), nil
-}
-
-// buildTotalQuery counts the unique users of the period matching the filters
-// that are not tags.
-func (f *FeaturesQueryBuilder) buildTotalQuery(p *Payload, s model.Series, others []model.Filter) (string, map[string]any, error) {
-	qp := newFeaturesParams(p)
-	source, series := f.source(p, s, others)
-	ts := &TimeSeriesQueryBuilder{Logger: f.Logger}
-	sub, err := ts.buildSubQuery(source, series, metricRetentionUsers, qp)
-	if err != nil {
-		return "", nil, fmt.Errorf("buildSubQuery: %w", err)
-	}
-	// same identity as events.distinct_id: user_id, or user_uuid without one
-	q := fmt.Sprintf(`
-SELECT uniqExact(coalesce(nullIf(user_id, ''), toString(user_uuid))) AS total_users
-FROM (%s) AS ps;`, sub)
 	return q, qp.Values(), nil
 }
 

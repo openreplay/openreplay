@@ -52,7 +52,8 @@ func TestFeaturesSelectTags(t *testing.T) {
 			t.Errorf("%s: unexpected other filters %v", c.name, others)
 		}
 		got := ""
-		for i, tag := range selectTags(tagFilters, storedTags) {
+		tags, _ := selectTags(tagFilters, storedTags)
+		for i, tag := range tags {
 			if i > 0 {
 				got += " "
 			}
@@ -76,14 +77,18 @@ func TestFeaturesQueries(t *testing.T) {
 	}
 
 	tagFilters, others := splitTagFilters(p.Series[0].Filter.Filters)
-	tags := selectTags(tagFilters, storedTags)
+	tags, all := selectTags(tagFilters, storedTags)
+	if all {
+		t.Error("the tags are named by the filters")
+	}
 	q, params, err := f.buildTagsQuery(p, p.Series[0], others, tags)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkBindable(t, q, params)
 	mustContain(t, q,
-		"uniqExact(main.distinct_id) AS users_count",
+		`uniqExact(coalesce(nullIf(main."$user_id", ''), main.distinct_id)) AS users_count`,
+		"uniqExact(main.event_id) AS usage_count",
 		"FROM product_analytics.events AS main",
 		"main.project_id = @projectId",
 		`main."$event_name" = 'TAG_TRIGGER'`,
@@ -95,19 +100,6 @@ func TestFeaturesQueries(t *testing.T) {
 	if params["p1"] != int64(152) || params["p2"] != int64(147) {
 		t.Errorf("tag ids: %v", params)
 	}
-
-	q, params, err = f.buildTotalQuery(p, p.Series[0], others)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkBindable(t, q, params)
-	mustContain(t, q,
-		"uniqExact(coalesce(nullIf(user_id, ''), toString(user_uuid))) AS total_users",
-		"FROM experimental.sessions AS s",
-		"s.project_id = @projectId",
-	)
-	// the tags don't narrow the users of the period
-	mustNotContain(t, q, "TAG_TRIGGER", "product_analytics.events")
 }
 
 func TestFeaturesQueriesWithFilters(t *testing.T) {
@@ -117,42 +109,62 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	click := model.Filter{Name: "CLICK", IsEvent: true, Operator: "isAny", AutoCaptured: true, PropertyOrder: "and",
 		Filters: []model.Filter{{Name: "label", Operator: "is", Value: []string{"buy"}}}}
 
-	build := func(filters ...model.Filter) (string, string) {
+	build := func(filters ...model.Filter) string {
 		t.Helper()
 		p := featuresPayload(append([]model.Filter{tagFilter("is", "152")}, filters...)...)
 		tagFilters, others := splitTagFilters(p.Series[0].Filter.Filters)
 		if len(others) != len(filters) {
 			t.Fatalf("other filters: %v", others)
 		}
-		tagsQ, params, err := f.buildTagsQuery(p, p.Series[0], others, selectTags(tagFilters, storedTags))
+		tags, _ := selectTags(tagFilters, storedTags)
+		tagsQ, params, err := f.buildTagsQuery(p, p.Series[0], others, tags)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkBindable(t, tagsQ, params)
-		totalQ, params, err := f.buildTotalQuery(p, p.Series[0], others)
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkBindable(t, totalQ, params)
-		return tagsQ, totalQ
+		return tagsQ
 	}
 
 	// a session filter that exists on the events table: no sessions table for the tags
-	tagsQ, totalQ := build(browser)
+	tagsQ := build(browser)
 	mustContain(t, tagsQ, `main."$browser"`)
 	mustNotContain(t, tagsQ, "experimental.sessions", "session_id IN")
-	mustContain(t, totalQ, "FROM experimental.sessions AS s", "s.user_browser")
 
 	// a session-only filter: the tags are narrowed to the matching sessions
-	tagsQ, totalQ = build(browser, duration)
+	tagsQ = build(browser, duration)
 	mustContain(t, tagsQ, "main.session_id IN (SELECT session_id FROM (", "experimental.sessions")
-	mustContain(t, totalQ, "s.duration")
 
-	// an event filter: both queries are narrowed to the sessions with that event
-	tagsQ, totalQ = build(click)
+	// an event filter: the tags are narrowed to the sessions with that event
+	tagsQ = build(click)
 	mustContain(t, tagsQ, "main.session_id IN (SELECT session_id FROM (", `main."$event_name" = 'TAG_TRIGGER'`)
-	mustContain(t, totalQ, "product_analytics.events", "experimental.sessions", "total_users")
-	mustNotContain(t, totalQ, "TAG_TRIGGER")
+}
+
+func TestFeaturesMaxTags(t *testing.T) {
+	var stored []tagAdmin.TagsForFiltersItem
+	counts := map[int64]tagCounts{}
+	for i := 1; i <= MaxFeaturesTags+50; i++ {
+		stored = append(stored, tagAdmin.TagsForFiltersItem{TagID: i, Name: fmt.Sprintf("tag %d", i)})
+	}
+	// the most used tags are the last ones of the list
+	counts[150], counts[149] = tagCounts{users: 9, usage: 30}, tagCounts{users: 5, usage: 6}
+
+	tags, all := selectTags(nil, stored)
+	if !all || len(tags) != len(stored) {
+		t.Fatalf("all = %v, %d tags", all, len(tags))
+	}
+	tags = rankTags(tags, counts, all)
+	if len(tags) != MaxFeaturesTags {
+		t.Fatalf("got %d tags", len(tags))
+	}
+	if tags[0].TagID != 150 || tags[0].UsersCount != 9 || tags[0].UsageCount != 30 || tags[1].TagID != 149 || tags[2].TagID != 1 {
+		t.Errorf("order: %v", tags[:3])
+	}
+
+	// the tags named by the filters are not limited
+	named, all := selectTags(nil, stored)
+	if got := rankTags(named, counts, false); len(got) != len(stored) {
+		t.Errorf("named tags: got %d", len(got))
+	}
 }
 
 func TestFeaturesValidation(t *testing.T) {
@@ -192,8 +204,8 @@ func TestFeaturesValidation(t *testing.T) {
 }
 
 func TestFeaturesJSON(t *testing.T) {
-	b, _ := json.Marshal(FeaturesData{Tags: []FeatureUsers{{TagID: 152, TagName: "search", UsersCount: 40}}, TagsUsersCount: 40, TotalUsersCount: 900})
-	if got := string(b); got != `{"tags":[{"tagId":152,"tagName":"search","usersCount":40}],"tagsUsersCount":40,"totalUsersCount":900}` {
+	b, _ := json.Marshal(FeaturesData{Tags: []FeatureUsers{{TagID: 152, TagName: "search", UsersCount: 40, UsageCount: 120}}, TotalUsers: 40, TotalUsage: 120})
+	if got := string(b); got != `{"tags":[{"tagId":152,"tagName":"search","usersCount":40,"usageCount":120}],"totalUsers":40,"totalUsage":120}` {
 		t.Errorf("json: %s", got)
 	}
 }
