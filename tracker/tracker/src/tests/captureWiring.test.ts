@@ -14,6 +14,7 @@ import TopObserver from '../main/app/observer/top_observer.js'
 import { styleSheetIDMap } from '../main/modules/constructedStyleSheets.js'
 import { Type } from '../common/messages.gen.js'
 import { type CaptureData } from '../main/app/captureSanitizer.js'
+import { MASK_KEY } from '../main/app/sanitizer.js'
 
 let app: any
 const restores: Array<() => void> = []
@@ -356,6 +357,7 @@ test('discard terminates the worker without a stop, clears only owned storage an
   const worker = app.worker
   app.session.setSessionToken('synthetic-token', 'synthetic-unit-project')
   localStorage.setItem(app.options.local_uuid_key, 'synthetic-uuid')
+  localStorage.setItem(MASK_KEY, '1.2')
   sessionStorage.setItem('application-owned', 'keep')
   tracker.discard()
   await teardown()
@@ -366,6 +368,7 @@ test('discard terminates the worker without a stop, clears only owned storage an
   expect(app.tagWatcher.interval).toBeNull()
   expect(sessionStorage.getItem(app.options.session_token_key)).toBeNull()
   expect(localStorage.getItem(app.options.local_uuid_key)).toBeNull()
+  expect(localStorage.getItem(MASK_KEY)).toBeNull()
   expect(sessionStorage.getItem('application-owned')).toBe('keep')
   expect(await app.start()).toMatchObject({ success: false })
   const error = jest.spyOn(console, 'error').mockImplementation(() => {})
