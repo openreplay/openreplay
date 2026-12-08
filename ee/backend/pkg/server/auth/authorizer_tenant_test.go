@@ -10,13 +10,15 @@ import (
 
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/projects"
+	"openreplay/backend/pkg/server/tenant"
 	"openreplay/backend/pkg/server/user"
 )
 
 var errNoSuchProject = errors.New("no such project")
 
 type fakeProjects struct {
-	byID map[uint32]*projects.Project
+	byID  map[uint32]*projects.Project
+	byKey map[string]*projects.Project
 }
 
 func (f *fakeProjects) GetProject(projectID uint32) (*projects.Project, error) {
@@ -28,7 +30,10 @@ func (f *fakeProjects) GetProjectByKey(projectKey string) (*projects.Project, er
 }
 
 func (f *fakeProjects) GetProjectByKeyAndTenant(projectKey string, tenantId int) (*projects.Project, error) {
-	return nil, nil
+	if p, ok := f.byKey[projectKey]; ok && p.TenantID == tenantId {
+		return p, nil
+	}
+	return nil, errNoSuchProject
 }
 
 func (f *fakeProjects) GetProjectNotDeleted(projectID uint32) (*projects.Project, error) {
@@ -193,6 +198,55 @@ func TestMiddlewareDeniedProjectIsUnauthorized(t *testing.T) {
 			}
 			if c.wantCode == http.StatusUnauthorized && rec.Body.String() != `{"errors":["unauthorized project."]}` {
 				t.Fatalf("unexpected body: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+type staticTenants struct{ t *tenant.Tenant }
+
+func (s staticTenants) GetTenantByApiKey(apiKey string) (*tenant.Tenant, error) {
+	if apiKey != "good-key" {
+		return nil, errors.New("tenant not found")
+	}
+	return s.t, nil
+}
+
+func TestApiKeyProjectOutsideTenantIsUnauthorized(t *testing.T) {
+	fp := &fakeProjects{byKey: map[string]*projects.Project{
+		"own-project":     {ProjectID: 5, TenantID: 1},
+		"foreign-project": {ProjectID: 7, TenantID: 2},
+	}}
+	cases := []struct {
+		name        string
+		token       string
+		projectKey  string
+		wantCode    int
+		wantReached bool
+	}{
+		{"own project", "good-key", "own-project", http.StatusOK, true},
+		{"other tenant's project", "good-key", "foreign-project", http.StatusUnauthorized, false},
+		{"unknown project", "good-key", "missing-project", http.StatusUnauthorized, false},
+		{"wrong api key", "bad-key", "own-project", http.StatusUnauthorized, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := &authImpl{
+				log:             logger.New(),
+				tenants:         staticTenants{&tenant.Tenant{TenantID: 1}},
+				projects:        fp,
+				publicEndpoints: map[string]struct{}{"/public/{project}/trails": {}},
+			}
+			reached := false
+			router := mux.NewRouter()
+			router.Use(a.Middleware)
+			router.HandleFunc("/public/{project}/trails", func(w http.ResponseWriter, r *http.Request) { reached = true })
+			req := httptest.NewRequest(http.MethodGet, "/public/"+c.projectKey+"/trails", nil)
+			req.Header.Set("Authorization", "Bearer "+c.token)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != c.wantCode || reached != c.wantReached {
+				t.Fatalf("got code %d reached=%v, want %d reached=%v", rec.Code, reached, c.wantCode, c.wantReached)
 			}
 		})
 	}

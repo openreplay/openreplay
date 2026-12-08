@@ -56,9 +56,9 @@ func NewTracer(log logger.Logger, conn db.Pool, metrics database.Database, handl
 func (t *tracerImpl) initBulk() (err error) {
 	t.traces, err = postgres.NewBulk(t.conn, t.metrics,
 		"traces",
-		"(user_id, tenant_id, auth, action, method, path_format, endpoint, payload, parameters, status)",
-		"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
-		10, 50)
+		"(user_id, tenant_id, project_id, auth, action, method, path_format, endpoint, payload, parameters, status)",
+		"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
+		11, 50)
 	if err != nil {
 		return err
 	}
@@ -75,13 +75,14 @@ type Task struct {
 func (t *tracerImpl) sendTraces(payload interface{}) {
 	rec := payload.(*Task)
 	t.log.Debug(context.Background(), "Sending traces, %v", rec)
-	if err := t.traces.Append(rec.UserID, rec.TenantID, rec.Auth, rec.Data.Action, rec.Data.Method, rec.Data.PathFormat,
+	if err := t.traces.Append(rec.UserID, rec.TenantID, rec.Data.ProjectID, rec.Auth, rec.Data.Action, rec.Data.Method, rec.Data.PathFormat,
 		rec.Data.Endpoint, rec.Data.Payload, rec.Data.Parameters, rec.Data.Status); err != nil {
 		t.log.Error(context.Background(), "can't append trace: %s", err)
 	}
 }
 
 type RequestData struct {
+	ProjectID  *uint32
 	Action     string
 	Method     string
 	PathFormat string

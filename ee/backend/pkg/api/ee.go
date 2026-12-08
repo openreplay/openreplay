@@ -19,7 +19,7 @@ import (
 
 func eeServices(d eeDeps) ([]api.Handlers, []Worker, error) {
 	requestHandler := api.NewRequestHandler(d.log, api.NewResponser(d.webMetrics), d.cfg.JsonSizeLimit)
-	trailsHandlers, err := trails.NewHandlers(d.log, requestHandler, trails.New(d.pgconn))
+	trailsHandlers, err := trails.NewHandlers(d.log, requestHandler, trails.New(d.pgconn), d.projects)
 	if err != nil {
 		return nil, nil, err
 	}

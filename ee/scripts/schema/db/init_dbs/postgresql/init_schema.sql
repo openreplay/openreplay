@@ -1167,12 +1167,14 @@ CREATE TABLE public.traces
     endpoint    text    NOT NULL,
     payload     jsonb   NULL,
     parameters  jsonb   NULL,
-    status      int     NULL
+    status      int     NULL,
+    project_id  integer NULL
 );
 CREATE INDEX traces_user_id_idx ON public.traces (user_id);
 CREATE INDEX traces_tenant_id_idx ON public.traces (tenant_id);
 CREATE INDEX traces_created_at_idx ON public.traces (created_at);
 CREATE INDEX traces_action_idx ON public.traces (action);
+CREATE INDEX traces_tenant_id_project_id_created_at_idx ON public.traces (tenant_id, project_id, created_at);
 
 CREATE TABLE public.assist_records
 (

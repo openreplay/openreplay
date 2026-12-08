@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +28,7 @@ type SearchRequest struct {
 }
 
 type searchParams struct {
+	projectID *uint32
 	limit     int
 	offset    int
 	startDate int64
@@ -102,4 +105,81 @@ type Trail struct {
 type SearchResponse struct {
 	Count    int64    `json:"count"`
 	Sessions []*Trail `json:"sessions"`
+}
+
+func publicSearchRequest(q url.Values) (*SearchRequest, error) {
+	req := &SearchRequest{}
+	for _, p := range []struct {
+		name string
+		dst  **int
+	}{{"limit", &req.Limit}, {"page", &req.Page}} {
+		if raw := q.Get(p.name); raw != "" {
+			v, err := strconv.Atoi(raw)
+			if err != nil {
+				return nil, fmt.Errorf("%s must be an integer", p.name)
+			}
+			*p.dst = &v
+		}
+	}
+	for _, p := range []struct {
+		name string
+		dst  **int64
+	}{{"startDate", &req.StartDate}, {"endDate", &req.EndDate}, {"userId", &req.UserID}} {
+		if raw := q.Get(p.name); raw != "" {
+			v, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || v < 0 {
+				return nil, fmt.Errorf("%s must be a non-negative integer", p.name)
+			}
+			*p.dst = &v
+		}
+	}
+	if req.UserID != nil && (*req.UserID == 0 || *req.UserID > math.MaxInt32) {
+		return nil, errors.New("userId is out of range")
+	}
+	if req.StartDate != nil && req.EndDate != nil && *req.StartDate > *req.EndDate {
+		return nil, errors.New("startDate must not be after endDate")
+	}
+	if order := q.Get("order"); order != "" {
+		req.Order = &order
+	}
+	return req, nil
+}
+
+type PublicTrail struct {
+	CreatedAt  int64           `json:"createdAt"`
+	UserID     *int64          `json:"userId"`
+	Email      *string         `json:"email"`
+	Username   *string         `json:"username"`
+	Action     string          `json:"action"`
+	Method     string          `json:"method"`
+	PathFormat string          `json:"pathFormat"`
+	Endpoint   string          `json:"endpoint"`
+	Parameters json.RawMessage `json:"parameters"`
+	Payload    json.RawMessage `json:"payload"`
+	Status     *int            `json:"status"`
+}
+
+type PublicSearchResponse struct {
+	Total  int64          `json:"total"`
+	Trails []*PublicTrail `json:"trails"`
+}
+
+func newPublicSearchResponse(res *SearchResponse) *PublicSearchResponse {
+	out := &PublicSearchResponse{Total: res.Count, Trails: make([]*PublicTrail, 0, len(res.Sessions))}
+	for _, t := range res.Sessions {
+		out.Trails = append(out.Trails, &PublicTrail{
+			CreatedAt:  t.CreatedAt,
+			UserID:     t.UserID,
+			Email:      t.Email,
+			Username:   t.Username,
+			Action:     t.Action,
+			Method:     t.Method,
+			PathFormat: t.PathFormat,
+			Endpoint:   t.Endpoint,
+			Parameters: t.Parameters,
+			Payload:    t.Payload,
+			Status:     t.Status,
+		})
+	}
+	return out
 }

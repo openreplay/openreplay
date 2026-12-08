@@ -25,8 +25,7 @@ func (a *authImpl) isAuthorizedApiKey(apiKey string, projectKey string) (*tenant
 
 	_, err = a.projects.GetProjectByKeyAndTenant(projectKey, dbTenant.TenantID)
 	if err != nil {
-		a.log.Warn(nil, "Unauthorized request, wrong api key: %s", a)
-		return nil, err
+		return nil, fmt.Errorf("project not found or does not belong to this tenant")
 	}
 
 	return dbTenant, nil

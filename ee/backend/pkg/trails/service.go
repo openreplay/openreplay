@@ -31,6 +31,10 @@ func filters(tenantID uint64, p *searchParams) (string, pgx.NamedArgs) {
 		"traces.created_at <= @endDate",
 	}
 	args := pgx.NamedArgs{"tenantId": tenantID, "startDate": p.startDate, "endDate": p.endDate}
+	if p.projectID != nil {
+		conditions = append(conditions, "traces.project_id = @projectId")
+		args["projectId"] = *p.projectID
+	}
 	if p.userID != nil {
 		conditions = append(conditions, "traces.user_id = @userId")
 		args["userId"] = *p.userID
@@ -57,7 +61,7 @@ func (s *trailsImpl) Search(ctx context.Context, tenantID uint64, p *searchParam
 		FROM public.traces
 		         LEFT JOIN public.users ON users.user_id = traces.user_id
 		WHERE `+where+`
-		ORDER BY traces.created_at `+p.order+`
+		ORDER BY traces.created_at `+p.order+`, traces.ctid `+p.order+`
 		LIMIT @limit OFFSET @offset`, args)
 	if err != nil {
 		return nil, fmt.Errorf("search trails: %s", err)

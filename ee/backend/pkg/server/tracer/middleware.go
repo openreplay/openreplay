@@ -97,6 +97,9 @@ func (t *tracerImpl) logRequest(r *http.Request, bodyBytes []byte, statusCode in
 		Parameters: jsonData,
 		Status:     statusCode,
 	}
+	if projectID, err := api.GetProject(r); err == nil {
+		requestData.ProjectID = &projectID
+	}
 	userDataRaw := r.Context().Value("userData")
 	if userDataRaw == nil {
 		return
