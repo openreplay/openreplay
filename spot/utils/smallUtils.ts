@@ -11,46 +11,35 @@ export function safeApiUrl(url: string) {
   return str;
 }
 
+/** Where the web app lives for an ingest point (no trailing slash). */
+export function webappUrl(ingestPoint: string) {
+  const urlObj = new URL(ingestPoint);
+  if (urlObj.hostname === 'api.openreplay.com') {
+    urlObj.hostname = 'app.openreplay.com';
+  }
+  return urlObj.toString().replace(/\/+$/, '');
+}
+
+const decodeBase64 = (b64: string): Uint8Array => {
+  // native and much faster where available (Chrome 140+)
+  const native = (Uint8Array as any).fromBase64;
+  if (typeof native === 'function') return native.call(Uint8Array, b64);
+  const byteString = atob(b64);
+  const bytes = new Uint8Array(byteString.length);
+  for (let j = 0; j < byteString.length; j++) {
+    bytes[j] = byteString.charCodeAt(j);
+  }
+  return bytes;
+};
+
 export const base64ToBlob = (
   base64OrParts: string | string[],
   mime = 'video/webm',
 ) => {
-  try {
-    const parts = Array.isArray(base64OrParts)
-      ? base64OrParts
-      : [base64OrParts];
-
-    const normalized = parts.map((p) => {
-      const idx = p.indexOf(',');
-      return idx >= 0 ? p.slice(idx + 1) : p;
-    });
-
-    const byteArrays: Uint8Array[] = [];
-    let totalLen = 0;
-
-    for (let i = 0; i < normalized.length; i++) {
-      const b64 = normalized[i];
-
-      const clean = b64.replace(/\s+/g, '');
-      const byteString = atob(clean);
-      const bytes = new Uint8Array(byteString.length);
-      for (let j = 0; j < byteString.length; j++) {
-        bytes[j] = byteString.charCodeAt(j);
-      }
-      byteArrays.push(bytes);
-      totalLen += bytes.length;
-    }
-
-    const merged = new Uint8Array(totalLen);
-    let offset = 0;
-    for (let i = 0; i < byteArrays.length; i++) {
-      merged.set(byteArrays[i], offset);
-      offset += byteArrays[i].length;
-    }
-
-    return new Blob([merged], { type: mime });
-  } catch (e) {
-    console.error('base64ToBlob error:', e, base64OrParts, mime);
-    throw e;
-  }
+  const parts = Array.isArray(base64OrParts) ? base64OrParts : [base64OrParts];
+  const byteArrays = parts.map((p) => {
+    const idx = p.indexOf(',');
+    return decodeBase64(idx >= 0 ? p.slice(idx + 1) : p);
+  });
+  return new Blob(byteArrays as BlobPart[], { type: mime });
 };

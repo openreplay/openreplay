@@ -5,9 +5,10 @@ import { createSignal } from "solid-js";
 import RecordingControls from "./RecordingControls";
 import SavingControls from "./SavingControls";
 import { STATES } from "./utils";
+import type { SaveResult } from "~/utils/messaging";
 
 interface IControlsBox {
-  stop: () => Promise<any>;
+  stop: () => Promise<boolean>;
   pause: () => void;
   resume: () => void;
   getVideoData: () => Promise<any>;
@@ -23,7 +24,7 @@ interface IControlsBox {
       useHook?: boolean;
       thumbnail?: string;
     },
-  ) => void;
+  ) => Promise<SaveResult>;
   muteMic: () => void;
   unmuteMic: () => void;
   getInitState: () => string;
@@ -49,7 +50,7 @@ function ControlsBox({
   getAudioPerm,
 }: IControlsBox) {
   const initialState =
-    getInitState() === "recording" ? STATES.recording : STATES.count;
+    getInitState() === "count" ? STATES.count : STATES.recording;
   const [boxState, setBoxState] =
     createSignal<keyof typeof STATES>(initialState);
   const changeState = (newState: keyof typeof STATES) => {
@@ -63,15 +64,15 @@ function ControlsBox({
     }
     let tries = 0;
     changeState(STATES.idle);
-    await callRecording();
+    // on failure the background takes the UI down and reports why
+    if (!(await callRecording())) return;
     let int = setInterval(() => {
       const state = getInitState();
       tries++;
-      if (tries > 200) {
+      if (tries > 200 || state === "stopped") {
         clearInterval(int);
         changeState(STATES.idle);
-      }
-      if (state !== "count") {
+      } else if (state !== "count") {
         clearInterval(int);
         changeState(STATES.recording);
       }

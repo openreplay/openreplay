@@ -7,7 +7,7 @@ import { createDraggable } from '@neodrag/solid';
 interface IRControls {
   pause: () => void;
   resume: () => void;
-  stop: () => Promise<any>;
+  stop: () => Promise<boolean>;
   changeState: (newState: keyof typeof STATES) => void;
   getMicStatus: () => Promise<any>;
   getClockStart: () => number;
@@ -101,19 +101,22 @@ function RecordingControls({
     setRecording(true);
   };
 
+  let ending = false;
   const onEnd = async () => {
+    // the limit timer, the button and the popup can all ask at once
+    if (ending) return;
+    ending = true;
     setIsLoading(true);
     if (timer) {
       clearInterval(timer);
     }
-    try {
-      await stop();
-    } catch (e) {
+    timer = null;
+    // without a video `stop` has already taken the UI down and said why
+    const hasVideo = await stop().catch((e) => {
       console.error(e);
-    }
-    setTimeout(() => {
-      changeState(STATES.saving);
-    }, 25);
+      return false;
+    });
+    if (hasVideo) changeState(STATES.saving);
   };
 
   const toggleMic = async () => {
@@ -126,9 +129,9 @@ function RecordingControls({
     setMic(status);
   };
 
-  let handleRef: HTMLDivElement;
+  let handleRef: HTMLDivElement | undefined;
   setTimeout(() => {
-    handleRef.classList.remove("popupanimated");
+    handleRef?.classList.remove("popupanimated");
   }, 250);
 
   const audioPerm = getAudioPerm();

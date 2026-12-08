@@ -1,7 +1,7 @@
 import { defineExtensionMessaging } from "@webext-core/messaging";
 import type { Metric } from "web-vitals";
 import type { SpotNetworkRequest } from "./networkTrackingUtils";
-import type { Settings } from "./storage";
+import type { Settings, RecordingStatus } from "./storage";
 
 export interface SpotLog {
   level: string;
@@ -39,6 +39,15 @@ export interface SpotMeta {
 
 export type RecArea = "tab" | "desktop";
 
+export type SaveResult = { ok: true } | { ok: false; error: string };
+
+/** Travels with an upload and comes back with its result. */
+export interface UploadContext {
+  viewUrl: string;
+  focus: boolean;
+  tabId: number | null;
+}
+
 /**
  * Typed protocol for extension-runtime messaging. Page-world communication
  * (window.postMessage) is a separate channel defined in pageMessages.ts.
@@ -65,13 +74,18 @@ export interface ProtocolMap {
   "popup:audio-perm"(): void;
 
   // content -> background
-  "ort:countend"(data: { area: RecArea; mic: boolean; audioId: string }): boolean;
-  "ort:stop"(): { status: string; duration?: number };
+  "ort:countend"(data: {
+    area: RecArea;
+    mic: boolean;
+    audioId: string;
+  }): boolean;
+  "ort:stop"(): { status: string; duration?: number; mtype?: string };
   "ort:getMicStatus"(): { micStatus: boolean };
   /** Returns false when the sender's origin is not the configured OpenReplay app. */
   "ort:login-token"(data: { token: string }): boolean;
   "ort:invalidate-token"(): void;
-  "ort:save-spot"(data: { spot: SpotMeta }): "pong";
+  "ort:save-spot"(data: { spot: SpotMeta }): SaveResult;
+  "ort:keepalive"(): "pong";
   "ort:check-new-tab"(): boolean;
   "ort:started"(): void;
   "ort:stopped"(): void;
@@ -102,7 +116,7 @@ export interface ProtocolMap {
     activeTabId?: number | null;
     withConsole: boolean;
     withNetwork: boolean;
-    state: string;
+    state: RecordingStatus;
     shouldMount: boolean;
   }): void;
   "content:unmount"(): void;
@@ -123,7 +137,22 @@ export interface ProtocolMap {
     microphone: boolean;
     audioId: string;
   }): { success: boolean; time: number };
-  "offscr:stop-recording"(): { status: string; duration?: number };
+  "offscr:stop-recording"(): {
+    status: string;
+    duration?: number;
+    mtype?: string;
+  };
+  /** End the capture and keep the video for a later stop-recording. */
+  "offscr:finish-capture"(): void;
+  /** Resolves to false when there is no recorded video to upload. */
+  "offscr:upload"(data: {
+    videoURL: string;
+    mobURL: string;
+    mob: string;
+    doneURL: string;
+    token: string;
+    ctx: UploadContext;
+  }): boolean;
   "offscr:check-status"(): { status: boolean; time: number };
   "offscr:stop-discard"(): void;
   "offscr:pause-recording"(): void;
@@ -139,11 +168,20 @@ export interface ProtocolMap {
     mtype: string;
   }): void;
 
+  "offscr:upload-result"(data: {
+    ok: boolean;
+    error?: string;
+    ctx: UploadContext;
+  }): void;
+  /** The capture stopped by itself: sharing was ended or the limit was hit. */
+  "offscr:capture-ended"(): void;
+
   // audio page -> background
   "audio:audio-perm"(): void;
 }
 
-export const { sendMessage, onMessage } = defineExtensionMessaging<ProtocolMap>();
+export const { sendMessage, onMessage } =
+  defineExtensionMessaging<ProtocolMap>();
 
 /**
  * Broadcast to the popup, which is usually closed. @webext-core/messaging

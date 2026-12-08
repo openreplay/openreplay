@@ -53,7 +53,8 @@ function Settings({ goBack }: { goBack: () => void }) {
   };
 
   const applyIngest = () => {
-    const val = tempIngest();
+    // API paths are appended to it
+    const val = tempIngest().trim().replace(/\/+$/, "");
     if (isValidUrl(val)) {
       void sendMessage("ort:settings", {
         settings: { ingestPoint: val },

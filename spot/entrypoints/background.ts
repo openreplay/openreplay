@@ -6,7 +6,8 @@ import {
 } from "~/utils/networkTracking";
 import { mergeRequests } from "~/utils/networkTrackingUtils";
 import type { SpotNetworkRequest } from "~/utils/networkTrackingUtils";
-import { safeApiUrl, base64ToBlob } from "~/utils/smallUtils";
+import { safeApiUrl, webappUrl } from "~/utils/smallUtils";
+import { videoTime, toVideoClock } from "~/utils/timeline";
 import {
   getSenderOrigin,
   isTrustedWebappSender,
@@ -19,16 +20,24 @@ import {
   resetMap,
 } from "~/utils/networkDebuggerTracking";
 import { onMessage, sendMessage, notifyPopup } from "~/utils/messaging";
-import type { SpotLog, SpotClick, SpotLocation } from "~/utils/messaging";
+import type {
+  SpotLog,
+  SpotClick,
+  SpotLocation,
+  SpotMeta,
+  SaveResult,
+} from "~/utils/messaging";
 import {
   settingsStore,
   patchSettings,
   jwtTokenStore,
   recStateStore,
+  pendingSpotStore,
   DEFAULT_REC_STATE,
   DEFAULT_SETTINGS,
   type Settings,
   type RecState,
+  type PendingSpot,
 } from "~/utils/storage";
 
 export default defineBackground(() => {
@@ -36,31 +45,26 @@ export default defineBackground(() => {
 
   const ALARM_REFRESH = "spot-refresh";
   const ALARM_PING = "spot-ping";
+  /** Refresh a little before the token runs out, not after a request failed. */
+  const TOKEN_LEEWAY_S = 30;
 
   interface SpotBuffers {
     logs: SpotLog[];
     clicks: SpotClick[];
     locations: SpotLocation[];
     vitals: { name: string; value: number }[];
-    network: SpotNetworkRequest[];
-    base64data: string[];
-    mtype: string;
-    duration: number;
-    startTs: number;
   }
   const makeBuffers = (): SpotBuffers => ({
     logs: [],
     clicks: [],
     locations: [],
     vitals: [],
-    network: [],
-    base64data: [],
-    mtype: "video/webm",
-    duration: 0,
-    startTs: 0,
   });
   let buffers = makeBuffers();
   let injectNetworkRequests: SpotNetworkRequest[] = [];
+  /** The stopped recording waiting in the save dialog (mirrored in storage). */
+  let pending: PendingSpot | null = null;
+  let networkCapture: "none" | "webRequest" | "debugger" = "none";
 
   let jwtToken = "";
   let micStatus: "on" | "off" = "off";
@@ -75,24 +79,17 @@ export default defineBackground(() => {
 
   // Mirror of the session-persisted recording state for synchronous reads.
   let recState: RecState = { ...DEFAULT_REC_STATE };
+  const recStateReady = recStateStore.getValue().then((s) => {
+    recState = { ...DEFAULT_REC_STATE, ...s };
+  });
   async function setRecState(patch: Partial<RecState>): Promise<RecState> {
+    await recStateReady;
     recState = { ...recState, ...patch };
     await recStateStore.setValue(recState);
     return recState;
   }
   async function resetRecState(): Promise<void> {
     await setRecState({ ...DEFAULT_REC_STATE, audioPerm: recState.audioPerm });
-  }
-
-  /** ms into the recorded video, or null when the video was paused then */
-  function videoTime(time: number): number | null {
-    let paused = 0;
-    for (const p of recState.pauses) {
-      if (time < p.start) break;
-      if (p.end === null || time <= p.end) return null;
-      paused += p.end - p.start;
-    }
-    return time - buffers.startTs - paused;
   }
 
   const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -108,6 +105,10 @@ export default defineBackground(() => {
     return tabs[0]?.id;
   }
 
+  /** The tab holding the recording UI. */
+  const uiTab = (rec: RecState): number | null =>
+    rec.area === "desktop" ? rec.previousTab : rec.activeTabId;
+
   async function reinjectContent(tabId: number): Promise<void> {
     try {
       await browser.scripting.executeScript({
@@ -122,20 +123,20 @@ export default defineBackground(() => {
   /**
    * Deliver a message the recording UI depends on. Retries while the content
    * script spins up and re-injects it once if it never answers, so delivery
-   * survives a service-worker restart.
+   * survives a service-worker restart. Resolves to whether it was delivered.
    */
   async function sendToTab(
     type: any,
     data: any,
     explicitTabId?: number | null,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const tabId = await resolveTabId(explicitTabId);
-    if (tabId == null) return;
+    if (tabId == null) return false;
     let reinjected = false;
     for (let attempt = 0; attempt < 50; attempt++) {
       try {
         await sendMessage(type, data, tabId);
-        return;
+        return true;
       } catch (e) {
         // Only re-inject after the content script has had ~1.5s to load and
         // register its listeners, so a slow page doesn't get a duplicate UI.
@@ -147,19 +148,23 @@ export default defineBackground(() => {
       }
     }
     console.warn("Spot: content script unreachable in tab", tabId, type);
+    return false;
   }
 
-  /** Fire-and-forget delivery for non-critical pushes (notifications, chunks). */
+  /** Single-attempt delivery for non-critical pushes (notifications, chunks). */
   async function pushToTab(
     type: any,
     data: any,
     explicitTabId?: number | null,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const tabId = await resolveTabId(explicitTabId);
-    if (tabId == null) return;
+    if (tabId == null) return false;
     try {
       await sendMessage(type, data, tabId);
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function armAlarms() {
@@ -184,7 +189,29 @@ export default defineBackground(() => {
     }
   }
 
-  async function refreshToken(): Promise<boolean> {
+  /**
+   * Make sure the stored token is usable. The backend rotates the refresh id on
+   * every refresh, so a second request with the old one is rejected and would
+   * log the user out: every caller shares one request.
+   */
+  let refreshing: { forced: boolean; promise: Promise<boolean> } | null = null;
+  let refreshedAt = 0;
+  function refreshToken(force = false): Promise<boolean> {
+    // a request sent just before a refresh fails with the old token: the
+    // token it would ask for is already here
+    if (force && Date.now() - refreshedAt < 10_000) force = false;
+    if (refreshing) {
+      if (!force || refreshing.forced) return refreshing.promise;
+      return refreshing.promise.then((ok) => (ok ? refreshToken(true) : ok));
+    }
+    const promise = doRefresh(force).finally(() => {
+      refreshing = null;
+    });
+    refreshing = { forced: force, promise };
+    return promise;
+  }
+
+  async function doRefresh(force: boolean): Promise<boolean> {
     const [token, settings] = await Promise.all([
       jwtTokenStore.getValue(),
       settingsStore.getValue(),
@@ -194,7 +221,7 @@ export default defineBackground(() => {
       setJWTToken("");
       return false;
     }
-    if (!isTokenExpired(token)) {
+    if (!force && !isTokenExpired(token, TOKEN_LEEWAY_S)) {
       jwtToken = token;
       return true;
     }
@@ -204,17 +231,24 @@ export default defineBackground(() => {
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!resp.ok) {
+      if (resp.status === 401 || resp.status === 403) {
         setJWTToken("");
         return false;
       }
-      const dataObj = await resp.json();
-      setJWTToken(dataObj.jwt);
-      return true;
+      if (resp.ok) {
+        const dataObj = await resp.json();
+        if (typeof dataObj?.jwt === "string" && dataObj.jwt.length) {
+          setJWTToken(dataObj.jwt);
+          refreshedAt = Date.now();
+          return true;
+        }
+      }
     } catch (e) {
       console.error("Spot: refresh failed", e);
-      return false;
     }
+    // the server is unreachable or failing: keep the login and try again later
+    jwtToken = token;
+    return !isTokenExpired(token);
   }
 
   async function pingJWT(): Promise<void> {
@@ -232,9 +266,10 @@ export default defineBackground(() => {
         method: "GET",
         headers: { Authorization: `Bearer ${token}`, "Ext-Version": VER },
       });
-      if (!r.ok) void refreshToken();
+      // rejected while still valid by its own clock: a login elsewhere replaced it
+      if (r.status === 401 || r.status === 403) void refreshToken(true);
     } catch (e) {
-      void refreshToken();
+      // offline; the next ping will tell
     }
   }
 
@@ -249,27 +284,99 @@ export default defineBackground(() => {
         return;
       }
       jwtToken = token;
-      const ok = await refreshToken();
-      if (ok) {
-        jwtToken = await jwtTokenStore.getValue();
-        armAlarms();
-      }
+      if (await refreshToken()) armAlarms();
     } finally {
       checkBusy = false;
     }
+  }
+
+  function startNetworkCapture(tabId: number | null) {
+    stopNetworkCapture();
+    if (settingsCache.useDebugger) {
+      networkCapture = "debugger";
+      resetMap();
+      if (tabId != null) {
+        attachDebuggerToTab(tabId).catch((e) =>
+          console.warn("Spot: can't attach the debugger", e),
+        );
+      }
+    } else {
+      networkCapture = "webRequest";
+      startTrackingNetwork();
+    }
+  }
+
+  function stopNetworkCapture() {
+    if (networkCapture === "debugger") stopDebugger();
+    // also covers listeners left by a worker that was restarted mid-recording
+    stopTrackingNetwork();
+    networkCapture = "none";
+  }
+
+  function collectNetwork(rec: RecState): SpotNetworkRequest[] {
+    let network: SpotNetworkRequest[] = [];
+    if (networkCapture === "debugger") {
+      network = getDebuggerRequests() as SpotNetworkRequest[];
+    } else if (networkCapture === "webRequest") {
+      network = mergeRequests(
+        getFinalRequests(
+          rec.area === "tab" ? (rec.activeTabId ?? undefined) : undefined,
+        ),
+        injectNetworkRequests,
+      );
+    }
+    stopNetworkCapture();
+    injectNetworkRequests = [];
+    return network;
+  }
+
+  async function setPending(next: PendingSpot | null): Promise<void> {
+    pending = next;
+    try {
+      if (next) await pendingSpotStore.setValue(next);
+      else await pendingSpotStore.removeValue();
+    } catch (e) {
+      console.error("Spot: can't persist the stopped recording", e);
+    }
+  }
+  const getPending = async (): Promise<PendingSpot | null> =>
+    pending ?? (await pendingSpotStore.getValue());
+
+  /** Drop everything about the current recording, on either side of stop. */
+  async function discardRecording(): Promise<void> {
+    void sendMessage("offscr:stop-discard").catch(() => {});
+    stopNetworkCapture();
+    buffers = makeBuffers();
+    injectNetworkRequests = [];
+    await setPending(null);
+    await resetRecState();
+  }
+
+  async function failStart(
+    message: string,
+    tabId: number | null,
+  ): Promise<void> {
+    await discardRecording();
+    await pushToTab("content:unmount", undefined, tabId);
+    await pushToTab("notif:display", { message }, tabId);
+    notifyPopup("popup:stopped");
   }
 
   async function startRecording(
     area: "tab" | "desktop",
     microphone: boolean,
     audioId: string,
-    activeTabId: number | undefined,
-  ): Promise<void> {
-    const usedTab = await resolveTabId(activeTabId);
+    activeTabId: number | null,
+  ): Promise<boolean> {
+    const usedTab = (await resolveTabId(activeTabId)) ?? null;
     try {
-      const streamId = await browser.tabCapture.getMediaStreamId({
-        targetTabId: usedTab,
-      });
+      await ensureOffscreenDocument();
+      const streamId =
+        area === "tab"
+          ? await browser.tabCapture.getMediaStreamId({
+              targetTabId: usedTab ?? undefined,
+            })
+          : "";
       const resp = await sendMessage("offscr:start-recording", {
         data: streamId,
         area,
@@ -277,21 +384,18 @@ export default defineBackground(() => {
         audioId,
       });
       if (!resp?.success) {
-        await resetRecState();
-        await pushToTab("content:unmount", undefined, activeTabId ?? null);
-        await pushToTab(
-          "notif:display",
-          { message: "Error starting recording" },
-          activeTabId ?? null,
-        );
-        return;
+        await failStart("Error starting recording", usedTab);
+        return false;
       }
       await setRecState({
         recording: "recording",
+        // events are placed on the video by this, so it has to be the moment
+        // the capture really began (the screen picker can take a while)
+        startTs: resp.time,
         area,
-        activeTabId: area === "tab" ? (usedTab ?? null) : null,
-        trackedTab: area === "tab" ? (usedTab ?? null) : null,
-        previousTab: usedTab ?? null,
+        activeTabId: area === "tab" ? usedTab : null,
+        trackedTab: area === "tab" ? usedTab : null,
+        previousTab: usedTab,
         microphone,
         withNetwork: settingsCache.networkLogs,
         withConsole: settingsCache.consoleLogs,
@@ -309,39 +413,26 @@ export default defineBackground(() => {
           // mount already happened via the countdown flow
           shouldMount: false,
         },
-        activeTabId ?? null,
+        usedTab,
       );
+      return true;
     } catch (e) {
       console.error("Spot: error starting recording", e, activeTabId);
+      await failStart("Error starting recording", usedTab);
+      return false;
     }
   }
 
-  async function discardActiveRecording(): Promise<void> {
-    void sendMessage("offscr:stop-discard").catch(() => {});
-    buffers = makeBuffers();
-    injectNetworkRequests = [];
-    await resetRecState();
-  }
-
-  // Listeners registered synchronously so they survive a service-worker
-  // restart; they read the persisted recording state and no-op when idle.
-
-  /** Re-mount the recording UI after the followed tab finishes navigating. */
-  browser.webNavigation.onCompleted.addListener(async (details) => {
-    const rec = await recStateStore.getValue();
-    if (rec.recording === "stopped") return;
-    if (details.frameId !== 0) return; // top frame only
-    if (
-      rec.area === "tab" &&
-      (rec.trackedTab == null || details.tabId !== rec.trackedTab)
-    ) {
-      return;
-    }
+  /** Put the recording UI (back) into a tab. */
+  async function mountUi(
+    rec: RecState,
+    tabId: number | null,
+  ): Promise<boolean> {
     const status = await sendMessage("offscr:check-status").catch(() => ({
       status: false,
       time: 0,
     }));
-    await sendToTab(
+    return sendToTab(
       "content:start",
       {
         microphone: rec.microphone,
@@ -353,49 +444,72 @@ export default defineBackground(() => {
         state: rec.recording,
         shouldMount: true,
       },
-      rec.area === "desktop" ? null : rec.activeTabId,
+      tabId,
     );
+  }
+
+  /**
+   * End the recording from outside the recording UI (popup button, capture
+   * stream ended, time limit). The UI drives stop and save, so hand over to it;
+   * when no tab can show it, end the capture and let the UI finish the flow
+   * the next time it mounts.
+   */
+  async function finishFromOutside(): Promise<void> {
+    const rec = await recStateStore.getValue();
+    if (rec.recording === "stopped") return;
+    if (await pushToTab("content:stop", undefined, uiTab(rec))) return;
+    await sendMessage("offscr:finish-capture").catch(() => {});
+    await setRecState({ recording: "finished" });
+  }
+
+  // Listeners registered synchronously so they survive a service-worker
+  // restart; they read the persisted recording state and no-op when idle.
+
+  /** Re-mount the recording UI after the followed tab finishes navigating. */
+  browser.webNavigation.onCompleted.addListener(async (details) => {
+    if (details.frameId !== 0) return; // top frame only
+    const rec = await recStateStore.getValue();
+    if (rec.recording === "stopped") return;
+    if (
+      rec.area === "tab" &&
+      (rec.trackedTab == null || details.tabId !== rec.trackedTab)
+    ) {
+      return;
+    }
+    await mountUi(rec, rec.area === "desktop" ? null : rec.activeTabId);
   });
 
   /** Desktop recording: move the UI to whichever tab the user switches to. */
-  browser.tabs.onActivated.addListener(async ({ tabId }) => {
+  let following: Promise<void> = Promise.resolve();
+  async function followTab(tabId: number): Promise<void> {
     const rec = await recStateStore.getValue();
     if (rec.recording === "stopped" || rec.area !== "desktop") return;
     if (tabId === rec.previousTab) return;
 
-    const status = await sendMessage("offscr:check-status").catch(() => ({
-      status: false,
-      time: 0,
-    }));
-    if (settingsCache.useDebugger && rec.withNetwork) {
-      void attachDebuggerToTab(tabId);
+    if (networkCapture === "debugger" && rec.withNetwork) {
+      attachDebuggerToTab(tabId).catch(() => {});
     }
-    await sendToTab(
-      "content:start",
-      {
-        microphone: rec.microphone,
-        time: status.time,
-        slackChannels,
-        activeTabId: null,
-        withConsole: rec.withConsole,
-        withNetwork: rec.withNetwork,
-        state: rec.recording,
-        shouldMount: true,
-      },
-      tabId,
-    );
+    // a tab that can't host the UI (chrome://, the web store) leaves it where
+    // it is, so the recording can still be stopped and keeps collecting
+    if (!(await mountUi(rec, tabId))) return;
     if (rec.previousTab != null) {
       void pushToTab("content:unmount", undefined, rec.previousTab);
     }
     await setRecState({ previousTab: tabId });
+  }
+  browser.tabs.onActivated.addListener(({ tabId }) => {
+    // one at a time: quick tab switches would otherwise each read a stale
+    // previous tab and leave the UI mounted in several of them
+    following = following.then(() => followTab(tabId)).catch(() => {});
   });
 
   /** Tab recording: discard if the recorded tab is closed. */
   browser.tabs.onRemoved.addListener(async (tabId) => {
     const rec = await recStateStore.getValue();
-    if (rec.recording === "stopped" || rec.area !== "tab") return;
-    if (tabId === rec.trackedTab) {
-      await discardActiveRecording();
+    if (rec.area !== "tab" || tabId !== rec.trackedTab) return;
+    if (rec.recording !== "stopped" || (await getPending())) {
+      await discardRecording();
+      notifyPopup("popup:stopped");
     }
   });
 
@@ -411,8 +525,7 @@ export default defineBackground(() => {
       audioId: data.audioId,
       permissions: data.permissions,
     };
-    buffers = makeBuffers();
-    injectNetworkRequests = [];
+    await discardRecording();
     await setRecState({
       ...DEFAULT_REC_STATE,
       audioPerm: permToState(data.permissions, data.mic),
@@ -421,11 +534,9 @@ export default defineBackground(() => {
     if (data.area === "tab") {
       const tabId = await resolveTabId();
       if (tabId != null) await setRecState({ activeTabId: tabId });
-    } else if (!settingsCache.useDebugger) {
-      startTrackingNetwork();
     }
 
-    await sendToTab(
+    const mounted = await sendToTab(
       "content:mount",
       {
         area: data.area,
@@ -435,48 +546,40 @@ export default defineBackground(() => {
       },
       recState.activeTabId,
     );
+    if (!mounted) {
+      await resetRecState();
+      notifyPopup("popup:stopped");
+    }
   });
 
-  onMessage("ort:countend", async ({ data }) => {
-    if (!jwtToken) {
-      const stored = await jwtTokenStore.getValue();
-      if (!stored) {
-        console.error("Spot: no JWT token found");
-        notifyPopup("popup:no-login");
-        return false;
-      }
-      setJWTToken(stored);
+  onMessage("ort:countend", async ({ data, sender }) => {
+    const senderTab = sender?.tab?.id ?? null;
+    if (!(await refreshToken())) {
+      await failStart("Log in to OpenReplay to record a Spot", senderTab);
+      return false;
     }
 
-    buffers.base64data = [];
-    buffers.startTs = Date.now();
-
-    if (settingsCache.networkLogs) {
-      if (settingsCache.useDebugger) {
-        resetMap();
-        const tabId = await resolveTabId();
-        if (tabId == null) {
-          console.error("Spot: no active tab found");
-        } else {
-          await setRecState({ activeTabId: tabId });
-          void attachDebuggerToTab(tabId);
-        }
-      } else {
-        startTrackingNetwork();
-      }
-    }
-
+    buffers = makeBuffers();
+    injectNetworkRequests = [];
     micStatus = data.mic ? "on" : "off";
+
+    let tabId: number | null = null;
     if (data.area === "tab") {
-      let tabId = recState.activeTabId;
+      tabId = recState.activeTabId ?? senderTab;
       if (tabId == null) tabId = (await resolveTabId()) ?? null;
       await setRecState({ activeTabId: tabId, area: "tab" });
-      await startRecording("tab", data.mic, data.audioId, tabId ?? undefined);
     } else {
       await setRecState({ area: "desktop", activeTabId: null });
-      await startRecording("desktop", data.mic, data.audioId, undefined);
     }
-    return true;
+    if (settingsCache.networkLogs) {
+      startNetworkCapture(tabId ?? senderTab ?? (await resolveTabId()) ?? null);
+    }
+    return startRecording(
+      data.area,
+      data.mic,
+      data.audioId,
+      data.area === "tab" ? tabId : senderTab,
+    );
   });
 
   onMessage("popup:check-status", async () => {
@@ -494,9 +597,8 @@ export default defineBackground(() => {
     }
   });
 
-  onMessage("popup:stop", () => {
-    void pushToTab("content:stop", undefined, recState.activeTabId);
-  });
+  onMessage("popup:stop", () => finishFromOutside());
+  onMessage("offscr:capture-ended", () => finishFromOutside());
 
   onMessage("ort:check-new-tab", async () => {
     const settings = await settingsStore.getValue();
@@ -505,6 +607,9 @@ export default defineBackground(() => {
 
   onMessage("ort:started", () => notifyPopup("popup:started"));
   onMessage("ort:stopped", () => notifyPopup("popup:stopped"));
+  // Sent while the recording UI is up; receiving it is what keeps the worker
+  // (and the buffers it holds) alive.
+  onMessage("ort:keepalive", () => "pong");
 
   onMessage("popup:get-audio-perm", () => {
     void browser.tabs.create({
@@ -546,43 +651,48 @@ export default defineBackground(() => {
   onMessage("ort:getMicStatus", () => ({ micStatus: micStatus === "on" }));
 
   onMessage("ort:settings", async ({ data }) => {
+    const before = (await settingsStore.getValue()).ingestPoint;
     settingsCache = await patchSettings(data.settings);
-    if ("ingestPoint" in data.settings) setJWTToken("");
+    // the token belongs to the instance it was issued by
+    if (settingsCache.ingestPoint !== before) setJWTToken("");
   });
 
   onMessage("ort:bump-logs", ({ data }) => {
-    buffers.logs.push(...data.logs);
+    if (recState.recording !== "stopped") buffers.logs.push(...data.logs);
     return "pong";
   });
   onMessage("ort:bump-network", ({ data }) => {
-    injectNetworkRequests.push(data.event);
+    if (recState.recording !== "stopped")
+      injectNetworkRequests.push(data.event);
     return "pong";
   });
   onMessage("ort:bump-clicks", ({ data }) => {
-    buffers.clicks.push(...data.clicks);
+    if (recState.recording !== "stopped") buffers.clicks.push(...data.clicks);
     return "pong";
   });
   onMessage("ort:bump-location", ({ data }) => {
-    buffers.locations.push(data.location);
+    if (recState.recording !== "stopped") {
+      buffers.locations.push(data.location);
+    }
     return "pong";
   });
   onMessage("ort:bump-vitals", ({ data }) => {
-    buffers.vitals.push({ name: data.vitals.name, value: data.vitals.value });
+    if (recState.recording !== "stopped") {
+      buffers.vitals.push({ name: data.vitals.name, value: data.vitals.value });
+    }
     return "pong";
   });
 
-  onMessage("ort:discard", async () => {
-    buffers = makeBuffers();
-    injectNetworkRequests = [];
-    await resetRecState();
-  });
+  onMessage("ort:discard", () => discardRecording());
 
-  onMessage("ort:restart", async () => {
-    void sendMessage("offscr:stop-discard").catch(() => {});
-    buffers = makeBuffers();
-    injectNetworkRequests = [];
-    await resetRecState();
+  onMessage("ort:restart", async ({ sender }) => {
+    const tabId = uiTab(recState) ?? sender?.tab?.id ?? null;
+    await discardRecording();
     if (lastStartReq) {
+      await setRecState({
+        audioPerm: permToState(lastStartReq.permissions, lastStartReq.mic),
+        activeTabId: lastStartReq.area === "tab" ? tabId : null,
+      });
       await sendToTab(
         "content:mount",
         {
@@ -591,60 +701,64 @@ export default defineBackground(() => {
           audioId: lastStartReq.audioId,
           audioPerm: permToState(lastStartReq.permissions, lastStartReq.mic),
         },
-        recState.activeTabId,
+        tabId,
       );
     }
   });
 
-  onMessage("ort:get-error-events", () => {
+  onMessage("ort:get-error-events", async () => {
+    const spot = await getPending();
+    if (!spot) return [];
     const events: { title: string; time: number }[] = [];
     const add = (title: string, time: number) => {
-      const t = videoTime(time);
-      if (t !== null) events.push({ title, time: t / 1000 });
+      const t = videoTime(time, spot.startTs, spot.pauses);
+      if (t !== null && t >= 0) events.push({ title, time: t / 1000 });
     };
-    buffers.logs.forEach((l) => l.level === "error" && add("JS Error", l.time));
-    [...injectNetworkRequests, ...buffers.network].forEach(
+    spot.logs.forEach((l) => l.level === "error" && add("JS Error", l.time));
+    spot.network.forEach(
       (n) => (n.statusCode >= 400 || n.error) && add("Network Error", n.time),
     );
     return events.sort((a, b) => a.time - b.time);
   });
 
-  onMessage("ort:stop", async () => {
+  onMessage("ort:stop", async ({ sender }) => {
+    await recStateReady;
     if (recState.recording === "stopped") {
       console.error("Spot: stop called on a stopped recording");
       return { status: "stopped" };
     }
-    let mappedNetwork: any[] = [];
-    if (settingsCache.networkLogs) {
-      if (settingsCache.useDebugger) {
-        stopDebugger();
-        mappedNetwork = getDebuggerRequests() as any[];
-      } else {
-        const networkRequests = getFinalRequests(
-          recState.area === "tab" ? recState.activeTabId ?? undefined : undefined,
-        );
-        stopTrackingNetwork();
-        // webRequest times are at completion
-        mappedNetwork = mergeRequests(
-          networkRequests,
-          injectNetworkRequests,
-        ).filter((n) => videoTime(n.time - n.duration) !== null);
-      }
-    }
-    injectNetworkRequests = [];
-    buffers.network = mappedNetwork;
-
+    const rec = recState;
+    const network = collectNetwork(rec);
     const r = await sendMessage("offscr:stop-recording").catch(() => ({
       status: "error" as const,
     }));
+    if (r.status !== "ok") {
+      // nothing was captured: there is nothing to save, so end the session
+      await discardRecording();
+      notifyPopup("popup:stopped");
+      return r;
+    }
+    await setPending({
+      ...buffers,
+      network,
+      startTs: rec.startTs,
+      pauses: rec.pauses.map((p) =>
+        p.end === null ? { ...p, end: Date.now() } : p,
+      ),
+      duration: r.duration ?? 0,
+      tabId: uiTab(rec) ?? sender?.tab?.id ?? null,
+    });
+    buffers = makeBuffers();
     await setRecState({ recording: "stopped" });
     return r;
   });
 
+  // The preview in the save dialog needs the video; the upload does not, it
+  // goes out from the offscreen document that recorded it.
   onMessage("offscr:video-data-chunk", ({ data }) => {
-    buffers.duration = data.duration;
-    buffers.base64data.push(data.data);
-    buffers.mtype = data.mtype;
+    // chunks can arrive before the stop that produced them has returned
+    const tabId =
+      recState.recording !== "stopped" ? uiTab(recState) : pending?.tabId;
     void pushToTab(
       "content:video-chunk",
       {
@@ -653,12 +767,13 @@ export default defineBackground(() => {
         total: data.total,
         mtype: data.mtype,
       },
-      recState.activeTabId,
+      tabId ?? null,
     );
   });
 
   onMessage("ort:pause", async () => {
     void sendMessage("offscr:pause-recording").catch(() => {});
+    await recStateReady;
     const { pauses } = recState;
     await setRecState({
       recording: "paused",
@@ -669,6 +784,7 @@ export default defineBackground(() => {
   });
   onMessage("ort:resume", async () => {
     void sendMessage("offscr:resume-recording").catch(() => {});
+    await recStateReady;
     const end = Date.now();
     await setRecState({
       recording: "recording",
@@ -689,154 +805,135 @@ export default defineBackground(() => {
     notifyPopup("popup:mic-status", { status: true });
   });
 
-  onMessage("ort:save-spot", ({ data }) => {
-    void saveSpot(data.spot);
-    return "pong";
-  });
+  onMessage("ort:save-spot", ({ data }) => saveSpot(data.spot));
 
-  async function saveSpot(meta: {
-    name?: string;
-    comment?: string;
-    useHook?: boolean;
-    preview?: string;
-    resolution?: string;
-    browserVersion?: string | null;
-    crop?: [number, number];
-  }): Promise<void> {
+  /**
+   * Create the Spot and hand the upload to the offscreen document. Nothing is
+   * dropped until the Spot exists, so a failure here can simply be retried
+   * from the save dialog.
+   */
+  async function saveSpot(meta: SpotMeta): Promise<SaveResult> {
+    const spot = await getPending();
+    if (!spot) {
+      return { ok: false, error: "The recording is no longer available" };
+    }
     const settings = await settingsStore.getValue();
     settingsCache = settings;
+    if (!(await refreshToken())) {
+      return { ok: false, error: "Log in to OpenReplay, then save again" };
+    }
+
     const crop = meta.crop ?? null;
-    const duration = crop ? crop[1] - crop[0] : buffers.duration;
-    const dataObj = {
-      name: meta.name,
-      comment: meta.comment,
-      preview: meta.preview,
-      duration,
-      crop,
-      vitals: buffers.vitals,
-    };
-
+    const onVideo = <T extends { time: number }>(events: T[]): T[] =>
+      toVideoClock(events, spot.startTs, spot.pauses, crop);
     const vendor = await browser.runtime.getPlatformInfo();
-    const platform = `${vendor.os} ${vendor.arch}`;
-
-    // crop is in video time, which leaves out the pauses; kept events move onto that clock
-    const [from, to] =
-      crop && crop[0] + crop[1] > 0 ? crop : [-Infinity, Infinity];
-    const inVideo = <T extends { time: number }>(events: T[]): T[] => {
-      const kept: T[] = [];
-      for (const e of events) {
-        const t = videoTime(e.time);
-        if (t !== null && t >= from && t <= to) kept.push({ ...e, time: buffers.startTs + t });
-      }
-      return kept;
-    };
-
     const mobData = {
-      clicks: inVideo(buffers.clicks),
-      logs: inVideo(buffers.logs),
-      network: inVideo(buffers.network),
-      locations: inVideo(buffers.locations),
-      startTs: buffers.startTs,
+      clicks: onVideo(spot.clicks),
+      logs: onVideo(spot.logs),
+      network: onVideo(spot.network),
+      locations: onVideo(spot.locations),
+      startTs: spot.startTs,
       resolution: meta.resolution,
       browserVersion: meta.browserVersion,
-      platform,
+      platform: `${vendor.os} ${vendor.arch}`,
     };
 
     const ingestUrl = safeApiUrl(settings.ingestPoint);
-    const notifyError = (message: string) =>
-      void pushToTab("notif:display", { message }, recState.activeTabId);
-
+    let created: { id?: string; mobURL?: string; videoURL?: string };
     try {
-      const refreshed = await refreshToken();
-      if (!refreshed) {
-        notifyError("Error saving Spot: couldn't get active login");
-      }
-
       const resp = await fetch(`${ingestUrl}/spot/v1/spots`, {
         method: "POST",
-        body: JSON.stringify(dataObj),
+        body: JSON.stringify({
+          name: meta.name,
+          comment: meta.comment,
+          preview: meta.preview,
+          duration: crop ? crop[1] - crop[0] : spot.duration,
+          crop,
+          vitals: spot.vitals,
+        }),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${jwtToken}`,
           "Ext-Version": VER,
         },
       });
+      if (resp.status === 401 || resp.status === 403) {
+        setJWTToken("");
+        return { ok: false, error: "Log in to OpenReplay, then save again" };
+      }
       if (!resp.ok) {
-        if (resp.status === 401) {
-          setJWTToken("");
-          throw new Error("Not authorized or no permissions to create Spot");
-        }
-        throw new Error(`Couldn't create Spot (${resp.status})`);
+        return {
+          ok: false,
+          error: `Couldn't create the Spot (${resp.status})`,
+        };
       }
-      const spot = await resp.json();
-      await setRecState({ ...DEFAULT_REC_STATE, audioPerm: recState.audioPerm });
-
-      if (!spot || !spot.id) {
-        return notifyError("Couldn't create Spot");
-      }
-      const { id, mobURL, videoURL } = spot;
-      const ingestHost = settings.ingestPoint
-        ? new URL(settings.ingestPoint).hostname
-        : "";
-      const link =
-        ingestHost === "api.openreplay.com"
-          ? "https://app.openreplay.com"
-          : settings.ingestPoint;
-      const viewUrl = `${link}/view-spot/${id}`;
-      void pushToTab("content:spot-saved", { url: viewUrl }, recState.activeTabId);
-      setTimeout(() => {
-        void browser.tabs.create({ url: viewUrl, active: settings.openInNewTab });
-      }, 250);
-
-      const blob = base64ToBlob(buffers.base64data, buffers.mtype);
-      await Promise.all([
-        fetch(mobURL, {
-          method: "PUT",
-          body: JSON.stringify(mobData),
-          headers: { "Content-Type": "application/json" },
-        }),
-        fetch(videoURL, {
-          method: "PUT",
-          headers: { "Content-Type": "video/webm" },
-          body: blob,
-        }),
-      ]);
-      void fetch(`${ingestUrl}/spot/v1/spots/${id}/uploaded`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${jwtToken}` },
-      }).catch(console.error);
-    } catch (e: any) {
+      created = await resp.json();
+    } catch (e) {
       console.error(e);
-      notifyError(`Error saving Spot: ${e.message}`);
-    } finally {
-      buffers = makeBuffers();
-      injectNetworkRequests = [];
+      return { ok: false, error: "Couldn't reach OpenReplay, try again" };
     }
+    if (!created?.id || !created.mobURL || !created.videoURL) {
+      return { ok: false, error: "Couldn't create the Spot" };
+    }
+
+    const viewUrl = `${webappUrl(settings.ingestPoint)}/view-spot/${created.id}`;
+    const accepted = await sendMessage("offscr:upload", {
+      videoURL: created.videoURL,
+      mobURL: created.mobURL,
+      mob: JSON.stringify(mobData),
+      doneURL: `${ingestUrl}/spot/v1/spots/${created.id}/uploaded`,
+      token: jwtToken,
+      // echoed back with the result: this worker may not live that long
+      ctx: { viewUrl, focus: settings.openInNewTab, tabId: spot.tabId },
+    }).catch(() => false);
+    if (!accepted) {
+      return { ok: false, error: "The recorded video is no longer available" };
+    }
+
+    await setPending(null);
+    await resetRecState();
+    // copied now, while the click on Save still counts as a user gesture
+    void pushToTab("content:spot-saved", { url: viewUrl }, spot.tabId);
+    return { ok: true };
   }
 
-  async function initializeOffscreenDocument(): Promise<void> {
-    const existingContexts = await browser.runtime.getContexts({
-      contextTypes: ["OFFSCREEN_DOCUMENT"],
-    });
-    const offscreenDocument = existingContexts.find(
-      (c: { contextType: string }) => c.contextType === "OFFSCREEN_DOCUMENT",
-    );
-    if (offscreenDocument) {
-      try {
-        await browser.offscreen.closeDocument();
-      } catch (e) {
-        console.error("Spot: error closing old offscreen document", e);
-      }
+  onMessage("offscr:upload-result", ({ data }) => {
+    const { ok, error, ctx } = data;
+    if (!ok) {
+      void pushToTab(
+        "notif:display",
+        { message: `Error uploading Spot: ${error ?? "unknown error"}` },
+        ctx.tabId,
+      );
+      return;
     }
-    try {
-      await browser.offscreen.createDocument({
-        url: "offscreen.html",
-        reasons: ["DISPLAY_MEDIA", "USER_MEDIA", "BLOBS", "AUDIO_PLAYBACK"],
-        justification: "Recording from chrome.tabCapture API",
+    void browser.tabs.create({ url: ctx.viewUrl, active: ctx.focus });
+  });
+
+  /**
+   * The offscreen document holds the recorder and the recorded video, so it is
+   * only ever created when missing: this worker restarts all the time.
+   */
+  let creatingOffscreen: Promise<void> | null = null;
+  function ensureOffscreenDocument(): Promise<void> {
+    creatingOffscreen ??= (async () => {
+      const existing = await browser.runtime.getContexts({
+        contextTypes: ["OFFSCREEN_DOCUMENT"],
       });
-    } catch (e) {
-      console.error("Spot: can't create new offscreen document", e);
-    }
+      if (existing.length) return;
+      try {
+        await browser.offscreen.createDocument({
+          url: "offscreen.html",
+          reasons: ["DISPLAY_MEDIA", "USER_MEDIA", "BLOBS", "AUDIO_PLAYBACK"],
+          justification: "Recording from chrome.tabCapture API",
+        });
+      } catch (e) {
+        console.error("Spot: can't create new offscreen document", e);
+      }
+    })().finally(() => {
+      creatingOffscreen = null;
+    });
+    return creatingOffscreen;
   }
 
   browser.runtime.setUninstallURL("https://forms.gle/sMo8da2AvrPg5o7YA");
@@ -850,22 +947,19 @@ export default defineBackground(() => {
     }
     // Restore the content script into already-open tabs after install/update.
     for (const tab of await browser.tabs.query({})) {
-      if (!tab.id || tab.url?.match(/(chrome|chrome-extension):\/\//gi)) continue;
+      if (!tab.id || tab.url?.match(/(chrome|chrome-extension):\/\//gi))
+        continue;
       await reinjectContent(tab.id);
     }
-    await checkTokenValidity();
-    void initializeOffscreenDocument();
   });
 
+  // A recording left in the save dialog does not outlive the browser: its
+  // video was in the offscreen document.
   browser.runtime.onStartup.addListener(() => {
-    void checkTokenValidity();
-    void initializeOffscreenDocument();
+    void pendingSpotStore.removeValue();
   });
 
   // Rehydrate the in-memory caches whenever the worker (re)starts.
-  void recStateStore.getValue().then((s) => {
-    recState = { ...DEFAULT_REC_STATE, ...s };
-  });
   void settingsStore.getValue().then((s) => {
     settingsCache = s;
     if (!settingsCache) {
@@ -874,5 +968,5 @@ export default defineBackground(() => {
     }
   });
   void checkTokenValidity();
-  void initializeOffscreenDocument();
+  void ensureOffscreenDocument();
 });
