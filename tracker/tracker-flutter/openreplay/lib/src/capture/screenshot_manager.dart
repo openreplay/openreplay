@@ -162,7 +162,15 @@ class ScreenshotManager {
           'OpenReplayWidget?');
       return;
     }
-    if (boundary.debugNeedsPaint) return;
+    // debugNeedsPaint only assigns its result inside an assert, so reading it
+    // with asserts off (release and profile builds) throws
+    // LateInitializationError and no frame is ever captured.
+    var needsPaint = false;
+    assert(() {
+      needsPaint = boundary.debugNeedsPaint;
+      return true;
+    }());
+    if (needsPaint) return;
 
     final size = boundary.size;
     if (size.isEmpty) return;
