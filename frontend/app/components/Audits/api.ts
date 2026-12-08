@@ -11,7 +11,6 @@ import {
   DeleteResult,
   Estimate,
   ListAuditsParams,
-  PatchAuditRequest,
   Report,
 } from './types';
 
@@ -66,17 +65,6 @@ export function getAudit(
   auditId: string,
 ): Promise<Audit> {
   return client.get(`${base(projectId)}/${auditId}`).then(toJson<Audit>);
-}
-
-/** Only `name` and the recipients (`notifyUserIds` or `notify`); any other key is a 400. */
-export function patchAudit(
-  projectId: string | number,
-  auditId: string,
-  body: PatchAuditRequest,
-): Promise<Audit> {
-  return client
-    .patch(`${base(projectId)}/${auditId}`, body)
-    .then(toJson<Audit>);
 }
 
 export function deleteAudit(

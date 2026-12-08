@@ -218,12 +218,6 @@ export interface CreateAuditRequest {
   inputs?: TypeInputs;
 }
 
-/** The recipients go as `notifyUserIds` or the legacy `notify`, never both. */
-export type PatchAuditRequest = { name?: string } & (
-  | { notify?: boolean; notifyUserIds?: never }
-  | { notifyUserIds?: number[]; notify?: never }
-);
-
 export interface Estimate {
   /** null = the count could not be produced in time. */
   matchedSessions: number | null;
