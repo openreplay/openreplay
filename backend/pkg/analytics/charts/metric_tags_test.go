@@ -22,16 +22,16 @@ func tagFilter(operator string, ids ...string) model.Filter {
 	return model.Filter{Name: "TAG_TRIGGER", IsEvent: true, Operator: operator, PropertyOrder: "and", Value: ids}
 }
 
-func featuresPayload(filters ...model.Filter) *Payload {
+func tagsPayload(filters ...model.Filter) *Payload {
 	p := heatmapPayload("")
-	p.MetricType = MetricTypeFeatures
+	p.MetricType = MetricTypeTags
 	p.MetricOf = "userCount"
 	p.ViewType = model.ViewTypeScatterPlot
 	p.Series = []model.Series{{Name: "s1", Filter: model.FilterGroup{Filters: filters, EventsOrder: "or"}}}
 	return p
 }
 
-func TestFeaturesSelectTags(t *testing.T) {
+func TestTagsSelectTags(t *testing.T) {
 	byProperty := model.Filter{Name: "TAG_TRIGGER", IsEvent: true, Operator: "isAny", AutoCaptured: true,
 		Filters: []model.Filter{{Name: "tag_id", Operator: "is", Value: []string{"160"}}}}
 	cases := []struct {
@@ -65,13 +65,13 @@ func TestFeaturesSelectTags(t *testing.T) {
 	}
 }
 
-func TestFeaturesQueries(t *testing.T) {
-	p := featuresPayload(tagFilter("is", "152"), tagFilter("is", "147"))
+func TestTagsQueries(t *testing.T) {
+	p := tagsPayload(tagFilter("is", "152"), tagFilter("is", "147"))
 	qb, err := NewQueryBuilder(logger.New(), p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, ok := qb.(*FeaturesQueryBuilder)
+	f, ok := qb.(*TagsQueryBuilder)
 	if !ok {
 		t.Fatalf("got %T", qb)
 	}
@@ -108,8 +108,8 @@ func TestFeaturesQueries(t *testing.T) {
 	}
 }
 
-func TestFeaturesQueriesWithFilters(t *testing.T) {
-	f := &FeaturesQueryBuilder{Logger: logger.New()}
+func TestTagsQueriesWithFilters(t *testing.T) {
+	f := &TagsQueryBuilder{Logger: logger.New()}
 	browser := model.Filter{Name: "userBrowser", Operator: "is", Value: []string{"Chrome"}, AutoCaptured: true}
 	duration := model.Filter{Name: "duration", Operator: "is", Value: []string{"1000", "5000"}, AutoCaptured: true}
 	click := model.Filter{Name: "CLICK", IsEvent: true, Operator: "isAny", AutoCaptured: true, PropertyOrder: "and",
@@ -118,7 +118,7 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	var params map[string]any
 	build := func(filters ...model.Filter) string {
 		t.Helper()
-		p := featuresPayload(append([]model.Filter{tagFilter("is", "152")}, filters...)...)
+		p := tagsPayload(append([]model.Filter{tagFilter("is", "152")}, filters...)...)
 		tagFilters, others := splitTagFilters(p.Series[0].Filter.Filters)
 		if len(others) != len(filters) {
 			t.Fatalf("other filters: %v", others)
@@ -155,10 +155,10 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	mustContain(t, tagsQ, "main.session_id IN (SELECT session_id FROM (", `main."$event_name" = 'TAG_TRIGGER'`)
 }
 
-func TestFeaturesMaxTags(t *testing.T) {
+func TestTagsMaxTags(t *testing.T) {
 	var stored []tagAdmin.TagsForFiltersItem
 	counts := map[int64]tagCounts{}
-	for i := 1; i <= MaxFeaturesTags+50; i++ {
+	for i := 1; i <= MaxTags+50; i++ {
 		stored = append(stored, tagAdmin.TagsForFiltersItem{TagID: i, Name: fmt.Sprintf("tag %d", i)})
 	}
 	// the most used tags are the last ones of the list
@@ -169,7 +169,7 @@ func TestFeaturesMaxTags(t *testing.T) {
 		t.Fatalf("all = %v, %d tags", all, len(tags))
 	}
 	tags = rankTags(tags, counts, all)
-	if len(tags) != MaxFeaturesTags {
+	if len(tags) != MaxTags {
 		t.Fatalf("got %d tags", len(tags))
 	}
 	if tags[0].TagID != 150 || tags[0].UsersCount != 9 || tags[0].UsageCount != 30 || tags[1].TagID != 149 || tags[2].TagID != 1 {
@@ -183,7 +183,7 @@ func TestFeaturesMaxTags(t *testing.T) {
 	}
 }
 
-func TestFeaturesValidation(t *testing.T) {
+func TestTagsValidation(t *testing.T) {
 	v := validator.New()
 	v.RegisterStructValidation(model.ValidateMetricFields, model.MetricPayload{})
 	rejected := func(p model.MetricPayload, tag string) bool {
@@ -198,7 +198,7 @@ func TestFeaturesValidation(t *testing.T) {
 	}
 	base := model.MetricPayload{
 		StartTimestamp: 1796229000000, EndTimestamp: 1796315400000, Density: 24, Limit: 20, Page: 1,
-		MetricType: "features", MetricOf: "userCount", MetricFormat: "sessionCount",
+		MetricType: "tags", MetricOf: "userCount", MetricFormat: "sessionCount",
 	}
 	for viewType, ok := range map[string]bool{"scatterPlot": true, "barChart": true, "lineChart": false} {
 		p := base
@@ -210,17 +210,17 @@ func TestFeaturesValidation(t *testing.T) {
 	p := base
 	p.ViewType, p.MetricOf = "scatterPlot", "sessionCount"
 	if !rejected(p, "oneof:userCount") {
-		t.Error("features only counts users")
+		t.Error("tags only counts users")
 	}
 	p = base
 	p.ViewType, p.MetricType = "scatterPlot", "timeseries"
-	if !rejected(p, "features_only") {
-		t.Error("scatterPlot is only for features")
+	if !rejected(p, "tags_only") {
+		t.Error("scatterPlot is only for tags")
 	}
 }
 
-func TestFeaturesJSON(t *testing.T) {
-	b, _ := json.Marshal(FeaturesData{Tags: []FeatureUsers{{TagID: 152, TagName: "search", UsersCount: 40, UsageCount: 120}}, TotalUsers: 40, TotalUsage: 120})
+func TestTagsJSON(t *testing.T) {
+	b, _ := json.Marshal(TagsData{Tags: []TagUsers{{TagID: 152, TagName: "search", UsersCount: 40, UsageCount: 120}}, TotalUsers: 40, TotalUsage: 120})
 	if got := string(b); got != `{"tags":[{"tagId":152,"tagName":"search","usersCount":40,"usageCount":120}],"totalUsers":40,"totalUsage":120}` {
 		t.Errorf("json: %s", got)
 	}

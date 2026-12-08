@@ -17,29 +17,29 @@ import (
 
 const tagTriggerEvent = "TAG_TRIGGER"
 
-// MaxFeaturesTags is the most tags returned when the filters don't name the
+// MaxTags is the most tags returned when the filters don't name the
 // tags: the ones with the most users are kept.
-const MaxFeaturesTags = 100
+const MaxTags = 100
 
-// featuresSessionsLookbackMs: when the tags are narrowed by the sessions
+// tagsSessionsLookbackMs: when the tags are narrowed by the sessions
 // table, the sessions that started up to 2 hours before the period are kept,
 // their tags may have been triggered during the period.
-const featuresSessionsLookbackMs = uint64(2 * time.Hour / time.Millisecond)
+const tagsSessionsLookbackMs = uint64(2 * time.Hour / time.Millisecond)
 
-const featuresSessionsStartCondition = "s.datetime >= toDateTime(@sessionsStartTimestamp/1000)"
+const tagsSessionsStartCondition = "s.datetime >= toDateTime(@sessionsStartTimestamp/1000)"
 
 // tagIdExpr reads the tag of a TAG_TRIGGER event; same accessor as the tag_id
 // filter (see propertyKeyMap), cast to an integer.
 const tagIdExpr = `toInt64(toFloat64OrNull(toString(getSubcolumn(main."$properties", 'tag_id'))))`
 
-// FeatureTags lists the tags (features) stored for a project.
-type FeatureTags interface {
+// StoredTags lists the tags stored for a project.
+type StoredTags interface {
 	ListForFilters(projectID int) ([]tagAdmin.TagsForFiltersItem, error)
 }
 
-// FeatureUsers is the number of unique users who triggered a tag, and how
+// TagUsers is the number of unique users who triggered a tag, and how
 // many times the tag was triggered.
-type FeatureUsers struct {
+type TagUsers struct {
 	TagID      int64  `json:"tagId"`
 	TagName    string `json:"tagName"`
 	UsersCount uint64 `json:"usersCount"`
@@ -51,37 +51,37 @@ type tagCounts struct {
 	users, usage uint64
 }
 
-// FeaturesData is the result of a series of the features metric.
+// TagsData is the result of a series of the tags metric.
 // TotalUsers is the number of unique users who triggered at least one of the
 // selected tags (a user who triggered two tags counts once, so it is not the
 // sum of the users of the tags); TotalUsage is the sum of the usage of the
 // tags.
 // A user is a user_id, or the distinct_id (user_uuid) when there is no user_id.
-type FeaturesData struct {
-	Tags       []FeatureUsers `json:"tags"`
-	TotalUsers uint64         `json:"totalUsers"`
-	TotalUsage uint64         `json:"totalUsage"`
+type TagsData struct {
+	Tags       []TagUsers `json:"tags"`
+	TotalUsers uint64     `json:"totalUsers"`
+	TotalUsage uint64     `json:"totalUsage"`
 }
 
-type FeaturesQueryBuilder struct {
+type TagsQueryBuilder struct {
 	Logger logger.Logger
-	Tags   FeatureTags
+	Tags   StoredTags
 }
 
-func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn driver.Conn) (interface{}, error) {
+func (f *TagsQueryBuilder) Execute(ctx context.Context, p *Payload, conn driver.Conn) (interface{}, error) {
 	if f.Tags == nil {
-		return nil, fmt.Errorf("features: the tags service is not available")
+		return nil, fmt.Errorf("tags: the tags service is not available")
 	}
 	stored, err := f.Tags.ListForFilters(p.ProjectId)
 	if err != nil {
-		return nil, fmt.Errorf("features: list tags: %w", err)
+		return nil, fmt.Errorf("tags: list tags: %w", err)
 	}
 
 	seriesMap := make(map[string]interface{}, len(p.Series))
 	for i, series := range p.Series {
 		tagFilters, others := splitTagFilters(series.Filter.Filters)
 		tags, allTags := selectTags(tagFilters, stored)
-		res := FeaturesData{Tags: tags}
+		res := TagsData{Tags: tags}
 
 		if len(tags) > 0 {
 			_start := time.Now()
@@ -93,7 +93,7 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 			f.Logger.Debug(ctx, "Executing query: %s", query)
 			counts, totalUsers, err := f.scanTags(ctx, conn, query, params)
 			if err != nil {
-				f.Logger.Error(ctx, "Features %s error: %v, query: %s", series.Name, err, query)
+				f.Logger.Error(ctx, "Tags %s error: %v, query: %s", series.Name, err, query)
 				return nil, fmt.Errorf("series %s: %v", series.Name, err)
 			}
 			res.Tags = rankTags(tags, counts, allTags)
@@ -112,7 +112,7 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 
 // scanTags returns the counts of each tag, and the unique users of all the
 // tags together: the row of the query without a tag (see buildTagsQuery).
-func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]tagCounts, uint64, error) {
+func (f *TagsQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]tagCounts, uint64, error) {
 	rows, err := conn.Query(ctx, query, convertParams(params)...)
 	if err != nil {
 		return nil, 0, err
@@ -138,15 +138,15 @@ func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, q
 
 // rankTags sets the users and the usage of the tags and sorts them, the most used first.
 // When the tags were not named by the filters, only the first
-// MaxFeaturesTags are kept.
-func rankTags(tags []FeatureUsers, counts map[int64]tagCounts, allTags bool) []FeatureUsers {
+// MaxTags are kept.
+func rankTags(tags []TagUsers, counts map[int64]tagCounts, allTags bool) []TagUsers {
 	for i := range tags {
 		c := counts[tags[i].TagID]
 		tags[i].UsersCount, tags[i].UsageCount = c.users, c.usage
 	}
 	sort.SliceStable(tags, func(a, b int) bool { return tags[a].UsersCount > tags[b].UsersCount })
-	if allTags && len(tags) > MaxFeaturesTags {
-		tags = tags[:MaxFeaturesTags]
+	if allTags && len(tags) > MaxTags {
+		tags = tags[:MaxTags]
 	}
 	return tags
 }
@@ -198,7 +198,7 @@ func tagFilterIds(flt model.Filter) (included, excluded []int64, all bool) {
 // filters, or all the stored tags of the project when no filter names a tag.
 // A tag that is not stored anymore is kept, without a name.
 // all is true when the stored tags were used.
-func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem) (tags []FeatureUsers, all bool) {
+func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem) (tags []TagUsers, all bool) {
 	names := make(map[int64]string, len(stored))
 	for _, t := range stored {
 		names[int64(t.TagID)] = t.Name
@@ -224,21 +224,21 @@ func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem)
 		included = append(ids, included...)
 	}
 
-	res := make([]FeatureUsers, 0, len(included))
+	res := make([]TagUsers, 0, len(included))
 	seen := map[int64]bool{}
 	for _, id := range included {
 		if seen[id] || excluded[id] {
 			continue
 		}
 		seen[id] = true
-		res = append(res, FeatureUsers{TagID: id, TagName: names[id]})
+		res = append(res, TagUsers{TagID: id, TagName: names[id]})
 	}
 	return res, all
 }
 
 // source returns the payload and the series used to find the sessions
 // matching the filters that are not tags; breakdowns don't apply here.
-func (f *FeaturesQueryBuilder) source(p *Payload, s model.Series, others []model.Filter) (*Payload, model.Series) {
+func (f *TagsQueryBuilder) source(p *Payload, s model.Series, others []model.Filter) (*Payload, model.Series) {
 	metricPayload := *p.MetricPayload
 	metricPayload.Breakdowns = nil
 	source := *p
@@ -247,7 +247,7 @@ func (f *FeaturesQueryBuilder) source(p *Payload, s model.Series, others []model
 	return &source, s
 }
 
-func newFeaturesParams(p *Payload) *Params {
+func newTagsParams(p *Payload) *Params {
 	qp := NewParams()
 	qp.Set("projectId", p.ProjectId)
 	qp.Set("startTimestamp", p.StartTimestamp)
@@ -258,8 +258,8 @@ func newFeaturesParams(p *Payload) *Params {
 // buildTagsQuery counts the unique users of each tag and how many times it
 // was triggered. WITH ROLLUP adds a row for all the tags together, its tag_id
 // is NULL: its users are the unique users of the selected tags.
-func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []model.Filter, tags []FeatureUsers) (string, map[string]any, error) {
-	qp := newFeaturesParams(p)
+func (f *TagsQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []model.Filter, tags []TagUsers) (string, map[string]any, error) {
+	qp := newTagsParams(p)
 
 	ids := make([]string, len(tags))
 	for i, t := range tags {
@@ -287,10 +287,10 @@ func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others
 				return "", nil, fmt.Errorf("buildSubQuery: %w", err)
 			}
 			if strings.Contains(sub, sessionsStartCondition) {
-				sub = strings.ReplaceAll(sub, sessionsStartCondition, featuresSessionsStartCondition)
+				sub = strings.ReplaceAll(sub, sessionsStartCondition, tagsSessionsStartCondition)
 				sessionsStart := uint64(0)
-				if p.StartTimestamp > featuresSessionsLookbackMs {
-					sessionsStart = p.StartTimestamp - featuresSessionsLookbackMs
+				if p.StartTimestamp > tagsSessionsLookbackMs {
+					sessionsStart = p.StartTimestamp - tagsSessionsLookbackMs
 				}
 				qp.Set("sessionsStartTimestamp", sessionsStart)
 			}

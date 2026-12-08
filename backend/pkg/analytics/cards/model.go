@@ -22,7 +22,7 @@ type CardBase struct {
 	DefaultConfig map[string]any `json:"defaultConfig" db:"-"`
 	Config        map[string]any `json:"config" db:"-"`
 	Thumbnail     *string        `json:"thumbnail" validate:"omitempty,url" db:"thumbnail"`
-	MetricType    string         `json:"metricType" validate:"required,oneof=timeseries table funnel pathAnalysis heatMap webVital retention features" db:"metric_type"`
+	MetricType    string         `json:"metricType" validate:"required,oneof=timeseries table funnel pathAnalysis heatMap webVital retention tags" db:"metric_type"`
 	MetricOf      string         `json:"metricOf" validate:"required" db:"metric_of"`
 	MetricFormat  string         `json:"metricFormat" validate:"required,oneof=default sessionCount userCount eventCount percentage" db:"metric_format"`
 	ViewType      string         `json:"viewType" validate:"required,oneof=lineChart areaChart barChart progressChart pieChart metric tableView table chart sunburst cohort scatterPlot" db:"view_type"`
@@ -35,21 +35,21 @@ type CardBase struct {
 
 // ValidateCardFields checks the fields of a card that depend on each other,
 // with the same rules as the chart payload (model.ValidateMetricFields): a
-// features card counts users and is a scatterPlot or a barChart, and the
-// scatterPlot is only for the features cards.
+// tags card counts users and is a scatterPlot or a barChart, and the
+// scatterPlot is only for the tags cards.
 // It runs on the creation and the update of a card.
 func ValidateCardFields(sl validator.StructLevel) {
 	in := sl.Current().Interface().(CardBase)
-	if in.MetricType == "features" {
-		if !slices.Contains(model.MetricOfFeatures, in.MetricOf) {
-			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(model.MetricOfFeatures, ",")), "")
+	if in.MetricType == "tags" {
+		if !slices.Contains(model.MetricOfTags, in.MetricOf) {
+			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(model.MetricOfTags, ",")), "")
 		}
-		if !slices.Contains(model.ViewTypeFeatures, in.ViewType) {
-			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(model.ViewTypeFeatures, ",")), "")
+		if !slices.Contains(model.ViewTypeTags, in.ViewType) {
+			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(model.ViewTypeTags, ",")), "")
 		}
 	}
-	if in.ViewType == model.ViewTypeScatterPlot && in.MetricType != "features" {
-		sl.ReportError(in.ViewType, "ViewType", "viewType", "features_only", "")
+	if in.ViewType == model.ViewTypeScatterPlot && in.MetricType != "tags" {
+		sl.ReportError(in.ViewType, "ViewType", "viewType", "tags_only", "")
 	}
 }
 
