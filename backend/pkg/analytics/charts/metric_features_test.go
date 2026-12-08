@@ -87,13 +87,19 @@ func TestFeaturesQueries(t *testing.T) {
 	}
 	checkBindable(t, q, params)
 	mustContain(t, q,
-		`uniqExact(coalesce(nullIf(main."$user_id", ''), main.distinct_id)) AS users_count`,
-		"uniqExact(main.event_id) AS usage_count",
+		"uniqExact(user_id) AS users_count",
+		"count() AS usage_count",
+		// the most recent version of each event
+		`argMax(coalesce(nullIf(main."$user_id", ''), main.distinct_id), main._timestamp) AS user_id`,
+		"argMax(main._is_deleted, main._timestamp) AS is_deleted",
+		"GROUP BY main.session_id, main.created_at, main.event_id",
+		"HAVING NOT is_deleted",
 		"FROM product_analytics.events AS main",
 		"main.project_id = @projectId",
 		`main."$event_name" = 'TAG_TRIGGER'`,
 		"main.created_at >= toDateTime(@startTimestamp / 1000)",
-		"tag_id IN (@p1, @p2)",
+		tagIdExpr+" IN (@p1, @p2)",
+		"argMax("+tagIdExpr+", main._timestamp) AS tag_id",
 		"GROUP BY tag_id",
 	)
 	mustNotContain(t, q, "experimental.sessions", "session_id IN")

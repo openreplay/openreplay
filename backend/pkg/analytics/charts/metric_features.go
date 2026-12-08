@@ -262,7 +262,7 @@ func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others
 		fmt.Sprintf(`main."$event_name" = '%s'`, tagTriggerEvent),
 		"main.created_at >= toDateTime(@startTimestamp / 1000)",
 		"main.created_at <= toDateTime(@endTimestamp / 1000)",
-		fmt.Sprintf("tag_id IN (%s)", strings.Join(ids, ", ")),
+		fmt.Sprintf("%s IN (%s)", tagIdExpr, strings.Join(ids, ", ")),
 	}
 
 	if len(others) > 0 {
@@ -290,16 +290,24 @@ func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others
 		}
 	}
 
-	// use "$user_id", or distinct_id when the user is not identified
+	// The events table (ReplacingMergeTree) may hold several versions of a
+	// row until its parts are merged: the inner query keeps the most recent
+	// one (_timestamp) of each event, and drops the deleted events.
+	// The rows of an event share (session_id, created_at, event_id).
+	// A user is "$user_id", or distinct_id when the user is not identified.
 	q := fmt.Sprintf(`
-SELECT %s AS tag_id,
-       uniqExact(coalesce(nullIf(main."$user_id", ''), main.distinct_id)) AS users_count,
-       -- by event_id: the table may hold a row twice until its parts are merged
-       uniqExact(main.event_id) AS usage_count
-FROM %s AS main
-WHERE %s
+SELECT tag_id,
+       uniqExact(user_id) AS users_count,
+       count() AS usage_count
+FROM (SELECT argMax(%s, main._timestamp) AS tag_id,
+             argMax(coalesce(nullIf(main."$user_id", ''), main.distinct_id), main._timestamp) AS user_id,
+             argMax(main._is_deleted, main._timestamp) AS is_deleted
+      FROM %s AS main
+      WHERE %s
+      GROUP BY main.session_id, main.created_at, main.event_id
+      HAVING NOT is_deleted) AS latest
 GROUP BY tag_id
-ORDER BY users_count DESC, tag_id;`, tagIdExpr, getMainEventsTable(p.StartTimestamp), strings.Join(where, "\n  AND "))
+ORDER BY users_count DESC, tag_id;`, tagIdExpr, getMainEventsTable(p.StartTimestamp), strings.Join(where, "\n        AND "))
 	return q, qp.Values(), nil
 }
 
