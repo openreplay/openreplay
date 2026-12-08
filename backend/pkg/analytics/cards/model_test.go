@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/go-playground/validator/v10"
+
 	"openreplay/backend/pkg/analytics/model"
 )
 
@@ -85,5 +87,37 @@ func TestCardInfoKeepsLegacyStringShapeOnSave(t *testing.T) {
 	}
 	if got, ok := shape.Breakdowns[0].(string); !ok || got != "userCountry" {
 		t.Errorf("plain breakdown serialized as %#v, want the bare string", shape.Breakdowns[0])
+	}
+}
+
+func TestValidateCardFieldsFeatures(t *testing.T) {
+	v := validator.New()
+	v.RegisterStructValidation(ValidateCardFields, CardBase{})
+	card := func(metricType, metricOf, viewType string) CardBase {
+		return CardBase{
+			Name: "card", MetricType: metricType, MetricOf: metricOf, MetricFormat: "userCount", ViewType: viewType,
+			Series: []model.Series{{Name: "s1"}},
+		}
+	}
+	cases := []struct {
+		name string
+		card CardBase
+		ok   bool
+	}{
+		{"features scatterPlot", card("features", "userCount", "scatterPlot"), true},
+		{"features barChart", card("features", "userCount", "barChart"), true},
+		{"features lineChart", card("features", "userCount", "lineChart"), false},
+		{"features of sessions", card("features", "sessionCount", "barChart"), false},
+		{"timeseries scatterPlot", card("timeseries", "userCount", "scatterPlot"), false},
+		{"timeseries barChart", card("timeseries", "userCount", "barChart"), true},
+	}
+	for _, c := range cases {
+		// the creation and the update embed the same CardBase
+		if err := v.Struct(CardCreateRequest{CardBase: c.card}); (err == nil) != c.ok {
+			t.Errorf("create %s: %v", c.name, err)
+		}
+		if err := v.Struct(CardUpdateRequest{CardBase: c.card}); (err == nil) != c.ok {
+			t.Errorf("update %s: %v", c.name, err)
+		}
 	}
 }

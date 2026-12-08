@@ -130,6 +130,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 	reqValidator := validator.New()
 	reqValidator.RegisterStructValidation(model.ValidateMetricFields, model.MetricPayload{})
 	reqValidator.RegisterStructValidation(model.ValidateFilterFields, model.Filter{})
+	reqValidator.RegisterStructValidation(cards.ValidateCardFields, cards.CardBase{})
 
 	viewService, err := views.New(pgconn, chconn)
 	if err != nil {
