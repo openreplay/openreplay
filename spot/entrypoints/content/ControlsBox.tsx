@@ -31,6 +31,7 @@ interface IControlsBox {
   onRestart: () => void;
   getErrorEvents: () => Promise<any>;
   getAudioPerm: () => 0 | 1 | 2;
+  registerStop: (fn: (() => void) | null) => void;
 }
 
 function ControlsBox({
@@ -48,6 +49,7 @@ function ControlsBox({
   onRestart,
   getErrorEvents,
   getAudioPerm,
+  registerStop,
 }: IControlsBox) {
   const initialState =
     getInitState() === "count" ? STATES.count : STATES.recording;
@@ -104,6 +106,7 @@ function ControlsBox({
           unmute={unmuteMic}
           getInitState={getInitState}
           onRestart={onRestart}
+          registerStop={registerStop}
         />
       ) : null}
     </div>

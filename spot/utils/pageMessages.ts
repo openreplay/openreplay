@@ -27,8 +27,4 @@ export const pageMessages = {
     copy: "ornotif:copy",
     stop: "ornotif:stop",
   },
-  // content script -> in-page recording controls
-  controls: {
-    triggerStop: "content:trigger-stop",
-  },
 } as const;

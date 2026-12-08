@@ -862,49 +862,73 @@ onMessage('offscr:stop-recording', async () => {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function putWithRetry(url, body, contentType) {
-  let lastError = 'unknown error';
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await wait(1500 * attempt);
-    try {
-      const resp = await fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-Type': contentType },
-        body,
-      });
-      if (resp.ok) return;
-      lastError = `storage answered ${resp.status}`;
-      // a rejected request will not do better the second time
-      if (resp.status < 500 && resp.status !== 408 && resp.status !== 429) break;
-    } catch (e) {
-      lastError = 'network error';
-    }
+/** The upload URLs are signed for 15 minutes: past that no retry can succeed. */
+const UPLOAD_WINDOW_MS = 10 * 60 * 1000;
+/** Attempts made in quick succession before settling into slow retries. */
+const QUICK_ATTEMPTS = 3;
+const SLOW_RETRY_MS = 20 * 1000;
+
+async function attempt(request) {
+  try {
+    const resp = await request();
+    if (resp.ok) return { ok: true };
+    return {
+      ok: false,
+      error: `server answered ${resp.status}`,
+      // a rejected request will not do better the next time
+      fatal: resp.status < 500 && resp.status !== 408 && resp.status !== 429,
+    };
+  } catch (e) {
+    return { ok: false, error: 'network error', fatal: false };
   }
-  throw new Error(lastError);
 }
 
+/**
+ * Upload the events and the video, then tell the server. Nobody can retry
+ * this by hand (the save dialog is gone by now), so the video is held and the
+ * steps that have not gone through are retried for as long as they can work.
+ */
 async function uploadSpot(data, video) {
-  let error;
-  try {
-    await Promise.all([
-      putWithRetry(data.mobURL, data.mob, 'application/json'),
-      putWithRetry(data.videoURL, video, 'video/webm'),
-    ]);
-    const done = await fetch(data.doneURL, {
+  const put = (url, body, type) => () =>
+    fetch(url, { method: 'PUT', headers: { 'Content-Type': type }, body });
+  const files = [
+    put(data.mobURL, data.mob, 'application/json'),
+    put(data.videoURL, video, 'video/webm'),
+  ];
+  const sent = files.map(() => false);
+  const confirm = () =>
+    fetch(data.doneURL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${data.token}` },
     });
-    if (!done.ok) throw new Error(`server answered ${done.status}`);
-  } catch (e) {
-    console.error('Spot upload failed:', e);
-    error = e?.message || 'unknown error';
+  const report = (result) =>
+    void sendMessage('offscr:upload-result', {
+      ...result,
+      ctx: data.ctx,
+    }).catch(() => {});
+
+  const deadline = Date.now() + UPLOAD_WINDOW_MS;
+  let error;
+  for (let attempts = 1; ; attempts++) {
+    const results = await Promise.all(
+      files.map((send, i) => (sent[i] ? { ok: true } : attempt(send))),
+    );
+    results.forEach((r, i) => {
+      sent[i] = r.ok;
+    });
+    const failed = results.find((r) => !r.ok) ?? (await attempt(confirm));
+    if (failed.ok) {
+      error = undefined;
+      break;
+    }
+    error = failed.error;
+    if (failed.fatal || Date.now() >= deadline) break;
+    if (attempts === QUICK_ATTEMPTS) report({ ok: false, error, retrying: true });
+    await wait(attempts < QUICK_ATTEMPTS ? 1500 * attempts : SLOW_RETRY_MS);
   }
+  if (error) console.error('Spot upload failed:', error);
   if (recorder.videoBlob === video) recorder.clearAll();
-  void sendMessage('offscr:upload-result', {
-    ok: !error,
-    error,
-    ctx: data.ctx,
-  }).catch(() => {});
+  report({ ok: !error, error });
 }
 
 onMessage('offscr:upload', ({ data }) => {

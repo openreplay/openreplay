@@ -120,7 +120,8 @@ export interface ProtocolMap {
     shouldMount: boolean;
   }): void;
   "content:unmount"(): void;
-  "content:stop"(): void;
+  /** Resolves to whether the recording UI was there to start the stop flow. */
+  "content:stop"(): boolean;
   "notif:display"(data: { message: string }): void;
   "content:video-chunk"(data: {
     data: string;
@@ -171,6 +172,8 @@ export interface ProtocolMap {
   "offscr:upload-result"(data: {
     ok: boolean;
     error?: string;
+    /** Failed so far, but the upload is still being attempted. */
+    retrying?: boolean;
     ctx: UploadContext;
   }): void;
   /** The capture stopped by itself: sharing was ended or the limit was hit. */

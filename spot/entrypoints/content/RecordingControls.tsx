@@ -1,6 +1,5 @@
 import { createSignal, onCleanup, createEffect } from "solid-js";
 import { STATES, formatMsToTime } from "~/entrypoints/content/utils";
-import { pageMessages } from "~/utils/pageMessages";
 import micOn from "~/assets/mic-on.svg";
 import { createDraggable } from '@neodrag/solid';
 
@@ -16,6 +15,7 @@ interface IRControls {
   getInitState: () => string;
   onRestart: () => void;
   getAudioPerm: () => number;
+  registerStop: (fn: (() => void) | null) => void;
 }
 
 function RecordingControls({
@@ -30,6 +30,7 @@ function RecordingControls({
   getInitState,
   onRestart,
   getAudioPerm,
+  registerStop,
 }: IRControls) {
   const { draggable } = createDraggable();
 
@@ -40,15 +41,7 @@ function RecordingControls({
   const [time, setTime] = createSignal(0);
   const [timeStr, setTimeStr] = createSignal(formatMsToTime(0));
 
-  const onMsg = (e: MessageEvent) => {
-    if (e.source !== window) return;
-    if (!e.data || typeof e.data !== "object") return;
-    if (e.data.type === pageMessages.controls.triggerStop) {
-      void onEnd();
-    }
-  };
   createEffect(() => {
-    window.addEventListener("message", onMsg);
     const startDelta = getClockStart();
     setTime(startDelta);
     setTimeStr(formatMsToTime(startDelta));
@@ -78,7 +71,7 @@ function RecordingControls({
     if (timer) {
       clearInterval(timer);
     }
-    window.removeEventListener("message", onMsg);
+    registerStop(null);
   });
 
   const onPause = () => {
@@ -118,6 +111,7 @@ function RecordingControls({
     });
     if (hasVideo) changeState(STATES.saving);
   };
+  registerStop(() => void onEnd());
 
   const toggleMic = async () => {
     if (mic()) {

@@ -120,9 +120,10 @@ export interface PendingSpot {
 
 /**
  * Copy of the stopped recording's events: the service worker can be shut down
- * while the save dialog is open, and its memory goes with it.
+ * while the save dialog is open, and its memory goes with it. Session storage
+ * is held in memory by the browser, so captured traffic is not written to disk.
  */
 export const pendingSpotStore = storage.defineItem<PendingSpot | null>(
-  "local:pendingSpot",
+  "session:pendingSpot",
   { fallback: null },
 );

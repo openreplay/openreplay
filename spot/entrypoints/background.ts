@@ -129,11 +129,14 @@ export default defineBackground(() => {
     type: any,
     data: any,
     explicitTabId?: number | null,
+    /** Checked before every attempt: true once the message is out of date. */
+    stale?: () => boolean,
   ): Promise<boolean> {
     const tabId = await resolveTabId(explicitTabId);
     if (tabId == null) return false;
     let reinjected = false;
     for (let attempt = 0; attempt < 50; attempt++) {
+      if (stale?.()) return false;
       try {
         await sendMessage(type, data, tabId);
         return true;
@@ -336,7 +339,20 @@ export default defineBackground(() => {
       if (next) await pendingSpotStore.setValue(next);
       else await pendingSpotStore.removeValue();
     } catch (e) {
-      console.error("Spot: can't persist the stopped recording", e);
+      // Session storage is capped at 10 MB. The copy only matters if this
+      // worker restarts, so keep the requests without their bodies then.
+      try {
+        await pendingSpotStore.setValue({
+          ...next!,
+          network: next!.network.map((n) => ({
+            ...n,
+            body: "",
+            responseBody: "",
+          })),
+        });
+      } catch (e2) {
+        console.error("Spot: can't keep a copy of the stopped recording", e2);
+      }
     }
   }
   const getPending = async (): Promise<PendingSpot | null> =>
@@ -428,6 +444,8 @@ export default defineBackground(() => {
     rec: RecState,
     tabId: number | null,
   ): Promise<boolean> {
+    // the staleness check below reads the in-memory mirror
+    await recStateReady;
     const status = await sendMessage("offscr:check-status").catch(() => ({
       status: false,
       time: 0,
@@ -445,6 +463,8 @@ export default defineBackground(() => {
         shouldMount: true,
       },
       tabId,
+      // the retries can outlive the state they were started for
+      () => recState.recording !== rec.recording,
     );
   }
 
@@ -457,9 +477,17 @@ export default defineBackground(() => {
   async function finishFromOutside(): Promise<void> {
     const rec = await recStateStore.getValue();
     if (rec.recording === "stopped") return;
-    if (await pushToTab("content:stop", undefined, uiTab(rec))) return;
+    const tabId = await resolveTabId(uiTab(rec));
+    // A content script can be there without the recording UI (the page is
+    // still loading): only a stop the UI says it started counts.
+    const started =
+      tabId != null &&
+      (await sendMessage("content:stop", undefined, tabId).catch(() => false));
+    if (started === true) return;
     await sendMessage("offscr:finish-capture").catch(() => {});
-    await setRecState({ recording: "finished" });
+    const finished = await setRecState({ recording: "finished" });
+    // if the UI can come up in that tab, it goes straight on to saving
+    void mountUi(finished, uiTab(finished));
   }
 
   // Listeners registered synchronously so they survive a service-worker
@@ -898,13 +926,12 @@ export default defineBackground(() => {
   }
 
   onMessage("offscr:upload-result", ({ data }) => {
-    const { ok, error, ctx } = data;
+    const { ok, error, retrying, ctx } = data;
     if (!ok) {
-      void pushToTab(
-        "notif:display",
-        { message: `Error uploading Spot: ${error ?? "unknown error"}` },
-        ctx.tabId,
-      );
+      const message = retrying
+        ? "Uploading your Spot failed, still trying…"
+        : `Error uploading Spot: ${error ?? "unknown error"}`;
+      void pushToTab("notif:display", { message }, ctx.tabId);
       return;
     }
     void browser.tabs.create({ url: ctx.viewUrl, active: ctx.focus });
@@ -951,12 +978,6 @@ export default defineBackground(() => {
         continue;
       await reinjectContent(tab.id);
     }
-  });
-
-  // A recording left in the save dialog does not outlive the browser: its
-  // video was in the offscreen document.
-  browser.runtime.onStartup.addListener(() => {
-    void pendingSpotStore.removeValue();
   });
 
   // Rehydrate the in-memory caches whenever the worker (re)starts.

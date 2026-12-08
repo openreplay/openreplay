@@ -47,6 +47,7 @@ export default defineContentScript({
               onRestart={onRestart}
               getErrorEvents={getErrorEvents}
               getAudioPerm={getAudioPerm}
+              registerStop={registerStop}
             />
           ),
           container,
@@ -62,7 +63,7 @@ export default defineContentScript({
     type AudioPermState = 0 | 1 | 2;
     let audioPerm: AudioPermState = 0;
     const getAudioPerm = (): AudioPermState => audioPerm;
-    const { webapp, injected, notifications, controls } = pageMessages;
+    const { webapp, injected, notifications } = pageMessages;
     let clockStart = 0;
     type UiState = "stopped" | "count" | "recording" | "paused";
     let recState: UiState = "stopped";
@@ -78,8 +79,25 @@ export default defineContentScript({
         void sendMessage("ort:keepalive").catch(() => {});
       }, 10_000);
     };
+    // The recording controls hand over their stop action while they are up, so
+    // a stop asked for from outside either runs it or is known not to have.
+    let stopFromUi: (() => void) | null = null;
+    let stopOnMount = false;
+    // from stop until the UI is gone: a late "start" must not remount over
+    // the save dialog
+    let finishing = false;
+    const registerStop = (fn: (() => void) | null) => {
+      stopFromUi = fn;
+      if (fn && stopOnMount) {
+        stopOnMount = false;
+        fn();
+      }
+    };
     /** Stop every capture hook in the page and take the UI down. */
     const teardown = () => {
+      stopFromUi = null;
+      stopOnMount = false;
+      finishing = false;
       stopClickRecording();
       stopLocationRecording();
       stopConsoleTracking();
@@ -118,6 +136,7 @@ export default defineContentScript({
 
     /** Resolves to whether there is a video to show in the save dialog. */
     const stop = async (): Promise<boolean> => {
+      finishing = true;
       recState = "stopped";
       stopClickRecording();
       stopLocationRecording();
@@ -303,6 +322,7 @@ export default defineContentScript({
 
     onMessage("content:mount", ({ data: msg }) => {
       if (recState === "count") return;
+      finishing = false;
       recState = "count";
       onEndObj = { area: msg.area, mic: msg.mic, audioId: msg.audioId };
       audioPerm = msg.audioPerm;
@@ -310,6 +330,7 @@ export default defineContentScript({
     });
 
     onMessage("content:start", ({ data: msg }) => {
+      if (finishing) return;
       if (recState !== "recording" && recState !== "paused") {
         clockStart = msg.time;
         recState = msg.state === "paused" ? "paused" : "recording";
@@ -322,9 +343,8 @@ export default defineContentScript({
       }
       // the capture ended while no tab could show the UI: go on to saving
       if (msg.state === "finished") {
-        setTimeout(() => {
-          window.postMessage({ type: controls.triggerStop }, "*");
-        }, 300);
+        if (stopFromUi) stopFromUi();
+        else stopOnMount = true;
       }
     });
 
@@ -342,7 +362,9 @@ export default defineContentScript({
     });
 
     onMessage("content:stop", () => {
-      window.postMessage({ type: controls.triggerStop }, "*");
+      if (!stopFromUi) return false;
+      stopFromUi();
+      return true;
     });
   },
 });
