@@ -1,13 +1,12 @@
 import { createSignal, onCleanup, createEffect } from "solid-js";
 import { STATES, formatMsToTime } from "~/entrypoints/content/utils";
-import { pageMessages } from "~/utils/pageMessages";
 import micOn from "~/assets/mic-on.svg";
 import { createDraggable } from '@neodrag/solid';
 
 interface IRControls {
   pause: () => void;
   resume: () => void;
-  stop: () => Promise<any>;
+  stop: () => Promise<boolean>;
   changeState: (newState: keyof typeof STATES) => void;
   getMicStatus: () => Promise<any>;
   getClockStart: () => number;
@@ -16,6 +15,7 @@ interface IRControls {
   getInitState: () => string;
   onRestart: () => void;
   getAudioPerm: () => number;
+  registerStop: (fn: (() => void) | null) => void;
 }
 
 function RecordingControls({
@@ -30,6 +30,7 @@ function RecordingControls({
   getInitState,
   onRestart,
   getAudioPerm,
+  registerStop,
 }: IRControls) {
   const { draggable } = createDraggable();
 
@@ -40,15 +41,7 @@ function RecordingControls({
   const [time, setTime] = createSignal(0);
   const [timeStr, setTimeStr] = createSignal(formatMsToTime(0));
 
-  const onMsg = (e: MessageEvent) => {
-    if (e.source !== window) return;
-    if (!e.data || typeof e.data !== "object") return;
-    if (e.data.type === pageMessages.controls.triggerStop) {
-      void onEnd();
-    }
-  };
   createEffect(() => {
-    window.addEventListener("message", onMsg);
     const startDelta = getClockStart();
     setTime(startDelta);
     setTimeStr(formatMsToTime(startDelta));
@@ -78,7 +71,7 @@ function RecordingControls({
     if (timer) {
       clearInterval(timer);
     }
-    window.removeEventListener("message", onMsg);
+    registerStop(null);
   });
 
   const onPause = () => {
@@ -101,20 +94,24 @@ function RecordingControls({
     setRecording(true);
   };
 
+  let ending = false;
   const onEnd = async () => {
+    // the limit timer, the button and the popup can all ask at once
+    if (ending) return;
+    ending = true;
     setIsLoading(true);
     if (timer) {
       clearInterval(timer);
     }
-    try {
-      await stop();
-    } catch (e) {
+    timer = null;
+    // without a video `stop` has already taken the UI down and said why
+    const hasVideo = await stop().catch((e) => {
       console.error(e);
-    }
-    setTimeout(() => {
-      changeState(STATES.saving);
-    }, 25);
+      return false;
+    });
+    if (hasVideo) changeState(STATES.saving);
   };
+  registerStop(() => void onEnd());
 
   const toggleMic = async () => {
     if (mic()) {
@@ -126,9 +123,9 @@ function RecordingControls({
     setMic(status);
   };
 
-  let handleRef: HTMLDivElement;
+  let handleRef: HTMLDivElement | undefined;
   setTimeout(() => {
-    handleRef.classList.remove("popupanimated");
+    handleRef?.classList.remove("popupanimated");
   }, 250);
 
   const audioPerm = getAudioPerm();

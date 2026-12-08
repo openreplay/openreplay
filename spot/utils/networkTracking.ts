@@ -19,15 +19,17 @@ function getRequestStatus(request: TrackedRequest): number {
   return 200;
 }
 
+const indexById = new Map<string, number>();
+
 function modifyOnSpot(request: TrackedRequest) {
-  const id = request.requestId;
-  const index = rawRequests.findIndex((r) => r.requestId === id);
+  const index = indexById.get(request.requestId);
+  // a request that began before tracking started
+  if (index === undefined) return;
   const ts = Date.now();
-  const start = rawRequests[index]?.startTs ?? ts;
   rawRequests[index] = {
     ...rawRequests[index],
     ...request,
-    duration: ts - start,
+    duration: ts - rawRequests[index].startTs,
   };
 }
 
@@ -42,6 +44,7 @@ function trackOnBefore(
       if (raw) details.reqBody = new TextDecoder("utf-8").decode(raw);
     }
   }
+  indexById.set(details.requestId, rawRequests.length);
   rawRequests.push({ ...details, startTs: Date.now(), duration: 0 });
   return undefined;
 }
@@ -63,7 +66,7 @@ function trackOnError(details: Browser.webRequest.OnErrorOccurredDetails) {
 
 // Build final SpotNetworkRequest objects
 function createSpotNetworkRequest(
-  trackedRequest: TrackedRequest,
+  trackedRequest: TrackedRequest & { startTs: number; duration: number },
   trackedTab?: number,
 ): SpotNetworkRequest | undefined {
   if (trackedRequest.tabId === -1) return;
@@ -106,7 +109,9 @@ function createSpotNetworkRequest(
     responseBody: "",
     requestHeaders,
     responseHeaders,
-    time: trackedRequest.timeStamp,
+    // shown where the request started; `timestamp` (completion) pairs it with
+    // the in-page capture
+    time: trackedRequest.startTs,
     timestamp: trackedRequest.timeStamp,
     statusCode: status,
     error: trackedRequest.error,
@@ -122,6 +127,7 @@ function createSpotNetworkRequest(
 
 export function startTrackingNetwork() {
   rawRequests.length = 0;
+  indexById.clear();
   browser.webRequest.onBeforeRequest.addListener(
     trackOnBefore,
     { urls: ["<all_urls>"] },
@@ -143,6 +149,8 @@ export function startTrackingNetwork() {
 }
 
 export function stopTrackingNetwork() {
+  rawRequests.length = 0;
+  indexById.clear();
   browser.webRequest.onBeforeRequest.removeListener(trackOnBefore);
   browser.webRequest.onBeforeSendHeaders.removeListener(trackOnHeaders);
   browser.webRequest.onCompleted.removeListener(trackOnCompleted);
@@ -154,5 +162,6 @@ export function getFinalRequests(tabId?: number): SpotNetworkRequest[] {
     .map((r) => createSpotNetworkRequest(r, tabId))
     .filter((r) => r !== undefined) as SpotNetworkRequest[];
   rawRequests.length = 0;
+  indexById.clear();
   return finalRequests;
 }

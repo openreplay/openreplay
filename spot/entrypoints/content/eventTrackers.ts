@@ -72,7 +72,8 @@ export function trackClick(e: any) {
     label: e.target?.tagName || "unknown",
   };
   if (e.target && e.target.tagName !== "INPUT") {
-    clickObj.label = e.target.innerText || e.target.tagName;
+    // a click on a container would otherwise carry the whole page's text
+    clickObj.label = (e.target.innerText || e.target.tagName).slice(0, 120);
   }
   clicksArray.push(clickObj);
 }

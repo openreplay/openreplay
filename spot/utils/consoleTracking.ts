@@ -94,14 +94,11 @@ function printf(args) {
 const consoleMethods = ["log", "info", "warn", "error", "debug", "assert"];
 
 export const patchConsole = (console, ctx) => {
-  if (window.revokeSpotPatch || window.__or_proxy_revocable) {
-    return;
-  }
   let n = 0;
-  const reset = () => {
+  const int = setInterval(() => {
     n = 0;
-  };
-  let int = setInterval(reset, 1000);
+  }, 1000);
+  let active = true;
 
   const sendConsoleLog = (level, args) => {
     const msg = printf(args);
@@ -114,30 +111,35 @@ export const patchConsole = (console, ctx) => {
   const handler = (level) => ({
     apply: function (target, thisArg, argumentsList) {
       Reflect.apply(target, ctx, argumentsList);
+      // a reference to the wrapper taken during the recording keeps working after it
+      if (!active) return;
       n = n + 1;
-      if (n > 10) {
-        return;
-      } else {
-        sendConsoleLog(level, argumentsList);
+      if (n > 10) return;
+      try {
+        sendConsoleLog(level, [...argumentsList]);
+      } catch (e) {
+        // never let capture break the page's own logging
       }
     },
   });
 
-  window.__or_proxy_revocable = [];
+  const patched: Record<string, { original: any; proxy: any }> = {};
   consoleMethods.forEach((method) => {
-    if (consoleMethods.indexOf(method) === -1) {
-      return;
-    }
-    const fn = ctx.console[method];
-    const revProxy = Proxy.revocable(fn, handler(method));
-    console[method] = revProxy.proxy;
-    window.__or_proxy_revocable?.push(revProxy);
+    const original = ctx.console[method];
+    if (typeof original !== "function") return;
+    const proxy = new Proxy(original, handler(method));
+    console[method] = proxy;
+    patched[method] = { original, proxy };
   });
 
   return () => {
+    active = false;
     clearInterval(int);
-    window.__or_proxy_revocable?.forEach((revocable) => {
-      revocable.revoke();
-    });
+    for (const method in patched) {
+      // leave it alone if something else wrapped console after us
+      if (console[method] === patched[method].proxy) {
+        console[method] = patched[method].original;
+      }
+    }
   };
 };

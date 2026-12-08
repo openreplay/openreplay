@@ -5,6 +5,8 @@ import { onMessage, sendMessage } from "~/utils/messaging";
  * 24 MB; hardlimit for message chunk (base64 string payload)
  */
 const hardLimit = 24 * 1024 * 1024; // 24 MB
+/** How far past the limit a recording may run before it is ended here. */
+const LIMIT_GRACE_MS = 10 * 1000;
 
 function getRecordingSettings(qualityValue) {
   const settingsMap = {
@@ -99,7 +101,11 @@ class ScreenRecorder {
   micSource = null;
 
   isRecording = false;
-  duration = 0;
+  // recorded time, pauses excluded
+  _activeMs = 0;
+  _resumedAt = null;
+  /** Called when the capture stops without being asked to. */
+  onCaptureEnded = null;
 
   mRecorder = null;
   stream = null;
@@ -131,16 +137,37 @@ class ScreenRecorder {
     this.settings = settings;
   }
 
+  get duration() {
+    return (
+      this._activeMs + (this._resumedAt ? Date.now() - this._resumedAt : 0)
+    );
+  }
+
   trackDuration = () => {
+    if (!this._resumedAt) this._resumedAt = Date.now();
     if (this.durationInt) return;
+    // The recording UI stops at the limit; this is the backstop for when no
+    // tab can show that UI, so the video cannot grow without bound.
     this.durationInt = setInterval(() => {
-      this.duration += 1000;
+      if (this.duration >= this.settings.duration + LIMIT_GRACE_MS) {
+        this._captureEnded();
+      }
     }, 1000);
   };
 
   clearDurationInterval = () => {
+    if (this._resumedAt) {
+      this._activeMs += Date.now() - this._resumedAt;
+      this._resumedAt = null;
+    }
     if (this.durationInt) clearInterval(this.durationInt);
     this.durationInt = null;
+  };
+
+  _captureEnded = () => {
+    if (!this.isRecording) return;
+    void this.stop();
+    this.onCaptureEnded?.();
   };
 
   _cleanupAudioGraph = async () => {
@@ -213,7 +240,8 @@ class ScreenRecorder {
     } catch (e) {}
 
     this.isRecording = false;
-    this.duration = 0;
+    this._activeMs = 0;
+    this._resumedAt = null;
 
     this.mRecorder = null;
     this.stream = null;
@@ -275,7 +303,8 @@ class ScreenRecorder {
       throw new Error('Called startRecording while recording is in progress.');
     }
 
-    this.duration = 0;
+    this._activeMs = 0;
+    this._resumedAt = null;
     this.recorded = false;
     this._fallbackTried = false;
     this.chunks = [];
@@ -336,8 +365,14 @@ class ScreenRecorder {
         this._fallbackTried = true;
 
         try {
+          // The failed recorder still fires `stop`; its handler would end the
+          // stream the replacement is about to record from.
+          const failed = this.mRecorder;
+          failed.ondataavailable = null;
+          failed.onstop = null;
+          failed.onerror = null;
           try {
-            this.mRecorder.stop();
+            if (failed.state !== 'inactive') failed.stop();
           } catch (_) {}
 
           const webmCandidates = [
@@ -491,7 +526,9 @@ class ScreenRecorder {
       this.tabSource = this.audioCtx.createMediaStreamSource(tabAudioStream);
       this.tabSource.connect(this.mixDest);
 
-      this.tabSource.connect(this.audioCtx.destination);
+      // Capturing a tab mutes it, so play it back. A captured screen is still
+      // audible: playing it again would echo.
+      if (type === 'tab') this.tabSource.connect(this.audioCtx.destination);
     }
 
     if (this.audioTrack) {
@@ -499,6 +536,11 @@ class ScreenRecorder {
       this.micSource = this.audioCtx.createMediaStreamSource(micStream);
       this.micSource.connect(this.mixDest);
     }
+
+    // "Stop sharing" in the browser's own bar, or the captured tab going away
+    this.videoStream
+      .getVideoTracks()
+      .forEach((t) => t.addEventListener('ended', this._captureEnded));
 
     const mixedTrack = this.mixDest.stream.getAudioTracks()[0];
 
@@ -609,74 +651,32 @@ class ScreenRecorder {
   };
 }
 
-const base64Alphabet =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-
-const arrayBufferToBase64 = (buffer) => {
-  const bytes = new Uint8Array(buffer);
-  let base64 = '';
-  const len = bytes.length;
-
-  for (let i = 0; i < len; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < len ? bytes[i + 1] : 0;
-    const c = i + 2 < len ? bytes[i + 2] : 0;
-
-    const triple = (a << 16) | (b << 8) | c;
-
-    base64 += base64Alphabet[(triple >> 18) & 0x3f];
-    base64 += base64Alphabet[(triple >> 12) & 0x3f];
-    base64 += i + 1 < len ? base64Alphabet[(triple >> 6) & 0x3f] : '=';
-    base64 += i + 2 < len ? base64Alphabet[triple & 0x3f] : '=';
-  }
-
-  return base64;
-};
-
-const readBlobAsArrayBuffer = (blob) =>
+const blobToBase64 = (blob) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve(reader.result);
-    reader.readAsArrayBuffer(blob);
+    reader.onload = () => {
+      const dataUrl = reader.result;
+      resolve(dataUrl.slice(dataUrl.indexOf(',') + 1));
+    };
+    reader.readAsDataURL(blob);
   });
 
 const convertBlobToBase64Chunks = async (blob, maxChars = hardLimit) => {
-  const maxRawBytes = Math.max(1, Math.floor(maxChars * 0.72));
-  const totalBytes = blob.size;
-
+  // 3 bytes become 4 chars; whole triplets keep every part valid on its own
+  const maxRawBytes = Math.max(3, Math.floor((maxChars * 3) / 4 / 3) * 3);
   const parts = [];
-  let offset = 0;
-
-  while (offset < totalBytes) {
-    const slice = blob.slice(offset, offset + maxRawBytes);
-    const ab = await readBlobAsArrayBuffer(slice);
-    const b64 = arrayBufferToBase64(ab);
-
-    // safety: if for some reason it still exceeds, split further
-    if (b64.length > maxChars) {
-      const smaller = Math.max(1, Math.floor((maxRawBytes * maxChars) / b64.length));
-      if (smaller >= maxRawBytes) {
-        // should not happen, but avoid infinite loop
-        throw new Error('Base64 chunk exceeds max size unexpectedly.');
-      }
-      const retrySlice = blob.slice(offset, offset + smaller);
-      const retryAb = await readBlobAsArrayBuffer(retrySlice);
-      const retryB64 = arrayBufferToBase64(retryAb);
-      parts.push(retryB64);
-      offset += smaller;
-      continue;
-    }
-
-    parts.push(b64);
-    offset += slice.size;
+  for (let offset = 0; offset < blob.size; offset += maxRawBytes) {
+    parts.push(await blobToBase64(blob.slice(offset, offset + maxRawBytes)));
   }
-
-  return { parts, bytes: totalBytes };
+  return { parts, bytes: blob.size };
 };
 
 let recorder = new ScreenRecorder();
 recorder.init(getRecordingSettings('720p'));
+recorder.onCaptureEnded = () => {
+  void sendMessage('offscr:capture-ended').catch(() => {});
+};
 
 onMessage('offscr:start-recording', async ({ data: message }) => {
   recorder.clearAll();
@@ -701,6 +701,10 @@ onMessage('offscr:check-status', () => ({
 
 onMessage('offscr:stop-discard', () => {
   void recorder.stop().finally(() => recorder.clearAll());
+});
+
+onMessage('offscr:finish-capture', () => {
+  void recorder.stop();
 });
 
 onMessage('offscr:pause-recording', () => {
@@ -845,12 +849,91 @@ onMessage('offscr:stop-recording', async () => {
             mtype: data.mtype,
           });
         }
-        recorder.clearAll();
-        return { status: 'ok' };
+        // The video stays here until it is uploaded or discarded: the upload
+        // goes out from this document, which outlives the service worker.
+        return { status: 'ok', duration, mtype: data.mtype };
       } catch (e) {
         console.error('stop-recording failed:', e);
         recorder.clearAll();
         return { status: 'error' };
       }
     })();
+});
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The upload URLs are signed for 15 minutes: past that no retry can succeed. */
+const UPLOAD_WINDOW_MS = 10 * 60 * 1000;
+/** Attempts made in quick succession before settling into slow retries. */
+const QUICK_ATTEMPTS = 3;
+const SLOW_RETRY_MS = 20 * 1000;
+
+async function attempt(request) {
+  try {
+    const resp = await request();
+    if (resp.ok) return { ok: true };
+    return {
+      ok: false,
+      error: `server answered ${resp.status}`,
+      // a rejected request will not do better the next time
+      fatal: resp.status < 500 && resp.status !== 408 && resp.status !== 429,
+    };
+  } catch (e) {
+    return { ok: false, error: 'network error', fatal: false };
+  }
+}
+
+/**
+ * Upload the events and the video, then tell the server. Nobody can retry
+ * this by hand (the save dialog is gone by now), so the video is held and the
+ * steps that have not gone through are retried for as long as they can work.
+ */
+async function uploadSpot(data, video) {
+  const put = (url, body, type) => () =>
+    fetch(url, { method: 'PUT', headers: { 'Content-Type': type }, body });
+  const files = [
+    put(data.mobURL, data.mob, 'application/json'),
+    put(data.videoURL, video, 'video/webm'),
+  ];
+  const sent = files.map(() => false);
+  const confirm = () =>
+    fetch(data.doneURL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${data.token}` },
+    });
+  const report = (result) =>
+    void sendMessage('offscr:upload-result', {
+      ...result,
+      ctx: data.ctx,
+    }).catch(() => {});
+
+  const deadline = Date.now() + UPLOAD_WINDOW_MS;
+  let error;
+  for (let attempts = 1; ; attempts++) {
+    const results = await Promise.all(
+      files.map((send, i) => (sent[i] ? { ok: true } : attempt(send))),
+    );
+    results.forEach((r, i) => {
+      sent[i] = r.ok;
+    });
+    const failed = results.find((r) => !r.ok) ?? (await attempt(confirm));
+    if (failed.ok) {
+      error = undefined;
+      break;
+    }
+    error = failed.error;
+    if (failed.fatal || Date.now() >= deadline) break;
+    if (attempts === QUICK_ATTEMPTS) report({ ok: false, error, retrying: true });
+    await wait(attempts < QUICK_ATTEMPTS ? 1500 * attempts : SLOW_RETRY_MS);
+  }
+  if (error) console.error('Spot upload failed:', error);
+  if (recorder.videoBlob === video) recorder.clearAll();
+  report({ ok: !error, error });
+}
+
+onMessage('offscr:upload', ({ data }) => {
+  const video = recorder.videoBlob;
+  if (!recorder.recorded || !video || video.size === 0) return false;
+  void uploadSpot(data, video);
+  return true;
 });

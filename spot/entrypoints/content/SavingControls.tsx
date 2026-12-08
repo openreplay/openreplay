@@ -3,6 +3,7 @@
 import { createSignal, onCleanup, createEffect } from 'solid-js';
 import { formatMsToTime } from '~/entrypoints/content/utils';
 import { base64ToBlob } from '~/utils/smallUtils';
+import type { SaveResult } from '~/utils/messaging';
 import './style.css';
 import './dragControls.css';
 
@@ -17,7 +18,7 @@ interface ISavingControls {
       thumbnail?: string;
       crop: [number, number] | null;
     },
-  ) => void;
+  ) => Promise<SaveResult>;
   getVideoData: () => Promise<any>;
   getErrorEvents: () => Promise<{ title: string; time: number }[]>;
 }
@@ -36,8 +37,8 @@ function SavingControls({
   const [playing, setPlaying] = createSignal(false);
   const [trimBounds, setTrimBounds] = createSignal([0, 0]);
   const [videoData, setVideoData] = createSignal<string | undefined>(undefined);
-  const [videoBlob, setVideoBlob] = createSignal<Blob | undefined>(undefined);
   const [processing, setProcessing] = createSignal(false);
+  const [saveError, setSaveError] = createSignal('');
   const [startPos, setStartPos] = createSignal(0);
   const [endPos, setEndPos] = createSignal(100);
   const [dragging, setDragging] = createSignal<string | null>(null);
@@ -84,7 +85,9 @@ function SavingControls({
   });
 
   const spacePressed = (e: KeyboardEvent) => {
+    // only Space is ours: everything else belongs to the page and the browser
     if (
+      e.key !== ' ' ||
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLTextAreaElement ||
       isTyping()
@@ -94,12 +97,10 @@ function SavingControls({
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
-    if (e.key === ' ') {
-      if (playing()) {
-        pause();
-      } else {
-        resume();
-      }
+    if (playing()) {
+      pause();
+    } else {
+      resume();
     }
   };
 
@@ -147,31 +148,31 @@ function SavingControls({
   const endDrag = () => {
     setDragging(null);
   };
+  // the button is often released outside the track
+  window.addEventListener('mouseup', endDrag);
 
+  let blobUrl: string | undefined;
   onCleanup(() => {
     setDragging(null);
+    window.removeEventListener('mouseup', endDrag);
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
   });
-  if (videoData() === undefined) {
-    getVideoData().then(async (data: Record<string, any>) => {
-      const mime = data.mtype || 'video/webm';
-
-      const blob = base64ToBlob(data.base64data, mime);
-
-      const blobUrl = URL.createObjectURL(blob);
-      setVideoBlob(blob);
-      setVideoData(blobUrl);
-    });
-  }
+  void getVideoData().then((data: Record<string, any> | null) => {
+    if (!data) return onCancel();
+    const blob = base64ToBlob(data.base64data, data.mtype || 'video/webm');
+    blobUrl = URL.createObjectURL(blob);
+    setVideoData(blobUrl);
+  });
 
   let videoRef: HTMLVideoElement;
 
   const onSave = async () => {
-    if (!name()) {
+    if (!name() || processing()) {
       return;
     }
+    setSaveError('');
     setProcessing(true);
     const thumbnail = await generateThumbnail();
-    setProcessing(false);
     const bounds = trimBounds();
     const trim: [number, number] | null =
       bounds[0] + bounds[1] === 0
@@ -184,11 +185,19 @@ function SavingControls({
       thumbnail,
       crop: trim,
     };
-    onClose(true, dataObj);
+    const result = await onClose(true, dataObj);
+    // saved: the dialog is gone. Otherwise keep the recording and say why.
+    if (!result.ok) {
+      setProcessing(false);
+      setSaveError(result.error);
+    }
   };
 
+  let cancelled = false;
   const onCancel = () => {
-    onClose(false);
+    if (cancelled) return;
+    cancelled = true;
+    void onClose(false);
   };
 
   const pause = () => {
@@ -288,6 +297,10 @@ function SavingControls({
 
   createEffect(() => {
     if (dialogRef) {
+      // the X button and Esc close the dialog natively: that is a cancel
+      dialogRef.addEventListener('close', onCancel);
+      // Esc must not throw the recording away
+      dialogRef.addEventListener('cancel', (e) => e.preventDefault());
       dialogRef.showModal();
     }
   });
@@ -532,6 +545,11 @@ function SavingControls({
                   </div>
                 </div>
 
+                {saveError() ? (
+                  <p class="text-xs text-red-600" role="alert">
+                    {saveError()}
+                  </p>
+                ) : null}
                 <p class="text-xs">
                   Spots are saved to your{' '}
                   <a

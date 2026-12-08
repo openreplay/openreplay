@@ -1,4 +1,6 @@
 import { storage } from "wxt/utils/storage";
+import type { SpotLog, SpotClick, SpotLocation } from "./messaging";
+import type { SpotNetworkRequest } from "./networkTrackingUtils";
 
 export interface Settings {
   openInNewTab: boolean;
@@ -23,7 +25,9 @@ export const settingsStore = storage.defineItem<Settings>("local:settings", {
 });
 
 /** Read settings, merge a partial patch and persist; returns the merged value. */
-export async function patchSettings(patch: Partial<Settings>): Promise<Settings> {
+export async function patchSettings(
+  patch: Partial<Settings>,
+): Promise<Settings> {
   const current = await settingsStore.getValue();
   const next = { ...current, ...patch };
   await settingsStore.setValue(next);
@@ -47,7 +51,8 @@ export const micOnStore = storage.defineItem<boolean>("local:micOn", {
   fallback: false,
 });
 
-export type RecordingStatus = "recording" | "paused" | "stopped";
+/** "finished": the capture has ended but the recording UI has not picked it up yet. */
+export type RecordingStatus = "recording" | "paused" | "stopped" | "finished";
 
 /**
  * Recording-session coordination state. Lives in session storage so that the
@@ -56,6 +61,8 @@ export type RecordingStatus = "recording" | "paused" | "stopped";
  */
 export interface RecState {
   recording: RecordingStatus;
+  /** Wall-clock time the capture actually started at. */
+  startTs: number;
   /** Wall-clock spans the video was paused for; `end` is null while paused. */
   pauses: { start: number; end: number | null }[];
   area: "tab" | "desktop" | null;
@@ -73,6 +80,7 @@ export interface RecState {
 
 export const DEFAULT_REC_STATE: RecState = {
   recording: "stopped",
+  startTs: 0,
   pauses: [],
   area: null,
   activeTabId: null,
@@ -88,9 +96,34 @@ export const recStateStore = storage.defineItem<RecState>("session:recState", {
   fallback: DEFAULT_REC_STATE,
 });
 
-export async function patchRecState(patch: Partial<RecState>): Promise<RecState> {
+export async function patchRecState(
+  patch: Partial<RecState>,
+): Promise<RecState> {
   const current = await recStateStore.getValue();
   const next = { ...current, ...patch };
   await recStateStore.setValue(next);
   return next;
 }
+
+/** Everything a stopped recording needs to be saved, apart from the video. */
+export interface PendingSpot {
+  logs: SpotLog[];
+  clicks: SpotClick[];
+  locations: SpotLocation[];
+  vitals: { name: string; value: number }[];
+  network: SpotNetworkRequest[];
+  startTs: number;
+  pauses: RecState["pauses"];
+  duration: number;
+  tabId: number | null;
+}
+
+/**
+ * Copy of the stopped recording's events: the service worker can be shut down
+ * while the save dialog is open, and its memory goes with it. Session storage
+ * is held in memory by the browser, so captured traffic is not written to disk.
+ */
+export const pendingSpotStore = storage.defineItem<PendingSpot | null>(
+  "session:pendingSpot",
+  { fallback: null },
+);

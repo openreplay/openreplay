@@ -94,7 +94,7 @@ export default defineUnlistedScript(() => {
         copyToTheClipboard(event.data.url)
           .then(() => {
             createNotification({
-              data: { message: 'Link copied to clipboard and new tab opened' }
+              data: { message: 'Link copied. Your Spot opens once it is uploaded.' }
             });
           })
           .catch((e) => {

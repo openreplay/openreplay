@@ -17,8 +17,8 @@ export const decodeJwt = (jwt: string): { exp: number; [key: string]: any } => {
   }
 };
 
-export const isTokenExpired = (token: string): boolean => {
+export const isTokenExpired = (token: string, leewaySec = 0): boolean => {
   const decoded = decodeJwt(token);
   const currentTime = Date.now() / 1000;
-  return decoded.exp < currentTime;
+  return decoded.exp < currentTime + leewaySec;
 };

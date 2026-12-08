@@ -42,7 +42,11 @@ export default class SpotStore {
     this.accessError = error;
   }
 
+  /** Bumped per open spot, so an answer for one that was left is dropped. */
+  private spotRequest = 0;
+
   clearCurrent = () => {
+    this.spotRequest += 1;
     this.currentSpot = null;
     this.pubKey = null;
     this.accessKey = undefined;
@@ -141,18 +145,25 @@ export default class SpotStore {
     this.tenantHasSpots = hasSpots;
   }
 
+  /** Resolves to null when another spot was opened in the meantime. */
   async fetchSpotById(id: string, key?: string) {
+    const request = ++this.spotRequest;
+    this.setAccessError(false);
     try {
       const response = await this.withLoader(() =>
         spotService.fetchSpot(id, key),
       );
+      if (request !== this.spotRequest) return null;
 
       const spotInst = new Spot({ ...response.spot, id });
       this.setCurrentSpot(spotInst);
 
       return spotInst;
     } catch (e) {
-      if (e.cause.status === 401 || e.cause.status === 403) {
+      if (request !== this.spotRequest) return null;
+      // a network failure carries no response
+      const status = e?.cause?.status;
+      if (status === 401 || status === 403) {
         this.setAccessError(true);
       }
       throw e;

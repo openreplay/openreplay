@@ -257,26 +257,38 @@ export function tryFilterUrl(url: string) {
   }
 }
 
+/** How far apart the two captures of one request may complete. */
+const MERGE_WINDOW_MS = 2000;
+
 export function mergeRequests(
   webTrackedRequests: SpotNetworkRequest[],
   proxyNetworkRequests: SpotNetworkRequest[],
 ): SpotNetworkRequest[] {
-  const map = new Map<string, SpotNetworkRequest>();
-  const webReqClone = webTrackedRequests.map((r) => ({ ...r }));
   const makeKey = (r: SpotNetworkRequest) =>
-    `${r.statusCode}::${r.method}::${r.url}::${Math.round(r.timestamp).toString().slice(0, -2) + "00"}`;
-
+    `${r.method}::${tryFilterUrl(r.url)}`;
+  const byKey = new Map<string, SpotNetworkRequest[]>();
   for (const proxyReq of proxyNetworkRequests) {
-    map.set(makeKey(proxyReq), proxyReq);
+    const key = makeKey(proxyReq);
+    const list = byKey.get(key);
+    if (list) list.push(proxyReq);
+    else byKey.set(key, [proxyReq]);
   }
 
   const merged: SpotNetworkRequest[] = [];
-  for (const webReq of webReqClone) {
-    if (webReq.url.includes("ingest/v1/web/i")) {
-      continue;
-    }
-    const key = makeKey(webReq);
-    const found = map.get(key);
+  for (const original of webTrackedRequests) {
+    if (original.url.includes("ingest/v1/web/i")) continue;
+    const webReq = { ...original };
+    const candidates = byKey.get(makeKey(webReq));
+    let best = -1;
+    let bestDiff = MERGE_WINDOW_MS;
+    candidates?.forEach((c, i) => {
+      const diff = Math.abs(c.timestamp - webReq.timestamp);
+      if (diff <= bestDiff) {
+        best = i;
+        bestDiff = diff;
+      }
+    });
+    const found = best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
     if (found) {
       if (
         found.responseBody &&
@@ -289,14 +301,12 @@ export function mergeRequests(
           webReq.encodedBodySize = found.encodedBodySize;
         }
       }
-      merged.push(webReq);
-      map.delete(key);
     } else {
       webReq.responseBody = JSON.stringify({
         message: "Spot was unable to track this request's data",
       });
-      merged.push(webReq);
     }
+    merged.push(webReq);
   }
 
   return merged;
