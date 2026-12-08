@@ -29,6 +29,24 @@
   --cb-side: var(--m-surface-raised);
   --cb-ground: var(--m-surface-sunken);
 }
+/* robots in the dark are drawn as in light mode, with light mode's values as
+   fixed colours; the card, confetti, bobble and ground keep the dark theme */
+:root.dark .m-cheer__bot {
+  --cb-ink: #00030e;
+  --cb-top: #eff3f9;
+  --cb-front: #dfe6f0;
+  --cb-side: #bec7d4;
+}
+:root.dark .m-cheer__bot .m-savatar {
+  --m-avatar-l: 0.975;
+  --m-avatar-c: 0.028;
+}
+:root.dark .m-cheer__bot .m-savatar__img.is-light {
+  display: block;
+}
+:root.dark .m-cheer__bot .m-savatar__img.is-dark {
+  display: none;
+}
 .m-cheer__svg {
   width: 100%;
   height: 100%;
