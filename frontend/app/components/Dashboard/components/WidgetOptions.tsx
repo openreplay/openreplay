@@ -11,6 +11,8 @@ import {
   ChartColumnBig,
   ChartLine,
   ChartPie,
+  ChartScatter,
+  Grid3x3,
   Hash,
   Library,
   ListFilter,
@@ -23,8 +25,10 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
+  RETENTION,
   TABLE,
   TIMESERIES,
   USER_PATH,
@@ -76,9 +80,13 @@ function WidgetOptions() {
   ];
 
   // const hasSeriesTypes = [TIMESERIES, FUNNEL, TABLE].includes(metric.metricType);
-  const hasViewTypes = [TIMESERIES, FUNNEL, USER_PATH].includes(
-    metric.metricType,
-  );
+  const hasViewTypes = [
+    TIMESERIES,
+    FUNNEL,
+    USER_PATH,
+    RETENTION,
+    FEATURE_USAGE,
+  ].includes(metric.metricType);
   const set = (patch: Record<string, any>) => {
     metric.update(patch);
     metric.updateKey('hasChanged', true);
@@ -216,6 +224,22 @@ const VIEW_TYPES = (
   ],
   // the sunburst stays in the code, hidden until it has a design (OR-3862)
   [USER_PATH]: [],
+  [RETENTION]: [
+    { value: 'lineChart', label: t('Line'), icon: <ChartLine /> },
+    { value: 'cohort', label: t('Cohorts'), icon: <Grid3x3 /> },
+  ],
+  [FEATURE_USAGE]: [
+    {
+      value: 'scatterPlot',
+      label: t('Popularity and frequency'),
+      icon: <ChartScatter />,
+    },
+    {
+      value: 'barChart',
+      label: t('Intensity of usage'),
+      icon: <ChartColumn />,
+    },
+  ],
 });
 
 export default observer(WidgetOptions);

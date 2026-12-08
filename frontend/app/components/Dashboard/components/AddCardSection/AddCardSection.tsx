@@ -14,7 +14,9 @@ import {
   LineChart,
   MonitorSmartphone,
   Proportions,
+  Shapes,
   Turtle,
+  UserRoundCheck,
   Users,
   WifiOff,
 } from 'lucide-react';
@@ -24,8 +26,10 @@ import { useTranslation } from 'react-i18next';
 
 import {
   CATEGORIES,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
+  RETENTION,
   TIMESERIES,
   USER_PATH,
   WEBVITALS,
@@ -69,6 +73,18 @@ export const tabItems: (t: TFunction) => Record<string, TabItem[]> = (t) => ({
       title: t('Heatmaps'),
       type: HEATMAP,
       description: t('Visualize user interaction patterns on your pages.'),
+    },
+    {
+      icon: <UserRoundCheck width={16} />,
+      title: t('User retention'),
+      type: RETENTION,
+      description: t('See how many users come back after their first visit.'),
+    },
+    {
+      icon: <Shapes width={16} />,
+      title: t('Feature usage'),
+      type: FEATURE_USAGE,
+      description: t('Rank the features people use the most.'),
     },
   ],
   [CATEGORIES.monitors]: [

@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   ERRORS,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -49,6 +50,7 @@ export function checkIsSingleSeries(metric: { metricType: string }) {
   const isInsights = metric.metricType === INSIGHTS;
   const isPathAnalysis = metric.metricType === USER_PATH;
   const isRetention = metric.metricType === RETENTION;
+  const isFeatureUsage = metric.metricType === FEATURE_USAGE;
   const isWebVitals = metric.metricType === WEBVITALS;
 
   const isSingleSeries =
@@ -57,6 +59,7 @@ export function checkIsSingleSeries(metric: { metricType: string }) {
     isHeatMap ||
     isInsights ||
     isRetention ||
+    isFeatureUsage ||
     isPathAnalysis ||
     isWebVitals;
 
@@ -119,6 +122,10 @@ const FilterSection = observer(
     const isInsights = metric.metricType === INSIGHTS;
     const isPathAnalysis = metric.metricType === USER_PATH;
     const isWebVitals = metric.metricType === WEBVITALS;
+    const isRetention = metric.metricType === RETENTION;
+    const isFeatureUsage = metric.metricType === FEATURE_USAGE;
+    // who is counted: the users, filtered, never a sequence of events
+    const isPeople = isRetention || isFeatureUsage;
     const canAddSeries = metric.series.length < 3;
 
     const isSingleSeries = checkIsSingleSeries(metric);
@@ -148,12 +155,16 @@ const FilterSection = observer(
       ? t('Add the first step')
       : isHeatMap || isWebVitals
         ? t('Add the page')
-        : t('Add an event or filter');
+        : isFeatureUsage
+          ? t('Pick features, or keep them all')
+          : isRetention
+            ? t('Filter the users')
+            : t('Add an event or filter');
     const heading = isFunnel
       ? t('Steps')
       : isHeatMap || isWebVitals
         ? t('Page')
-        : isTable
+        : isTable || isPeople
           ? t('Filters')
           : t('Events');
     const breakdown = supportsBreakdown(metric);
@@ -176,7 +187,9 @@ const FilterSection = observer(
                   excludeCategory={excludeCategory}
                   observeChanges={() => metric.updateKey('hasChanged', true)}
                   hideHeader={isSingleSeries}
-                  excludeEventOrder={isFunnel || isWebVitals || isHeatMap}
+                  excludeEventOrder={
+                    isFunnel || isWebVitals || isHeatMap || isPeople
+                  }
                   seriesIndex={index}
                   series={series}
                   seriesNames={metric.series.map((s: any) => s.name)}

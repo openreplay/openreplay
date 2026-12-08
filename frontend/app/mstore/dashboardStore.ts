@@ -15,6 +15,7 @@ import Filter from './types/filter';
 import Widget from './types/widget';
 
 export type DashboardScope = 'all' | 'team' | 'mine';
+export type DrillDatum = { key: string; label: string };
 
 interface DashboardFilter {
   query?: string;
@@ -37,7 +38,10 @@ export default class DashboardStore {
     filters: any[];
     startTimestamp: number;
     endTimestamp: number;
+    datum: DrillDatum | null;
   } | null = null;
+  /** the point, cell or feature a drill stands for, where no filter names it */
+  drillDatum: DrillDatum | null = null;
   drillDownPeriod: Record<string, any> = Period({ rangeName: LAST_24_HOURS });
   selectedDensity: number = 7;
   comparisonPeriods: Record<string, any> = {};
@@ -93,6 +97,7 @@ export default class DashboardStore {
       filters: [...f.filters],
       startTimestamp: f.startTimestamp,
       endTimestamp: f.endTimestamp,
+      datum: this.drillDatum,
     };
   }
 
@@ -102,6 +107,7 @@ export default class DashboardStore {
     // a placeholder chart of another card waits for the right one
     if (!carried || carried.metricId !== String(metricId)) return;
     this.carriedDrill = null;
+    this.drillDatum = carried.datum;
     this.drillDownFilter.merge({
       filters: carried.filters,
       startTimestamp: carried.startTimestamp,
@@ -114,8 +120,13 @@ export default class DashboardStore {
     this.carriedDrill = null;
   }
 
+  setDrillDatum(datum: DrillDatum | null) {
+    this.drillDatum = datum;
+  }
+
   resetDrillDownFilter() {
     this.drillDownFilter = new Filter();
+    this.drillDatum = null;
 
     // back to previous
     const timeStamps = this.drillDownPeriod.toTimestamps();

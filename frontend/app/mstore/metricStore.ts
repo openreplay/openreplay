@@ -6,6 +6,7 @@ import { makeAutoObservable, runInAction } from 'mobx';
 import {
   CATEGORIES,
   ERRORS,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -211,7 +212,10 @@ export default class MetricStore {
       obj.viewType = 'lineChart';
     }
     if (value === RETENTION) {
-      obj.viewType = 'cohort';
+      obj.viewType = 'lineChart';
+    }
+    if (value === FEATURE_USAGE) {
+      obj.viewType = 'scatterPlot';
     }
     if (value === ERRORS || value === HEATMAP) {
       obj.viewType = 'chart';

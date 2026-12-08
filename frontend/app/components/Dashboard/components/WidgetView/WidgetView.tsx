@@ -38,6 +38,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -61,7 +62,6 @@ import { useModal } from 'Components/ModalContext';
 
 import { cardIcon, cardTypeLabel } from '../../cardIcons';
 import '../../product-analytics.css';
-import CardUserList from '../CardUserList/CardUserList';
 import WidgetPreview from '../WidgetPreview';
 import WidgetSessions from '../WidgetSessions';
 
@@ -382,6 +382,8 @@ function WidgetView({
       FUNNEL,
       USER_PATH,
       WEBVITALS,
+      RETENTION,
+      FEATURE_USAGE,
     ].includes(widget.metricType);
 
   const back = {
@@ -544,7 +546,6 @@ function WidgetView({
           <WidgetPreview name={widget.name} isEditing={expanded} />
         </div>
         {showsSessions ? <WidgetSessions /> : null}
-        {widget.metricType === RETENTION ? <CardUserList /> : null}
       </PageCard>
 
       <RenameDialog

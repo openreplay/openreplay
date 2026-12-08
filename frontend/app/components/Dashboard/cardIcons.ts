@@ -3,7 +3,6 @@ import {
   Activity,
   AppWindow,
   ArrowUpDown,
-  ChartColumnBig,
   ChartPie,
   CircleAlert,
   Combine,
@@ -14,13 +13,16 @@ import {
   type LucideIcon,
   MonitorSmartphone,
   Proportions,
+  Shapes,
   Table,
+  UserRoundCheck,
   Users,
 } from 'lucide-react';
 import { type SVGProps, createElement } from 'react';
 
 import {
   ERRORS,
+  FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
   INSIGHTS,
@@ -86,7 +88,8 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   [HEATMAP]: Heatmap,
   [WEBVITALS]: Activity,
   [ERRORS]: CircleAlert,
-  [RETENTION]: ChartColumnBig,
+  [RETENTION]: UserRoundCheck,
+  [FEATURE_USAGE]: Shapes,
   [INSIGHTS]: ChartPie,
 };
 
