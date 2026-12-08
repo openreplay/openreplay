@@ -52,8 +52,10 @@ type tagCounts struct {
 }
 
 // FeaturesData is the result of a series of the features metric.
-// TotalUsers is the plain sum of the users of each tag (a user who
-// triggered two tags counts twice); TotalUsage is the sum of their usage.
+// TotalUsers is the number of unique users who triggered at least one of the
+// selected tags (a user who triggered two tags counts once, so it is not the
+// sum of the users of the tags); TotalUsage is the sum of the usage of the
+// tags.
 // A user is a user_id, or the distinct_id (user_uuid) when there is no user_id.
 type FeaturesData struct {
 	Tags       []FeatureUsers `json:"tags"`
@@ -89,14 +91,14 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 				return nil, fmt.Errorf("series %s: %v", series.Name, err)
 			}
 			f.Logger.Debug(ctx, "Executing query: %s", query)
-			counts, err := f.scanTags(ctx, conn, query, params)
+			counts, totalUsers, err := f.scanTags(ctx, conn, query, params)
 			if err != nil {
 				f.Logger.Error(ctx, "Features %s error: %v, query: %s", series.Name, err, query)
 				return nil, fmt.Errorf("series %s: %v", series.Name, err)
 			}
 			res.Tags = rankTags(tags, counts, allTags)
+			res.TotalUsers = totalUsers
 			for _, tag := range res.Tags {
-				res.TotalUsers += tag.UsersCount
 				res.TotalUsage += tag.UsageCount
 			}
 			if time.Since(_start) > 2*time.Second {
@@ -108,25 +110,30 @@ func (f *FeaturesQueryBuilder) Execute(ctx context.Context, p *Payload, conn dri
 	return map[string]interface{}{"series": seriesMap}, nil
 }
 
-func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]tagCounts, error) {
+// scanTags returns the counts of each tag, and the unique users of all the
+// tags together: the row of the query without a tag (see buildTagsQuery).
+func (f *FeaturesQueryBuilder) scanTags(ctx context.Context, conn driver.Conn, query string, params map[string]any) (map[int64]tagCounts, uint64, error) {
 	rows, err := conn.Query(ctx, query, convertParams(params)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
 	counts := map[int64]tagCounts{}
+	var totalUsers uint64
 	for rows.Next() {
 		var tagID *int64
 		var c tagCounts
 		if err = rows.Scan(&tagID, &c.users, &c.usage); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if tagID != nil {
 			counts[*tagID] = c
+		} else {
+			totalUsers = c.users
 		}
 	}
-	return counts, rows.Err()
+	return counts, totalUsers, rows.Err()
 }
 
 // rankTags sets the users and the usage of the tags and sorts them, the most used first.
@@ -249,7 +256,8 @@ func newFeaturesParams(p *Payload) *Params {
 }
 
 // buildTagsQuery counts the unique users of each tag and how many times it
-// was triggered.
+// was triggered. WITH ROLLUP adds a row for all the tags together, its tag_id
+// is NULL: its users are the unique users of the selected tags.
 func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []model.Filter, tags []FeatureUsers) (string, map[string]any, error) {
 	qp := newFeaturesParams(p)
 
@@ -306,7 +314,7 @@ FROM (SELECT argMax(%s, main._timestamp) AS tag_id,
       WHERE %s
       GROUP BY main.session_id, main.created_at, main.event_id
       HAVING NOT is_deleted) AS latest
-GROUP BY tag_id
+GROUP BY tag_id WITH ROLLUP
 ORDER BY users_count DESC, tag_id;`, tagIdExpr, getMainEventsTable(p.StartTimestamp), strings.Join(where, "\n        AND "))
 	return q, qp.Values(), nil
 }
