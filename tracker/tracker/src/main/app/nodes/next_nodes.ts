@@ -1,6 +1,6 @@
 import { createEventListener, deleteEventListener } from '../../utils.js'
 import { SanitizeLevel } from '../sanitizer.js'
-import { pack, MASK_NODE } from './idSeq.js'
+import { pack, MASK_NODE, CSS_TEXT_IDS } from './idSeq.js'
 import type Nodes from './index.js'
 import type { NodesOptions } from './index.js'
 
@@ -259,7 +259,7 @@ export default class NextNodes
   crossdomainMode(level: number, frameOrder: number) {
     this.firstId = pack(level, frameOrder, 0)
     this.nextId = this.firstId
-    this.idLimit = this.firstId + MASK_NODE
+    this.idLimit = this.firstId + MASK_NODE - CSS_TEXT_IDS
     this.idSpaceExhausted = false
   }
 

@@ -4,6 +4,11 @@ import { isURL, getTimeOrigin } from '../utils.js'
 import { ResourceTiming, PageLoadTiming, PageRenderTiming, WebVitals } from '../app/messages.gen.js'
 import { onCLS, onINP, onLCP, onTTFB, type Metric } from 'web-vitals'
 import { defaultUrlSanitizer } from './viewport.js'
+// not in network-proxy's main entry as of 1.3.3
+import { tryFilterUrl } from '@openreplay/network-proxy/dist/sanitizers.js'
+
+// query params as the same request's NetworkRequest masks them, plus the page URL rule (hash too)
+const defaultResourceSanitizer = (url: string) => defaultUrlSanitizer(tryFilterUrl(url))
 
 // Inspired by https://github.com/WPO-Foundation/RUM-SpeedIndex/blob/master/src/rum-speedindex.js
 
@@ -151,8 +156,7 @@ export default function (app: App, opts: Partial<Options>): void {
       total: entry.duration ?? entry.responseEnd - entry.startTime,
       stalled,
     }
-    // the same request's NetworkRequest masks these query params; page URLs do too
-    const entryName = (options.resourceNameSanitizer ?? defaultUrlSanitizer)(entry.name)
+    const entryName = (options.resourceNameSanitizer ?? defaultResourceSanitizer)(entry.name)
 
     const cached: boolean =
       (entry.responseStatus && entry.responseStatus === 304) ||

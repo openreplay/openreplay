@@ -1917,6 +1917,8 @@ export default class App {
       this.attachStartCallback(() => this.conditionsManager?.startDurations())
       this.attachStopCallback(() => this.conditionsManager?.clearDurations())
     }
+    // the callbacks above only reach the current manager
+    this.conditionsManager?.clearDurations()
     this.conditionsManager = new ConditionsManager(this, startOpts)
     const r = await this.fetchStart(now(), true, 0, undefined, {
       width: window.screen.width,
@@ -2588,8 +2590,13 @@ export default class App {
         this.stopCallbacks.forEach((cb) => cb())
         this.tagWatcher.clear()
         if (this.worker && stopWorker) {
-          // what was sent since the last commit goes into the final batch
-          this.postPendingNow()
+          // what was sent since the last commit goes into the final batch; if that is what
+          // failed to post (onCommitError), it is dropped and the stop goes on
+          try {
+            this.postPendingNow()
+          } catch (e) {
+            this._debug('worker_commit', e)
+          }
           this.worker.postMessage('stop')
         }
         this.canvasRecorder?.clear()

@@ -24,10 +24,13 @@ function webAnimations(app: App, options: Options = {}) {
   // animations whose target had no id yet: created right before the node was observed, or
   // already running/finished when tracking (re)started (e.g. an open overlay when an Assist agent joins)
   let pending = new WeakMap<Element, Animation[]>()
-  // the animationstart listener outlives restarts, which renumber the nodes
+  // these listeners outlive restarts, which renumber the nodes: ids are read when they fire
   const withListener = new WeakSet<Node>()
+  const withFinishListener = new WeakSet<Animation>()
 
-  function sendResult(anim, el, nodeId) {
+  function sendResult(anim, el) {
+    const nodeId = app.nodes.getID(el)
+    if (nodeId === undefined) return
     const lastKF = anim.effect?.getKeyframes().at(-1)
     if (!lastKF) return
     // no instanceof, and the element's own window: it may live in an iframe
@@ -42,24 +45,32 @@ function webAnimations(app: App, options: Options = {}) {
     app.send(NodeAnimationResult(nodeId, JSON.stringify(finalStyle)))
   }
 
-  function wire(anim, el, nodeId) {
+  function wire(anim, el) {
     if (handled.has(anim)) return
     handled.add(anim)
     if (anim.playState === 'finished') {
       const fill = anim.effect?.getComputedTiming?.().fill
       // after the node's own messages
-      if (fill === 'forwards' || fill === 'both') queueMicrotask(() => sendResult(anim, el, nodeId))
+      if (fill === 'forwards' || fill === 'both') queueMicrotask(() => sendResult(anim, el))
       return
     }
-    anim.addEventListener('finish', () => sendResult(anim, el, nodeId), { once: true })
+    if (withFinishListener.has(anim)) return
+    withFinishListener.add(anim)
+    anim.addEventListener(
+      'finish',
+      () => {
+        withFinishListener.delete(anim)
+        sendResult(anim, el)
+      },
+      { once: true },
+    )
   }
 
   function track(anim: Animation) {
     const el = (anim.effect as KeyframeEffect | null)?.target
     if (!el || !isScriptAnimation(anim)) return
-    const id = app.nodes.getID(el)
-    if (id !== undefined) {
-      wire(anim, el, id)
+    if (app.nodes.getID(el) !== undefined) {
+      wire(anim, el)
       return
     }
     const list = pending.get(el)
@@ -67,8 +78,8 @@ function webAnimations(app: App, options: Options = {}) {
     else pending.set(el, [anim])
   }
 
-  function scanElement(el, nodeId) {
-    el.getAnimations({ subtree: false }).forEach((anim) => wire(anim, el, nodeId))
+  function scanElement(el) {
+    el.getAnimations({ subtree: false }).forEach((anim) => wire(anim, el))
   }
 
   app.nodes.attachNodeCallback((node) => {
@@ -80,20 +91,18 @@ function webAnimations(app: App, options: Options = {}) {
     const waiting = pending.get(node as Element)
     if (waiting) {
       pending.delete(node as Element)
-      const id = app.nodes.getID(node)
-      if (id !== undefined) waiting.forEach((anim) => wire(anim, node, id))
+      if (app.nodes.getID(node) !== undefined) waiting.forEach((anim) => wire(anim, node))
     }
     if ((allElements || node.nodeName.includes('-')) && 'getAnimations' in node) {
       const animations = (node as Element).getAnimations({ subtree: false })
       const id = app.nodes.getID(node)
       if (animations.length > 0 && !listening.has(node) && id) {
         listening.add(node)
-        scanElement(node, id)
+        scanElement(node)
         if (!withListener.has(node)) {
           withListener.add(node)
           node.addEventListener('animationstart', () => {
-            const current = app.nodes.getID(node)
-            if (current !== undefined) scanElement(node, current)
+            if (app.nodes.getID(node) !== undefined) scanElement(node)
           })
         }
       }

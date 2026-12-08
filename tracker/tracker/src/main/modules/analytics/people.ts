@@ -146,6 +146,8 @@ export default class People {
         `OR SDK: people.${method}() is deprecated and will be removed in a future version. It now calls setProperties(key, value), which overwrites the property.`,
       )
     }
+    // these never threw without a value; setProperties does
+    if (value === undefined) return
     this.setProperties(key, value)
   }
 

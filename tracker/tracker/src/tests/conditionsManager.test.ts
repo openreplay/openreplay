@@ -40,6 +40,8 @@ describe('ConditionsManager', () => {
       debug: { error: jest.fn() },
       options: { ingestPoint: 'https://example.com' },
       attachStopCallback: jest.fn((cb) => stopCallbacks.push(cb)),
+      // what the doNotRecord start answered
+      session: { userInfo: { userCountry: 'US', userOS: 'Mac OS X', userBrowser: 'Chrome' } },
     }
     startOptionsMock = { forceNew: false }
     globalThis.fetch = respond([
@@ -380,18 +382,32 @@ describe('ConditionsManager', () => {
         name: 'API errors',
         filters: [
           f('REQUEST', {
-            filters: [prop('status', '>=', ['500']), prop('url_path', 'startsWith', ['/api/'])],
+            filters: [prop('status', '>=', ['500']), prop('urlPath', 'startsWith', ['/api/'])],
           }),
         ],
       },
-      { name: 'Checkout page', filters: [f('LOCATION', { filters: [prop('url_path', 'is', ['/checkout'])] })] },
+      { name: 'Checkout page', filters: [f('LOCATION', { filters: [prop('urlPath', 'is', ['/checkout'])] })] },
       { name: 'Type errors', filters: [f('ERROR', { filters: [prop('name', 'is', ['TypeError'])] })] },
       {
         name: 'Pro signup',
         filters: [f('signup', { autoCaptured: false, filters: [prop('plan', 'is', ['pro'])] })],
       },
       { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
-      { name: 'Unsupported', filters: [f('INPUT'), f('userCountry', { isEvent: false, value: ['US'] })] },
+      { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
+      { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
+      { name: 'Unknown session', filters: [f('CLICK'), f('referrer', { isEvent: false, value: ['x.io'] })] },
+      {
+        name: 'Other country',
+        filters: [f('CLICK'), f('userCountry', { isEvent: false, value: ['DE'] })],
+      },
+      {
+        name: 'US syntax errors',
+        filters: [
+          f('ERROR', { filters: [prop('name', 'is', ['SyntaxError'])] }),
+          f('userCountry', { isEvent: false, value: ['US', 'CA'] }),
+          f('userBrowser', { isEvent: false, operator: 'isNot', value: ['Safari'] }),
+        ],
+      },
     ].map((c) => ({ ...c, captureRate: 100 }))
 
     const fetched = async () => {
@@ -401,9 +417,24 @@ describe('ConditionsManager', () => {
       return m
     }
 
-    test('a set with a filter it cannot watch is dropped, not matched on the rest', async () => {
+    test('a set with a filter it cannot check, or that this session fails, is dropped whole', async () => {
       const m = await fetched()
-      expect(m.conditions.map((c) => c.name)).not.toContain('Unsupported')
+      const names = m.conditions.map((c) => c.name)
+      for (const dropped of ['Unsupported', 'Unreadable', 'Unknown session', 'Other country']) {
+        expect(names).not.toContain(dropped)
+      }
+      expect(names).toContain('US syntax errors')
+    })
+
+    test('a set of session filters only records a matching session from the start', async () => {
+      jest.useFakeTimers()
+      globalThis.fetch = respond([
+        { name: 'From US', captureRate: 100, filters: [f('userCountry', { isEvent: false, value: ['US'] })] },
+      ])
+      const m = make()
+      await m.fetchConditions('1', 't')
+      jest.advanceTimersByTime(1000)
+      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'From US')
     })
 
     test.each([
@@ -414,6 +445,7 @@ describe('ConditionsManager', () => {
       [null, netMsg('GET', 'https://x.io/api/users', 404)],
       ['Checkout page', [Type.SetPageLocation, 'https://shop.io/checkout?step=2', '', 0]],
       ['Type errors', [Type.JSException, 'TypeError', 'x is undefined', '[]', '{}']],
+      ['US syntax errors', [Type.JSException, 'SyntaxError', 'x', '[]', '{}']],
       [null, [Type.JSException, 'RangeError', 'TypeError', '[]', '{}']],
       ['Pro signup', [Type.CustomEvent, 'signup', '{"plan":"pro"}']],
       [null, [Type.CustomEvent, 'signup', '{"plan":"free"}']],

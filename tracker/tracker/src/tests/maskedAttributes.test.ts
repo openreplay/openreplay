@@ -200,6 +200,7 @@ describe.each(['default', 'next'] as const)('%s observer: attributes of masked c
         <video id="v" poster="/jane.png" controls></video>
         <div id="d" style="width: 64px; background-image: url('/jane.png'); clip-path: url(#c)"></div>
         <div id="is" style="background-image: image-set('/jane.png' 1x, url(/jane@2x.png) 2x); color: red"></div>
+        <div style="background-image: image-set(/* ) */ url(a\\)) 1x, '/statements/2x.png' 2x)"></div>
       </div>
       <object id="ho" data-openreplay-hidden data="/statements/456.pdf" width="300"></object>
       <div id="h" data-openreplay-hidden style="background: url(data:image/png;base64,BBBB)">x</div>

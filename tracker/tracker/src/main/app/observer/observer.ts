@@ -156,6 +156,10 @@ function wipeCssUrls(css: string): string {
       if (quote) {
         if (c === '\\') i++
         else if (c === quote) quote = ''
+      } else if (c === '\\') i++
+      else if (c === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2)
+        i = end === -1 ? css.length : end + 1
       } else if (c === '"' || c === "'") quote = c
       else if (c === '(') depth++
       else if (c === ')') depth--

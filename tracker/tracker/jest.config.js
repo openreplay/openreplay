@@ -28,7 +28,8 @@ const config = {
   },
   // Unanchored `.*` so this holds for npm's flat node_modules and for bun's
   // nested one (node_modules/.bun/<name>@<ver>/node_modules/<name>/...).
-  transformIgnorePatterns: ['/node_modules/(?!.*error-stack-parser-es)'],
+  // network-proxy ships ESM .js (timing.ts imports its sanitizers directly)
+  transformIgnorePatterns: ['/node_modules/(?!.*(error-stack-parser-es|@openreplay/network-proxy))'],
 }
 
 export default config

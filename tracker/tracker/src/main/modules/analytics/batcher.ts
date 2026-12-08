@@ -27,6 +27,9 @@ class Batcher {
     [categories.events]: [] as Event[],
   }
   private intervalId: any = null
+  /** failed sends, in the order they were sent, until the next flush takes them */
+  private requeued: { seq: number; snapshot: Record<string, any[]> }[] = []
+  private sendSeq = 0
   private stopped = false
   private discarded = false
   private readonly abort = new AbortController()
@@ -39,6 +42,7 @@ class Batcher {
   ) {}
 
   getBatches() {
+    this.takeRequeued()
     this.batch[categories.people] = this.dedupePeopleEvents()
     const finalData = {
       data: {
@@ -55,8 +59,9 @@ class Batcher {
   }
 
   sendImmediately(event: any) {
+    const seq = ++this.sendSeq
     this.sendBatch({ data: { [event.category]: [event.data] } }, false, () =>
-      this.requeue({ [event.category]: [event.data] }),
+      this.requeue(seq, { [event.category]: [event.data] }),
     )
   }
 
@@ -260,6 +265,7 @@ class Batcher {
   }
 
   flush(keepalive = false) {
+    this.takeRequeued()
     const cats = Object.keys(this.batch)
     const isEmpty = cats.every((category) => this.batch[category].length === 0)
     if (isEmpty) {
@@ -276,23 +282,29 @@ class Batcher {
     cats.forEach((key) => {
       this.batch[key] = []
     })
-    this.sendBatch(batches, keepalive, () => this.requeue(snapshot))
+    const seq = ++this.sendSeq
+    this.sendBatch(batches, keepalive, () => this.requeue(seq, snapshot))
   }
 
-  private requeue(snapshot: Record<string, any[]>) {
+  private requeue(seq: number, snapshot: Record<string, any[]>) {
     if (this.discarded) {
       return
     }
-    // Put the failed events back at the front, ahead of anything queued since,
-    // so they're retried on the next flush rather than lost.
-    this.batch[categories.people] = [
-      ...(snapshot[categories.people] ?? []),
-      ...this.batch[categories.people],
-    ]
-    this.batch[categories.events] = [
-      ...(snapshot[categories.events] ?? []),
-      ...this.batch[categories.events],
-    ]
+    // two sends in flight can fail in either order; the older one still goes first
+    const at = this.requeued.findIndex((r) => r.seq > seq)
+    this.requeued.splice(at === -1 ? this.requeued.length : at, 0, { seq, snapshot })
+  }
+
+  /** failed events go back ahead of anything queued since, so the next flush retries them */
+  private takeRequeued() {
+    if (!this.requeued.length) return
+    for (const cat of Object.values(categories)) {
+      this.batch[cat] = [
+        ...this.requeued.flatMap((r) => r.snapshot[cat] ?? []),
+        ...this.batch[cat],
+      ] as any[]
+    }
+    this.requeued = []
   }
 
   stop(flush = true) {
@@ -311,6 +323,7 @@ class Batcher {
     this.abort.abort()
     this.batch[categories.people] = []
     this.batch[categories.events] = []
+    this.requeued = []
     this.stopped = true
     if (this.intervalId) clearInterval(this.intervalId)
     this.intervalId = null

@@ -1,11 +1,11 @@
 import { isSameAsset, sanitizeCapture, type CaptureSanitizer } from '../captureSanitizer.js'
-import { MASK_NODE } from '../nodes/idSeq.js'
+import { MASK_NODE, CSS_TEXT_IDS } from '../nodes/idSeq.js'
 // node ids of the text nodes that carry plain CSS; 99M is outside the top frame's block
 let fakeIdHolder = 1000000 * 99;
 
 /** a crossdomain child takes the top of its own node id block instead */
 export function setFakeTextIDBase(blockStart: number): void {
-  fakeIdHolder = blockStart + MASK_NODE - (1 << 20)
+  fakeIdHolder = blockStart + MASK_NODE - CSS_TEXT_IDS
 }
 
 export function inlineRemoteCss(

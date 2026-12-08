@@ -67,11 +67,12 @@ describe('webAnimations', () => {
     expect(results(app)).toEqual([5])
   })
 
-  test('after a restart renumbers the nodes, an animation that starts later reports the new id', () => {
+  test('after a restart renumbers the nodes, animations running through it or started later report the new id', () => {
     Element.prototype.animate = (() => {}) as any
     const el = document.createElement('x-card')
     document.body.append(el)
-    let running = [fakeAnimation(el, 'running')]
+    const before = fakeAnimation(el, 'running')
+    let running = [before]
     ;(el as any).getAnimations = () => running
     const ids = new Map<Node, number>([[el, 5]])
     const app = fakeApp(ids)
@@ -83,12 +84,13 @@ describe('webAnimations', () => {
     ids.set(el, 12)
     app.start()
     app.node(el)
+    before.dispatchEvent(new Event('finish'))
 
     const later = fakeAnimation(el, 'running')
     running = [later]
     el.dispatchEvent(new Event('animationstart'))
     later.dispatchEvent(new Event('finish'))
-    expect(results(app)).toEqual([12])
+    expect(results(app)).toEqual([12, 12])
   })
 
   test('a finished filling animation inside a shadow root is sent once its target has an id', async () => {

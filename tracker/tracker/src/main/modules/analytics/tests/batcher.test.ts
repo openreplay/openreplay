@@ -330,31 +330,35 @@ describe('Batcher', () => {
     ])
   })
 
-  test('401 token expired pauses a non-standalone batcher and keeps the events for the restart', async () => {
+  test('401 token expired pauses a non-standalone batcher and keeps the events, in send order, for the restart', async () => {
     batcher = new Batcher(backendUrl, getToken, init, false)
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () => Promise.resolve({ error: 'token expired' }),
-    } as any)
+    const expired = { ok: false, status: 401, json: () => Promise.resolve({ error: 'token expired' }) }
+    const answers: Array<(r: any) => void> = []
+    fetchMock.mockImplementation(() => new Promise((r) => answers.push(r)))
 
-    batcher.addEvent(makeEventsEvent('evt', 1, {}))
+    // two sends in flight, rejected in the order they went out
+    batcher.addEvent(makePeopleEvent('set_property', 1, { plan: 'free' }, 'u1'))
     batcher.flush()
+    batcher.addEvent(makePeopleEvent('set_property', 2, { plan: 'pro' }, 'u1'))
+    batcher.flush()
+    answers[0](expired)
     await jest.runAllTimersAsync()
-
+    answers[1](expired)
+    await jest.runAllTimersAsync()
     expect(init).not.toHaveBeenCalled()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    batcher.addEvent(makeEventsEvent('later', 2, {}))
-    batcher.sendImmediately(makeEventsEvent('now', 3, {}))
+    batcher.addEvent(makeEventsEvent('later', 3, {}))
+    batcher.sendImmediately(makeEventsEvent('now', 4, {}))
     batcher.flush()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
+    fetchMock.mockResolvedValue({ ok: true, status: 200 } as any)
     batcher.restart()
     await jest.advanceTimersByTimeAsync(5000)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    const body = JSON.parse(fetchMock.mock.calls[1][1].body)
-    expect(body.data[categories.events].map((e) => e.name).sort()).toEqual(['evt', 'later', 'now'])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    const body = JSON.parse(fetchMock.mock.calls[2][1].body)
+    expect(body.data[categories.people].map((a) => a.payload)).toEqual([{ plan: 'pro' }])
+    expect(body.data[categories.events].map((e) => e.name).sort()).toEqual(['later', 'now'])
   })
 
   test('401 token expired re-inits in standalone mode', async () => {

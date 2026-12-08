@@ -1,5 +1,6 @@
 import Message, { NetworkRequest, Type } from '../../common/messages.gen.js'
 import App, { StartOptions } from '../app/index.js'
+import type { UserInfo } from '../app/session.js'
 
 export interface IFeatureFlag {
   key: string
@@ -51,7 +52,12 @@ export default class ConditionsManager {
       })
       const { conditions } = (await r.json()) as { conditions: ApiResponse[] }
       const mappedConditions: Condition[] = []
+      const session = this.app.session.userInfo as Partial<UserInfo> | undefined
       conditions.forEach((c) => {
+        if (c.filters?.length && c.filters.every((f) => f.type === undefined)) {
+          mapSet(c.filters, session).forEach((cond) => mappedConditions.push({ ...cond, name: c.name }))
+          return
+        }
         c.filters?.forEach((filter) => {
           let cond: Condition | undefined
           if (filter.type === undefined) {
@@ -115,7 +121,13 @@ export default class ConditionsManager {
       case Type.MouseClick:
         // label, selector
         this.check('click', [message[3], message[4]])
-        return this.checkEvent('click', () => ({ label: message[3], selector: message[4] }))
+        return this.checkEvent('click', () => ({
+          label: message[3],
+          selector: message[4],
+          hesitation_time: message[2],
+          normalized_x: message[5],
+          normalized_y: message[6],
+        }))
       case Type.SetPageLocation: {
         const fields = urlFields(message[1])
         this.check('visited_url', [fields.url_path])
@@ -376,18 +388,66 @@ const mapFilter = (filter: Filter): Condition | undefined => {
   }
   const kind = own(EVENT_KINDS, filter.name) ?? (filter.autoCaptured ? undefined : 'custom_event')
   if (!kind) return
+  const fields = own(EVENT_FIELDS, kind)
+  const props = (filter.filters ?? []).map((p) => ({
+    // the catalog names built-in properties in camelCase (urlPath), the tracker reads url_path
+    key: fields ? toSnake(p.name ?? '') : (p.name ?? ''),
+    operator: own(OP_MAP, p.operator) ?? p.operator,
+    value: p.value ?? [],
+  }))
+  // a property the tracker doesn't read would compare against nothing
+  if (fields && props.some((p) => p.operator !== 'isAny' && !fields.includes(p.key))) return
   return {
     type: 'event',
     kind,
     event: kind === 'custom_event' ? filter.name : undefined,
-    props: (filter.filters ?? []).map((p) => ({
-      key: p.name ?? '',
-      operator: own(OP_MAP, p.operator) ?? p.operator,
-      value: p.value ?? [],
-    })),
+    props,
     anyProp: filter.propertyOrder === 'or',
     name: '',
   }
+}
+
+// the fields processMessage reads for each built-in event
+const EVENT_FIELDS: Record<string, string[]> = {
+  click: ['label', 'selector', 'hesitation_time', 'normalized_x', 'normalized_y'],
+  visited_url: ['url', 'url_host', 'url_path'],
+  network_request: ['url', 'url_host', 'url_path', 'method', 'status', 'duration'],
+  exception: ['name', 'message', 'payload'],
+}
+
+const toSnake = (key: string) => key.replace(/[A-Z]/g, (c, i) => (i ? '_' : '') + c.toLowerCase())
+
+// session filters the doNotRecord start answers with, by their dashboard names
+const SESSION_FIELDS: Record<string, keyof UserInfo> = {
+  userCountry: 'userCountry',
+  userCity: 'userCity',
+  userState: 'userState',
+  userOs: 'userOS',
+  userBrowser: 'userBrowser',
+  userDevice: 'userDevice',
+}
+
+/**
+ * One condition set. Its session filters gate it: every one has to match this session. Its
+ * events and duration trigger it. A filter the tracker can't check drops the whole set, so it
+ * records less rather than more.
+ */
+const mapSet = (filters: Filter[], session: Partial<UserInfo> | undefined): Condition[] => {
+  const triggers: Condition[] = []
+  for (const filter of filters) {
+    const field = !filter.isEvent && filter.name ? own(SESSION_FIELDS, filter.name) : undefined
+    if (field) {
+      const op = own(OP_MAP, filter.operator) ?? filter.operator
+      const operator = own(operators, op) as ((a: unknown, b: unknown) => boolean) | undefined
+      if (!operator || !operator(session?.[field], filter.value ?? [])) return []
+      continue
+    }
+    const cond = mapFilter(filter)
+    if (!cond) return []
+    triggers.push(cond)
+  }
+  // only session filters: the session matches from the start
+  return triggers.length ? triggers : [{ type: 'session_duration', value: [0], name: '' }]
 }
 
 const matchProps = (cond: EventCondition, fields: Record<string, unknown>) => {

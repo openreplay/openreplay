@@ -88,6 +88,24 @@ describe('stop() is final for pending starts and restarts', () => {
       expect(eventAt).toBeLessThan(stopAt)
     })
 
+    test('a batch the worker cannot take is dropped, and the tracker stops and starts again', async () => {
+      await startActive()
+      const post = app.worker.postMessage
+      app.worker.postMessage = (m: any) => {
+        if (Array.isArray(m)) throw new Error('DataCloneError')
+        post(m)
+      }
+      app.send([27, 'unclonable', '{}'])
+      app.commit()
+      await jest.advanceTimersByTimeAsync(100)
+      expect(workerMsgs).toContain('stop')
+      expect(app.active()).toBe(false)
+
+      app.worker.postMessage = post
+      await jest.advanceTimersByTimeAsync(1000)
+      expect(app.active()).toBe(true)
+    })
+
     test('a start response arriving after stop() does not activate the tracker', async () => {
       const res = deferred<any>()
       fetchMock.mockImplementation((url) =>

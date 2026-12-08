@@ -103,7 +103,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@openreplay/network-proxy": "^1.3.2",
+    "@openreplay/network-proxy": "^1.3.3",
     "error-stack-parser-es": "2.0.1",
     "web-vitals": "^6.2.3"
   },

@@ -181,6 +181,11 @@ describe('Timing plugin', () => {
     expect(RTSpy.mock.calls[0][6]).toBe('sanitized')
   })
 
+  test('by default, credentials in the url are masked as in the request\'s own NetworkRequest', () => {
+    startAndTrigger({}, makePerfEntry({ name: 'https://api.io/data?access_token=abc123&page=2#/cb?token=xyz' }))
+    expect(RTSpy.mock.calls[0][6]).toBe('https://api.io/data?access_token=******&page=2#/cb?token=***')
+  })
+
   test('masks the resource url in private mode', () => {
     mockApp.sanitizer.privateMode = true
     startAndTrigger({}, makePerfEntry({ name: 'https://a.io/x' }))

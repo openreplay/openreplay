@@ -1,5 +1,5 @@
 import Nodes from '../main/app/nodes'
-import { pack, MASK_NODE } from '../main/app/nodes/idSeq.js'
+import { pack, MASK_NODE, CSS_TEXT_IDS } from '../main/app/nodes/idSeq.js'
 import { describe, beforeEach, afterEach, expect, test, jest } from '@jest/globals'
 
 const nodeId = 'test_id'
@@ -151,14 +151,16 @@ describe('Nodes', () => {
         maintainer: { enabled: false },
         onIdSpaceExhausted,
       })
+      // the top of the block belongs to the text nodes of inlined CSS
+      const lastId = MASK_NODE - CSS_TEXT_IDS
       const exhaust = () => {
-        ;(n as any).nextNodeId = pack(1, 0, 0) + MASK_NODE
+        ;(n as any).nextNodeId = pack(1, 0, 0) + lastId
       }
 
       n.crossdomainMode(1, 0)
       exhaust()
       // the last id of the block is still fine
-      expect(n.registerNode(document.createElement('div'))[0]).toBe(pack(1, 0, MASK_NODE))
+      expect(n.registerNode(document.createElement('div'))[0]).toBe(pack(1, 0, lastId))
       expect(onIdSpaceExhausted).not.toHaveBeenCalled()
       n.registerNode(document.createElement('div'))
       n.registerNode(document.createElement('div'))
