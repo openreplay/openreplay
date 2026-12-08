@@ -1,7 +1,6 @@
 import type App from '../app/index.js'
 import { isTextNode } from '../app/guards.js'
 import { SelectionChange } from '../app/messages.gen.js'
-import { stringWiper } from '../app/sanitizer.js'
 import { firstChild, nextSibling, parentNode } from '../app/untaintedDom.js'
 
 /** First node after `n` and its subtree, in document order. */
@@ -82,7 +81,7 @@ function selection(app: App) {
           rangeHasTextarea(selection.getRangeAt(0)) ||
           rewritesText(app, selection, selectedText, selectionStart, selectionEnd)
         ) {
-          selectedText = stringWiper(selectedText)
+          selectedText = app.sanitizer.wipe(selectedText)
         }
         selected = true
         app.send(SelectionChange(selectionStart, selectionEnd, selectedText))

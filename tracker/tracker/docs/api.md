@@ -46,7 +46,7 @@ type StartPromiseReturn =
 Stops recording and ends the session. Returns the `sessionHash`; pass it to `start({ sessionHash })` (e.g. on another subdomain) to continue the same session.
 
 ### `discard(): void`
-Stops recording for good without sending what is still buffered, e.g. when the user withdraws consent (`stop()` flushes it). Drops pending messages, canvas uploads and analytics batches (uploads and analytics requests in flight are aborted) and clears the tracker's own keys from the configured `localStorage` / `sessionStorage` (session token, tab id, device id, offline buffer, analytics identity); other app storage is left alone. Data already sent stays on the server.
+Stops recording for good without sending what is still buffered, e.g. when the user withdraws consent (`stop()` flushes it). Drops pending messages, canvas uploads and analytics batches (uploads and analytics requests in flight are aborted) and clears the tracker's own keys from the configured `localStorage` / `sessionStorage` (session token, tab id, device id, offline buffer, analytics identity, `randomizeMaskLength` key); other app storage is left alone. Data already sent stays on the server.
 
 Tracker methods are no-ops afterwards (`start()` resolves `{ success: false }`), `tracker.analytics` sends nothing and stores no ids, and the page can't record again until it reloads (a second tracker instance is refused). With `crossdomain.enabled`, the trackers in cross-origin iframes discard too the next time they poll the parent (within about a quarter of a second; the iframe needs this tracker version as well). `stop()` doesn't change them.
 
@@ -213,6 +213,7 @@ Passed to `configure()` / `new Tracker()`. All optional except `projectKey`.
 | `obscureInputEmails` / `obscureInputNumbers` / `obscureInputDates` | `true` / `true` / `false` | With `defaultInputMode: 0`: mask email and date fields, and other fields once the value has `@` or 4 digits in a row; what was typed before that is recorded, so mark fields that hold such values with `data-openreplay-obscured`. |
 | `defaultInputMode` | `1` | Inputs: `0` plain, `1` obscured, `2` ignored. |
 | `domSanitizer` | `(node: Element) => SanitizeLevel` | Per-element masking rule. |
+| `randomizeMaskLength` | `false` | Stars don't match the length of what they hide: masked text keeps a random share of them (none to all, spaces kept), masked inputs drop up to a third. The count depends only on the length and a random key kept in `localStorage` (removed by `discard()`), so repeats show the same stars. `<select>` values and their options keep exact lengths, so the replay still shows the chosen option. |
 | `urls` | `{ urlSanitizer?, titleSanitizer?, replaceHashSymbol? }` | Rewrite recorded page URLs/titles (strip tokens, PII). |
 | `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. |
 | `captureSanitizer` | `(data: CaptureData) => string \| null` | Rewrite or drop attributes, resource URLs, CSS and fonts after masking, see [`captureSanitizer`](#capturesanitizer-option). Turns off canvas and cross-domain iframe capture. |

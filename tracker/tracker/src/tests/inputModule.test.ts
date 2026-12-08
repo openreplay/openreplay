@@ -21,6 +21,7 @@ function createApp() {
       privateMode: false,
       isHidden: jest.fn((_id: number) => false),
       isObscured: jest.fn((_id: number) => false),
+      inputMask: (value: string) => value.length,
     },
     nodes: {
       getID: (n: Node) => ids.get(n),
@@ -213,6 +214,26 @@ describe('input module', () => {
     el.value = 'me@x.io'
     el.dispatchEvent(new Event('change'))
     expect(h.sent(Type.InputChange)[1]).toEqual([Type.InputChange, id, '', true, 'first-name', 0, 0])
+  })
+
+  test('a randomized star count of 0 still marks the value masked', () => {
+    setupInput(h.app as any, {})
+    ;(h.app.sanitizer as any).inputMask = () => 0
+    const el = input('text', 'hi')
+    const id = h.add(el)
+    expect(h.sent(Type.SetInputValue)).toEqual([[Type.SetInputValue, id, '', 0]])
+    el.dispatchEvent(new Event('change'))
+    expect(h.sent(Type.InputChange)[0][3]).toBe(true)
+  })
+
+  test('a masked select keeps its exact star count, matching its masked option values', () => {
+    setupInput(h.app as any, {})
+    ;(h.app.sanitizer as any).inputMask = () => 0
+    const select = document.createElement('select')
+    select.innerHTML = '<option value="jane">Jane</option>'
+    document.body.appendChild(select)
+    const id = h.add(select)
+    expect(h.sent(Type.SetInputValue)).toEqual([[Type.SetInputValue, id, '', 4]])
   })
 
   test('InputChange label comes from a matching tag and is wiped in private mode', () => {

@@ -1,4 +1,5 @@
 import viewportModule from '../main/modules/viewport'
+import { stringWiper } from '../main/app/sanitizer.js'
 import { SetPageLocation, SetViewportSize, SetPageVisibility, Type } from '../main/app/messages.gen.js'
 import { describe, beforeEach, afterEach, test, expect, jest } from '@jest/globals'
 
@@ -9,7 +10,7 @@ function createApp() {
     attachStartCallback: jest.fn(),
     attachEventListener: jest.fn((t: any, e: string, cb: EventListener) => t.addEventListener(e, cb)),
     ticker: { attach: jest.fn() },
-    sanitizer: { privateMode: false },
+    sanitizer: { privateMode: false, wipe: stringWiper },
   } as any
 }
 

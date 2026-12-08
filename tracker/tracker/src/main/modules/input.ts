@@ -174,19 +174,13 @@ export default function (app: App, opts: Partial<Options>): void {
     ) {
       inputMode = InputMode.Obscured
     }
-    let mask = 0
-    switch (inputMode) {
-      case InputMode.Hidden:
-        mask = -1
-        value = ''
-        break
-      case InputMode.Obscured:
-        mask = value.length
-        value = ''
-        break
+    if (inputMode === InputMode.Hidden) return { value: '', mask: -1, masked: true }
+    if (inputMode === InputMode.Obscured) {
+      // the replay picks the option whose masked value matches
+      const mask = hasTag(node, 'select') ? value.length : app.sanitizer.inputMask(value)
+      return { value: '', mask, masked: value !== '' }
     }
-
-    return { value, mask }
+    return { value, mask: 0, masked: false }
   }
   function sendInputValue(id: number, node: TextFieldElement | HTMLSelectElement): void {
     const { value, mask } = getInputValue(id, node)
@@ -262,7 +256,7 @@ export default function (app: App, opts: Partial<Options>): void {
     hesitationTime: number,
     inputTime: number,
   ) {
-    const { value, mask } = getInputValue(id, node)
+    const { value, masked } = getInputValue(id, node)
     let label =
       getTagSelector(id, node) ||
       getInputLabel(
@@ -275,7 +269,7 @@ export default function (app: App, opts: Partial<Options>): void {
       label = label.replaceAll(/./g, '*')
     }
 
-    app.send(InputChange(id, value, mask !== 0, label, hesitationTime, inputTime))
+    app.send(InputChange(id, value, masked, label, hesitationTime, inputTime))
   }
 
   // Re-emit a field's value when its sanitization level changes at runtime.

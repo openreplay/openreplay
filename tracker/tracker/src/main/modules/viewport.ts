@@ -1,7 +1,6 @@
 import type App from '../app/index.js'
 import { getTimeOrigin } from '../utils.js'
 import { SetPageLocation, SetViewportSize, SetPageVisibility } from '../app/messages.gen.js'
-import { stringWiper } from '../app/sanitizer.js'
 
 const hiddenQueryParams = ['jwt', 'password', 'reset-password', 'invitation', 'secret', 'token']
 // hash routers keep the route's query in the fragment: #/reset?token=abc
@@ -64,11 +63,11 @@ export default function (app: App, options?: Options): void {
       }
       const sanitized = urlSanitizer(url)
       const safeTitle = app.sanitizer.privateMode
-        ? stringWiper(document.title)
+        ? app.sanitizer.wipe(document.title)
         : titleSanitizer(document.title)
-      const safeUrl = app.sanitizer.privateMode ? stringWiper(sanitized) : sanitized
+      const safeUrl = app.sanitizer.privateMode ? app.sanitizer.wipe(sanitized) : sanitized
       const safeReferrer = app.sanitizer.privateMode
-        ? stringWiper(referrer)
+        ? app.sanitizer.wipe(referrer)
         : referrer
           ? urlSanitizer(referrer)
           : ''

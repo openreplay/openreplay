@@ -40,7 +40,7 @@ import type { Options as ObserverOptions } from './observer/top_observer.js'
 import Observer, { InlineCssMode } from './observer/top_observer.js'
 import NextObserver from './observer/next_observer.js'
 import type { Options as SanitizerOptions } from './sanitizer.js'
-import Sanitizer, { SanitizeLevel, stringWiper } from './sanitizer.js'
+import Sanitizer, { SanitizeLevel, MASK_KEY } from './sanitizer.js'
 import { defaultUrlSanitizer } from '../modules/viewport.js'
 import type { Options as ViewportOptions } from '../modules/viewport.js'
 import type { Options as SessOptions } from './session.js'
@@ -1413,7 +1413,7 @@ export default class App {
   /** a page URL as the recording sends it: privateMode / urls.urlSanitizer applied */
   sanitizeURL(url: string): string {
     if (!url) return ''
-    if (this.sanitizer.privateMode) return stringWiper(url)
+    if (this.sanitizer.privateMode) return this.sanitizer.wipe(url)
     try {
       return (this.options.urls?.urlSanitizer ?? defaultUrlSanitizer)(url)
     } catch (e) {
@@ -1670,7 +1670,7 @@ export default class App {
   /** document.title as the recording sends it: privateMode / urls.titleSanitizer applied */
   getSanitizedTitle(): string {
     const title = document.title
-    if (this.sanitizer.privateMode) return stringWiper(title)
+    if (this.sanitizer.privateMode) return this.sanitizer.wipe(title)
     return this.options.urls?.titleSanitizer?.(title) ?? title
   }
 
@@ -2528,6 +2528,7 @@ export default class App {
       }
       this.localStorage.removeItem(this.options.local_uuid_key)
       this.localStorage.removeItem(bufferStorageKey)
+      this.localStorage.removeItem(MASK_KEY)
     } catch (e) {
       this.debug.error('OpenReplay: could not clear tracker storage', e)
     }

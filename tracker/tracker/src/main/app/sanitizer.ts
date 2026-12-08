@@ -1,5 +1,5 @@
 import type App from './index.js'
-import { stars, hasOpenreplayAttribute } from '../utils.js'
+import { hasOpenreplayAttribute } from '../utils.js'
 import { isElementNode, isTextNode } from './guards.js'
 import { firstChild, nextSibling, parentNode } from './untaintedDom.js'
 
@@ -38,6 +38,13 @@ export interface Options {
    * (unmask applies to the marked element and all of its descendants)
    * */
   privateMode?: boolean
+  /**
+   * Masked text keeps a random share of its stars (none to all) and masked inputs drop up to a
+   * third of theirs, so the stars don't give away the length of what they hide. The draw depends
+   * only on the length and a random key kept in localStorage, so repeats show the same stars.
+   * `<select>` values and their options keep exact lengths, so the choice still shows.
+   * */
+  randomizeMaskLength?: boolean
 }
 
 const UNMASK_SELECTOR = '[data-openreplay-unmask]'
@@ -97,6 +104,64 @@ export const stringWiper =(input: string) =>
     .trim()
     .replace(/[^\f\n\r\t\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\s]/g, '*')
 
+export const MASK_KEY = '__openreplay_mask_key'
+
+// fresh draws on every send would give the length away as the largest of them
+function getMaskKey(storage: Storage | undefined): [number, number] {
+  const key = crypto.getRandomValues(new Uint32Array(2))
+  try {
+    const stored = storage?.getItem(MASK_KEY)?.split('.').map(Number)
+    if (stored?.length === 2 && stored.every(Number.isInteger)) return [stored[0], stored[1]]
+    storage?.setItem(MASK_KEY, `${key[0]}.${key[1]}`)
+  } catch {}
+  return [key[0], key[1]]
+}
+
+const rotl = (x: number, b: number) => (x << b) | (x >>> (32 - b))
+
+/** HalfSipHash-2-4 of two words: a keyed PRF, so the stars can't be mapped back to a length without the key */
+function halfSipHash([k0, k1]: [number, number], m0: number, m1: number): number {
+  let v0 = k0
+  let v1 = k1
+  let v2 = 0x6c796765 ^ k0
+  let v3 = 0x74656462 ^ k1
+  const rounds = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      v0 = (v0 + v1) | 0
+      v1 = rotl(v1, 5) ^ v0
+      v0 = rotl(v0, 16)
+      v2 = (v2 + v3) | 0
+      v3 = rotl(v3, 8) ^ v2
+      v0 = (v0 + v3) | 0
+      v3 = rotl(v3, 7) ^ v0
+      v2 = (v2 + v1) | 0
+      v1 = rotl(v1, 13) ^ v2
+      v2 = rotl(v2, 16)
+    }
+  }
+  // the two words, then the final block holding the message length (8 bytes)
+  for (const m of [m0, m1, 8 << 24]) {
+    v3 ^= m
+    rounds(2)
+    v0 ^= m
+  }
+  v2 ^= 0xff
+  rounds(4)
+  return (v1 ^ v3) >>> 0
+}
+
+function mulberry32(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const TEXT = 1
+const INPUT = 2
+
 export default class Sanitizer {
   // Node id -> level. Plain (0) is never stored; a missing entry means Plain.
   // A map (not the old grow-only Sets) so levels can be raised and lowered.
@@ -110,6 +175,8 @@ export default class Sanitizer {
   /** without one, only data-openreplay-* attributes decide a level */
   public readonly hasDomSanitizer: boolean
   private readonly app: App
+  /** randomizeMaskLength: keys the star counts */
+  private readonly maskKey: [number, number] | null
 
   constructor(params: { app: App; options?: Partial<Options> }) {
     this.app = params.app
@@ -122,6 +189,26 @@ export default class Sanitizer {
     this.privateMode = params.options?.privateMode ?? false
     this.options = Object.assign(defaultOptions, params.options)
     this.hasDomSanitizer = this.options.domSanitizer !== undefined
+    this.maskKey = this.options.randomizeMaskLength ? getMaskKey(this.app.localStorage) : null
+  }
+
+  /** stringWiper(), keeping a random number of the stars with randomizeMaskLength */
+  wipe(text: string): string {
+    if (this.maskKey === null) return stringWiper(text)
+    text = text.trim()
+    let left = text.replace(/\s+/g, '').length
+    // drawn from the length alone: the result tells no more than stringWiper() would
+    const random = mulberry32(halfSipHash(this.maskKey, TEXT, left))
+    let keep = Math.floor(random() * (left + 1))
+    // keep/left odds per character keep exactly `keep`, spread over the words
+    return text.replace(/\S/g, () => (random() * left-- < keep ? (keep--, '*') : '')).trim()
+  }
+
+  /** star count of a masked input; with randomizeMaskLength up to a third fewer, so typing still shows */
+  inputMask(value: string): number {
+    if (this.maskKey === null) return value.length
+    const n = value.length
+    return n - (halfSipHash(this.maskKey, INPUT, n) % (Math.ceil(n / 3) + 1))
   }
 
   // Pure recomputation of a node's level from the live DOM + parent level.
@@ -234,7 +321,7 @@ export default class Sanitizer {
   sanitize(id: number, data: string): string {
     if (this.getLevel(id) >= SanitizeLevel.Obscured) {
       // TODO: is it the best place to put trim() ? Might trimmed spaces be considered in layout in certain cases?
-      return stringWiper(data)
+      return this.wipe(data)
     }
 
     if (this.options.obscureTextNumbers) {
@@ -250,9 +337,9 @@ export default class Sanitizer {
         const domain = email.slice(atIdx + 1)
         const maskedDomain = domain
           .split('.')
-          .map((part) => stars(part))
+          .map((part) => this.wipe(part))
           .join('.')
-        return `${stars(name)}@${maskedDomain}`
+        return `${this.wipe(name)}@${maskedDomain}`
       })
     }
     return data
@@ -345,7 +432,7 @@ export default class Sanitizer {
       return ''
     }
     if (!this.isObscured(id) && this.hasMasked() && this.hasMaskedText(el, false)) {
-      return stringWiper(el.innerText)
+      return this.wipe(el.innerText)
     }
     return this.sanitize(id, el.innerText)
   }

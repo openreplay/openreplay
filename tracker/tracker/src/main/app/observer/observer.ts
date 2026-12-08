@@ -147,7 +147,10 @@ function maskAttribute(app: App, id: number, el: Element, name: string, value: s
     isContentAttribute(el, name) ||
     (isStateAttribute(el, name) && app.sanitizer.masksStateAttributes(id, el))
   ) {
-    return stringWiper(value)
+    // exact, like the <select> value that picks the option in the replay
+    return el.localName === 'option' && name === 'value'
+      ? stringWiper(value)
+      : app.sanitizer.wipe(value)
   }
   if (isResourceAttribute(el, name)) return value.startsWith('#') ? value : ''
   if (name === 'style') return value.replace(CSS_URL, 'none')
