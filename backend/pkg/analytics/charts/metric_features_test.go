@@ -100,7 +100,7 @@ func TestFeaturesQueries(t *testing.T) {
 		"main.created_at >= toDateTime(@startTimestamp / 1000)",
 		tagIdExpr+" IN (@p1, @p2)",
 		"argMax("+tagIdExpr+", main._timestamp) AS tag_id",
-		"GROUP BY tag_id",
+		"GROUP BY tag_id WITH ROLLUP",
 	)
 	mustNotContain(t, q, "experimental.sessions", "session_id IN")
 	if params["p1"] != int64(152) || params["p2"] != int64(147) {
