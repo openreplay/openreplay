@@ -321,38 +321,38 @@ const blank = (v: unknown) => v == null || str(v) === ''
 const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : blank(v) ? [] : [v])
 
 /**
- * A quantified group with a quantifier inside, like (a+)+, can backtrack for minutes, and
- * patterns come from the dashboard but run on the visitor's main thread.
+ * Dashboard patterns run on the visitor's main thread, in a backtracking engine. Only shapes
+ * that stay fast are run: no quantified group (`(a+)+`, `(a|aa)+`, `(a?)+`), no backreference,
+ * at most two open-ended quantifiers. A regex condition of another shape is skipped.
  */
-const nestedQuantifier = (pattern: string) => {
-  const isQuantifier = (c: string | undefined) => c === '*' || c === '+' || c === '{'
-  const open: boolean[] = []
-  let quantified = false
+const MAX_OPEN_QUANTIFIERS = 2
+const safePattern = (pattern: string) => {
+  let open = 0
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]
     if (c === '\\') {
+      // \1 or \k<name>
+      if (/[1-9k]/.test(pattern[i + 1] ?? '')) return false
       i++
     } else if (c === '[') {
       for (i++; i < pattern.length && pattern[i] !== ']'; i++) if (pattern[i] === '\\') i++
-    } else if (c === '(') {
-      open.push(quantified)
-      quantified = false
     } else if (c === ')') {
-      const inner = quantified
-      quantified = (open.pop() ?? false) || inner
-      if (inner && isQuantifier(pattern[i + 1])) return true
-    } else if (isQuantifier(c)) {
-      quantified = true
+      if ('*+?{'.includes(pattern[i + 1] ?? ' ')) return false
+    } else if (c === '*' || c === '+') {
+      open++
+    } else if (c === '{') {
+      const range = /^\{\d+(,(\d*))?\}/.exec(pattern.slice(i))
+      if (range?.[1] && (range[2] === '' || Number(range[2]) > 10)) open++
     }
   }
-  return false
+  return open <= MAX_OPEN_QUANTIFIERS
 }
 const patterns = new Map<string, RegExp | null>()
 /** null for a pattern that doesn't compile or could hang the page */
 const compile = (pattern: string) => {
   if (!patterns.has(pattern)) {
     let re: RegExp | null = null
-    if (!nestedQuantifier(pattern)) {
+    if (safePattern(pattern)) {
       try {
         re = new RegExp(pattern)
       } catch (e) {
@@ -363,10 +363,14 @@ const compile = (pattern: string) => {
   }
   return patterns.get(pattern) ?? null
 }
-// also bounds the polynomial cases a pattern check doesn't catch
-const MAX_REGEX_INPUT = 1000
-const regex = (val: unknown, target: unknown) =>
-  list(target).some((t) => compile(str(t))?.test(str(val).slice(0, MAX_REGEX_INPUT)) ?? false)
+// with two open quantifiers the work grows with the cube of the length; a longer value doesn't
+// match (a shortened one could match where the whole one doesn't)
+const MAX_REGEX_INPUT = 300
+const regex = (val: unknown, target: unknown) => {
+  const value = str(val)
+  if (value.length > MAX_REGEX_INPUT) return false
+  return list(target).some((t) => compile(str(t))?.test(value) ?? false)
+}
 
 /** ms since epoch from a number, a numeric string or a date string; NaN otherwise */
 const time = (v: unknown) => {

@@ -416,7 +416,7 @@ describe('ConditionsManager', () => {
         ],
       },
       // could backtrack for minutes on the visitor's page
-      { name: 'Unsafe regex', filters: [f('LOCATION', { filters: [prop('url', 'regex', ['(a+)+$'])] })] },
+      { name: 'Unsafe regex', filters: [f('LOCATION', { filters: [prop('url', 'regex', ['^(a|aa)+$'])] })] },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
       { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'soundsLike', ['x'])] })] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
@@ -519,6 +519,8 @@ describe('ConditionsManager', () => {
       [null, netMsg('GET', 'https://x.io/v2/report', 200, 6000)],
       ['Order page', [Type.SetPageLocation, 'https://shop.io/orders/42', '', 0]],
       [null, [Type.SetPageLocation, 'https://shop.io/orders/new', '', 0]],
+      // too long to test safely, and a shortened one could match where the whole doesn't
+      [null, [Type.SetPageLocation, `https://shop.io/orders/${'1'.repeat(1200)}x`, '', 0]],
       ['Custom CLICK', [Type.CustomEvent, 'CLICK', '{}']],
       ['January renewals', [Type.CustomEvent, 'renew', '{"renews_on":"2027-01-15"}']],
       [null, [Type.CustomEvent, 'renew', '{"renews_on":"2027-03-01"}']],
