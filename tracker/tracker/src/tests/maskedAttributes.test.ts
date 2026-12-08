@@ -116,6 +116,20 @@ describe.each(['default', 'next'] as const)('%s observer: attributes of masked c
     expect(attrs($('#o')).checked).toBe('')
   })
 
+  test('randomizeMaskLength: option values keep their exact stars, other content attributes may drop some', () => {
+    setup(
+      core,
+      `<div data-openreplay-obscured>
+        <select><option id="o" value="jane@x.io">Jane</option></select>
+        <span id="s" title="Jane Smith">x</span>
+      </div>`,
+      { randomizeMaskLength: true },
+    )
+    expect(attrs($('#o')).value).toBe('*********')
+    expect(attrs($('#s')).title).toMatch(/^\**( \**)?$/)
+    expect(attrs($('#s')).title.replace(' ', '').length).toBeLessThanOrEqual(9)
+  })
+
   test('a content attribute changed later is masked', async () => {
     setup(core, '<div data-openreplay-obscured><span id="s" title="Jane">x</span></div>')
     $('#s').setAttribute('title', 'Jane Later')

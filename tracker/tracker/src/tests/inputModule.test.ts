@@ -226,6 +226,16 @@ describe('input module', () => {
     expect(h.sent(Type.InputChange)[0][3]).toBe(true)
   })
 
+  test('a masked select keeps its exact star count, matching its masked option values', () => {
+    setupInput(h.app as any, {})
+    ;(h.app.sanitizer as any).inputMask = () => 0
+    const select = document.createElement('select')
+    select.innerHTML = '<option value="jane">Jane</option>'
+    document.body.appendChild(select)
+    const id = h.add(select)
+    expect(h.sent(Type.SetInputValue)).toEqual([[Type.SetInputValue, id, '', 4]])
+  })
+
   test('InputChange label comes from a matching tag and is wiped in private mode', () => {
     plain()
     h.app.tagMatcher.match.mockReturnValue({ id: 1, selector: '#tagged' })

@@ -213,7 +213,7 @@ Passed to `configure()` / `new Tracker()`. All optional except `projectKey`.
 | `obscureInputEmails` / `obscureInputNumbers` / `obscureInputDates` | `true` / `true` / `false` | With `defaultInputMode: 0`: mask email and date fields, and other fields once the value has `@` or 4 digits in a row; what was typed before that is recorded, so mark fields that hold such values with `data-openreplay-obscured`. |
 | `defaultInputMode` | `1` | Inputs: `0` plain, `1` obscured, `2` ignored. |
 | `domSanitizer` | `(node: Element) => SanitizeLevel` | Per-element masking rule. |
-| `randomizeMaskLength` | `false` | Stars don't match the length of what they hide: masked text keeps a random share of them (none to all, spaces kept), masked inputs drop up to a third. The same text gets the same stars in this browser (key in `localStorage`). |
+| `randomizeMaskLength` | `false` | Stars don't match the length of what they hide: masked text keeps a random share of them (none to all, spaces kept), masked inputs drop up to a third. Drawn anew on every send. `<select>` values and their options keep exact lengths, so the replay still shows the chosen option. |
 | `urls` | `{ urlSanitizer?, titleSanitizer?, replaceHashSymbol? }` | Rewrite recorded page URLs/titles (strip tokens, PII). |
 | `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. |
 | `captureSanitizer` | `(data: CaptureData) => string \| null` | Rewrite or drop attributes, resource URLs, CSS and fonts after masking, see [`captureSanitizer`](#capturesanitizer-option). Turns off canvas and cross-domain iframe capture. |

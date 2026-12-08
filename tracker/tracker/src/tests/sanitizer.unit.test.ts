@@ -342,11 +342,8 @@ describe('Sanitizer', () => {
 })
 
 describe('randomizeMaskLength', () => {
-  const make = (storage?: Partial<Storage>, randomizeMaskLength = true) =>
-    new Sanitizer({
-      app: { localStorage: storage, nodes: { getID: () => 1 } } as any,
-      options: { randomizeMaskLength },
-    })
+  const make = (randomizeMaskLength = true) =>
+    new Sanitizer({ app: { nodes: { getID: () => 1 } } as any, options: { randomizeMaskLength } })
   const texts = Array.from({ length: 200 }, (_, i) => `Jane Doe ${i} lives at ${i * 7} Elm Street`)
 
   test('keeps whitespace and at most the original stars, the count varying from none to all', () => {
@@ -363,24 +360,10 @@ describe('randomizeMaskLength', () => {
     expect(new Set(counts).size).toBeGreaterThan(15)
   })
 
-  test('the same text gets the same stars, also from a later page through the stored key', () => {
-    const store = new Map<string, string>()
-    const storage = {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-    }
-    const first = texts.map((t) => make(storage).wipe(t))
-    expect(texts.map((t) => make(storage).wipe(t))).toEqual(first)
-    expect(texts.map((t) => make().wipe(t))).not.toEqual(first)
-  })
-
-  test('works without storage access', () => {
-    const storage = {
-      getItem: () => {
-        throw new Error('denied')
-      },
-    }
-    expect(make(storage).wipe('abc')).toMatch(/^\**$/)
+  test('each send draws anew: the stars depend on the length only, not on the text', () => {
+    const s = make()
+    const draws = new Set(Array.from({ length: 50 }, () => s.wipe(texts[0])))
+    expect(draws.size).toBeGreaterThan(10)
   })
 
   test('inputs drop up to a third of their stars', () => {
@@ -405,7 +388,7 @@ describe('randomizeMaskLength', () => {
   })
 
   test('off by default: lengths are kept', () => {
-    const s = make(undefined, false)
+    const s = make(false)
     expect(s.wipe(' Sensitive Data ')).toBe(stringWiper('Sensitive Data'))
     expect(s.inputMask('secret')).toBe(6)
   })

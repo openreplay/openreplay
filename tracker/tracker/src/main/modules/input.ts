@@ -176,7 +176,9 @@ export default function (app: App, opts: Partial<Options>): void {
     }
     if (inputMode === InputMode.Hidden) return { value: '', mask: -1, masked: true }
     if (inputMode === InputMode.Obscured) {
-      return { value: '', mask: app.sanitizer.inputMask(value), masked: value !== '' }
+      // the replay picks the option whose masked value matches
+      const mask = hasTag(node, 'select') ? value.length : app.sanitizer.inputMask(value)
+      return { value: '', mask, masked: value !== '' }
     }
     return { value, mask: 0, masked: false }
   }

@@ -26,7 +26,7 @@ import {
 } from '../guards.js'
 import { inlineRemoteCss } from './cssInliner.js'
 import { nextID } from '../../modules/constructedStyleSheets.js'
-import { SanitizeLevel, isStateAttribute } from '../sanitizer.js'
+import { SanitizeLevel, stringWiper, isStateAttribute } from '../sanitizer.js'
 import { parentNode, previousSibling, nextSibling, firstChild } from '../untaintedDom.js'
 
 const SPRITE_MARKER = '_$OPENREPLAY_SPRITE$_'
@@ -147,7 +147,10 @@ function maskAttribute(app: App, id: number, el: Element, name: string, value: s
     isContentAttribute(el, name) ||
     (isStateAttribute(el, name) && app.sanitizer.masksStateAttributes(id, el))
   ) {
-    return app.sanitizer.wipe(value)
+    // exact, like the <select> value that picks the option in the replay
+    return el.localName === 'option' && name === 'value'
+      ? stringWiper(value)
+      : app.sanitizer.wipe(value)
   }
   if (isResourceAttribute(el, name)) return value.startsWith('#') ? value : ''
   if (name === 'style') return value.replace(CSS_URL, 'none')
