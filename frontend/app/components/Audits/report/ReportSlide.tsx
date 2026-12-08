@@ -417,7 +417,15 @@ function Rows({ rows, start = 0 }: { rows: ReportRow[]; start?: number }) {
             className={`m-rep-s__row${issue ? ' is-issue' : ''}`}
           >
             <span className="in num">{pad2(start + i + 1)}</span>
-            <div className={lead ? 'has-lead' : undefined}>
+            <div
+              className={
+                r.mark != null
+                  ? 'has-lead'
+                  : r.critical
+                    ? 'has-crit'
+                    : undefined
+              }
+            >
               {lead && (
                 <span className="m-rep-s__lead">
                   {r.mark && <Mark mark={r.mark} />}

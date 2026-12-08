@@ -886,6 +886,16 @@
   gap: 10px;
   height: 25.65px;
 }
+/* critical alone: the mark hangs in the number's column, so the words keep the rows' edge */
+.m-rep-s__row > .has-crit {
+  position: relative;
+}
+.m-rep-s__row > .has-crit > .m-rep-s__lead {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  margin-right: 10px;
+}
 .m-rep-s__rtext {
   min-width: 0;
 }
