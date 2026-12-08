@@ -340,3 +340,73 @@ describe('Sanitizer', () => {
     })
   })
 })
+
+describe('randomizeMaskLength', () => {
+  const make = (storage?: Partial<Storage>, randomizeMaskLength = true) =>
+    new Sanitizer({
+      app: { localStorage: storage, nodes: { getID: () => 1 } } as any,
+      options: { randomizeMaskLength },
+    })
+  const texts = Array.from({ length: 200 }, (_, i) => `Jane Doe ${i} lives at ${i * 7} Elm Street`)
+
+  test('keeps whitespace and at most the original stars, the count varying from none to all', () => {
+    const s = make()
+    const counts = texts.map((t) => {
+      const out = s.wipe(`  ${t}\n`)
+      expect(out).toMatch(/^[*\s]*$/)
+      expect(out).toBe(out.trim())
+      const stars = out.replace(/\s/g, '').length
+      expect(stars).toBeLessThanOrEqual(t.replace(/\s/g, '').length)
+      return stars
+    })
+    expect(Math.min(...counts)).toBeLessThan(5)
+    expect(new Set(counts).size).toBeGreaterThan(15)
+  })
+
+  test('the same text gets the same stars, also from a later page through the stored key', () => {
+    const store = new Map<string, string>()
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    }
+    const first = texts.map((t) => make(storage).wipe(t))
+    expect(texts.map((t) => make(storage).wipe(t))).toEqual(first)
+    expect(texts.map((t) => make().wipe(t))).not.toEqual(first)
+  })
+
+  test('works without storage access', () => {
+    const storage = {
+      getItem: () => {
+        throw new Error('denied')
+      },
+    }
+    expect(make(storage).wipe('abc')).toMatch(/^\**$/)
+  })
+
+  test('inputs drop up to a third of their stars', () => {
+    const s = make()
+    const drops = new Set<number>()
+    for (let n = 0; n < 30; n++) {
+      for (let i = 0; i < 20; i++) {
+        const value = `${i}`.padEnd(n, 'x').slice(0, n)
+        const mask = s.inputMask(value)
+        expect(mask).toBeLessThanOrEqual(n)
+        expect(mask).toBeGreaterThanOrEqual(n - Math.ceil(n / 3))
+        drops.add(n - mask)
+      }
+    }
+    expect(drops.size).toBeGreaterThan(3)
+  })
+
+  test('emails in plain text get random star counts too', () => {
+    const out = make().sanitize(1, 'mail john.doe@mail.example.org now')
+    expect(out).toMatch(/^mail \**@\**\.\**\.\** now$/)
+    expect(out.length).toBeLessThanOrEqual('mail john.doe@mail.example.org now'.length)
+  })
+
+  test('off by default: lengths are kept', () => {
+    const s = make(undefined, false)
+    expect(s.wipe(' Sensitive Data ')).toBe(stringWiper('Sensitive Data'))
+    expect(s.inputMask('secret')).toBe(6)
+  })
+})

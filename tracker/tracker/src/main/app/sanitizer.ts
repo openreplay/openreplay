@@ -1,5 +1,5 @@
 import type App from './index.js'
-import { stars, hasOpenreplayAttribute } from '../utils.js'
+import { hasOpenreplayAttribute } from '../utils.js'
 import { isElementNode, isTextNode } from './guards.js'
 import { firstChild, nextSibling, parentNode } from './untaintedDom.js'
 
@@ -38,6 +38,12 @@ export interface Options {
    * (unmask applies to the marked element and all of its descendants)
    * */
   privateMode?: boolean
+  /**
+   * Masked text keeps a random share of its stars (none to all) and masked inputs drop up to a
+   * third of theirs, so the stars don't give away the length of what they hide. The draws are
+   * seeded per browser: the same text gets the same stars on every page.
+   * */
+  randomizeMaskLength?: boolean
 }
 
 const UNMASK_SELECTOR = '[data-openreplay-unmask]'
@@ -97,6 +103,31 @@ export const stringWiper =(input: string) =>
     .trim()
     .replace(/[^\f\n\r\t\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\s]/g, '*')
 
+const MASK_KEY = '__openreplay_mask_key'
+
+// a fresh key per page would let the longest of many draws give the length away
+function getMaskKey(storage: Storage | undefined): number {
+  let key = Math.floor(Math.random() * 2 ** 32)
+  try {
+    const stored = storage?.getItem(MASK_KEY)
+    if (stored) key = Number(stored) >>> 0
+    else storage?.setItem(MASK_KEY, String(key))
+  } catch {}
+  return key
+}
+
+/** FNV-1a of the text over the key, then mulberry32 */
+function seededRandom(key: number, text: string): () => number {
+  let seed = key
+  for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 0x01000193)
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
 export default class Sanitizer {
   // Node id -> level. Plain (0) is never stored; a missing entry means Plain.
   // A map (not the old grow-only Sets) so levels can be raised and lowered.
@@ -110,6 +141,8 @@ export default class Sanitizer {
   /** without one, only data-openreplay-* attributes decide a level */
   public readonly hasDomSanitizer: boolean
   private readonly app: App
+  /** randomizeMaskLength: seeds the star counts */
+  private readonly maskKey: number | null
 
   constructor(params: { app: App; options?: Partial<Options> }) {
     this.app = params.app
@@ -122,6 +155,25 @@ export default class Sanitizer {
     this.privateMode = params.options?.privateMode ?? false
     this.options = Object.assign(defaultOptions, params.options)
     this.hasDomSanitizer = this.options.domSanitizer !== undefined
+    this.maskKey = this.options.randomizeMaskLength ? getMaskKey(this.app.localStorage) : null
+  }
+
+  /** stringWiper(), keeping a random number of the stars with randomizeMaskLength */
+  wipe(text: string): string {
+    if (this.maskKey === null) return stringWiper(text)
+    text = text.trim()
+    const random = seededRandom(this.maskKey, text)
+    let left = text.replace(/\s+/g, '').length
+    let keep = Math.floor(random() * (left + 1))
+    // keep/left odds per character keep exactly `keep`, spread over the words
+    return text.replace(/\S/g, () => (random() * left-- < keep ? (keep--, '*') : '')).trim()
+  }
+
+  /** star count of a masked input; with randomizeMaskLength up to a third fewer, so typing still shows */
+  inputMask(value: string): number {
+    if (this.maskKey === null) return value.length
+    const drop = Math.ceil(value.length / 3) + 1
+    return value.length - Math.floor(seededRandom(this.maskKey, value)() * drop)
   }
 
   // Pure recomputation of a node's level from the live DOM + parent level.
@@ -234,7 +286,7 @@ export default class Sanitizer {
   sanitize(id: number, data: string): string {
     if (this.getLevel(id) >= SanitizeLevel.Obscured) {
       // TODO: is it the best place to put trim() ? Might trimmed spaces be considered in layout in certain cases?
-      return stringWiper(data)
+      return this.wipe(data)
     }
 
     if (this.options.obscureTextNumbers) {
@@ -250,9 +302,9 @@ export default class Sanitizer {
         const domain = email.slice(atIdx + 1)
         const maskedDomain = domain
           .split('.')
-          .map((part) => stars(part))
+          .map((part) => this.wipe(part))
           .join('.')
-        return `${stars(name)}@${maskedDomain}`
+        return `${this.wipe(name)}@${maskedDomain}`
       })
     }
     return data
@@ -345,7 +397,7 @@ export default class Sanitizer {
       return ''
     }
     if (!this.isObscured(id) && this.hasMasked() && this.hasMaskedText(el, false)) {
-      return stringWiper(el.innerText)
+      return this.wipe(el.innerText)
     }
     return this.sanitize(id, el.innerText)
   }

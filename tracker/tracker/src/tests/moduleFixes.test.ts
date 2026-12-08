@@ -3,7 +3,7 @@ import { describe, expect, test, jest, afterEach } from '@jest/globals'
 import selection from '../main/modules/selection.js'
 import setupMouse from '../main/modules/mouse.js'
 import webAnimations from '../main/modules/webAnimations.js'
-import Sanitizer, { SanitizeLevel } from '../main/app/sanitizer.js'
+import Sanitizer, { SanitizeLevel, stringWiper } from '../main/app/sanitizer.js'
 import { Type } from '../main/app/messages.gen.js'
 import Sanitizer from '../main/app/sanitizer.js'
 
@@ -37,6 +37,7 @@ describe('selection', () => {
         isObscured: (id: number) => maskedIds.has(id),
         hasMasked: () => maskedIds.size > 0,
         sanitize,
+        wipe: stringWiper,
       },
       send: jest.fn(),
     }
