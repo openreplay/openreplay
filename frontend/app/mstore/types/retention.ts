@@ -9,7 +9,9 @@ export const startOfDay = (ms: number) =>
   DateTime.fromMillis(ms).startOf('day').toMillis();
 export const addDays = (ms: number, n: number) =>
   DateTime.fromMillis(ms).plus({ days: n }).toMillis();
-export const isWeekend = (ms: number) => DateTime.fromMillis(ms).weekday >= 6;
+/** `weekend`: the two days picked in Preferences, as `getDay()` numbers (Sunday 0) */
+export const isWeekend = (ms: number, weekend: readonly number[]) =>
+  weekend.includes(DateTime.fromMillis(ms).weekday % 7);
 /** An API date ("2026-11-26", a UTC day) as that calendar day's midnight here */
 export const dayOf = (date: string) =>
   DateTime.fromISO(date).startOf('day').toMillis();

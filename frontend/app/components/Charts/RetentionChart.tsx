@@ -1,8 +1,10 @@
 import type { TFunction } from 'i18next';
+import { observer } from 'mobx-react-lite';
 import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import 'App/components/Dashboard/charts.css';
+import { useStore } from 'App/mstore';
 import type Retention from 'App/mstore/types/retention';
 import {
   addDays,
@@ -77,6 +79,7 @@ interface Props {
     hatch there. A day that has not happened is not drawn. */
 function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
   const { t } = useTranslation();
+  const { weekend } = useStore().userStore;
   const first = retention.first;
   if (!first) {
     return (
@@ -89,7 +92,7 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
   }
   const hasWeekend = Array.from({ length: retention.days + 1 }, (_, d) =>
     addDays(retention.start, d),
-  ).some(isWeekend);
+  ).some((ms) => isWeekend(ms, weekend));
   return (
     <div
       className={`m-ret${inGrid ? ' is-compact' : ''}${onDrill ? '' : ' is-inert'}`}
@@ -103,7 +106,12 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
         </div>
       ) : null}
       {view === 'cohorts' ? (
-        <Cohorts retention={retention} onDrill={onDrill} selected={selected} />
+        <Cohorts
+          retention={retention}
+          weekend={weekend}
+          onDrill={onDrill}
+          selected={selected}
+        />
       ) : (
         <Line
           retention={retention}
@@ -265,9 +273,10 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
 
 function Cohorts({
   retention,
+  weekend,
   onDrill,
   selected,
-}: Omit<Props, 'view' | 'inGrid'>) {
+}: Omit<Props, 'view' | 'inGrid'> & { weekend: readonly number[] }) {
   const { t } = useTranslation();
   const days = Array.from({ length: retention.days }, (_, i) => i + 1);
   // graded on the grid's own range: the extremes are read first
@@ -316,7 +325,9 @@ function Cohorts({
                   return (
                     <td
                       key={d}
-                      className={isWeekend(at) ? 'is-weekend' : undefined}
+                      className={
+                        isWeekend(at, weekend) ? 'is-weekend' : undefined
+                      }
                     >
                       <button
                         type="button"
@@ -343,4 +354,4 @@ function Cohorts({
   );
 }
 
-export default RetentionChart;
+export default observer(RetentionChart);

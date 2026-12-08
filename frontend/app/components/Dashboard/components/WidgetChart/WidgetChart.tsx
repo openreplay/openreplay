@@ -435,6 +435,7 @@ function WidgetChart(props: Props) {
     _metric.includeClickRage,
     _metric.firstSeen,
     _metric.retentionDays,
+    _metric.featureTags.join(),
     inView,
   ]);
   useEffect(loadPage, [_metric.page]);

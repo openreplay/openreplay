@@ -134,6 +134,7 @@ export function LogHistogram({
           hideOverlap: true,
         },
         axisPointer: {
+          z: 1,
           show: true,
           type: 'shadow',
           snap: true,

@@ -109,6 +109,7 @@ export default function TrendChart({
       ...(base.tooltip as object),
       trigger: 'axis',
       axisPointer: {
+        z: 1,
         type: viewType === 'barChart' ? 'shadow' : 'line',
         lineStyle: { color: t.border },
         shadowStyle: { color: 'rgba(127,127,127,0.06)' },

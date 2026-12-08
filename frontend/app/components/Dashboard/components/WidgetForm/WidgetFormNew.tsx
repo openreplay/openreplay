@@ -76,11 +76,13 @@ const getExcludedKeys = (metricType: string) => {
   }
 };
 
-const getExcludedCategories = (metricType: string) => {
+const getExcludedCategories = (metricType: string): string[] => {
   switch (metricType) {
     case USER_PATH:
     case FUNNEL:
       return [FilterCategory.DEVTOOLS];
+    case FEATURE_USAGE:
+      return ['features'];
     default:
       return [];
   }
@@ -155,11 +157,9 @@ const FilterSection = observer(
       ? t('Add the first step')
       : isHeatMap || isWebVitals
         ? t('Add the page')
-        : isFeatureUsage
-          ? t('Pick features, or keep them all')
-          : isRetention
-            ? t('Filter the users')
-            : t('Add an event or filter');
+        : isPeople
+          ? t('Filter the users')
+          : t('Add an event or filter');
     const heading = isFunnel
       ? t('Steps')
       : isHeatMap || isWebVitals
@@ -170,7 +170,10 @@ const FilterSection = observer(
     const breakdown = supportsBreakdown(metric);
     return (
       <div className="m-defs">
-        <div className={`m-defs__groups${breakdown ? ' has-two' : ''}`}>
+        <div
+          className={`m-defs__groups${breakdown || isFeatureUsage ? ' has-two' : ''}${isFeatureUsage ? ' has-lead' : ''}`}
+        >
+          {isFeatureUsage ? <FeaturesGroup metric={metric} /> : null}
           <section
             className="m-defs__group"
             aria-label={isSingleSeries ? heading : t('Series')}
@@ -257,6 +260,39 @@ const FilterSection = observer(
     );
   },
 );
+
+/** Which saved features are ranked; none picked ranks them all. */
+const FeaturesGroup = observer(({ metric }: { metric: any }) => {
+  const { t } = useTranslation();
+  const { filterStore } = useStore();
+  const options = filterStore
+    .getCurrentProjectFilters()
+    .filter((f: any) => f.category === 'features')
+    .map((f: any) => ({
+      value: String(f.id),
+      label: f.displayName || f.name,
+    }));
+  return (
+    <section className="m-defs__group" aria-label={t('Features')}>
+      <h4 className="m-defs__head">{t('Features')}</h4>
+      <MultiSelect<string>
+        className="m-jrny__fit w-auto max-w-full"
+        value={metric.featureTags}
+        onChange={(featureTags) => {
+          metric.update({ featureTags });
+          metric.updateKey('hasChanged', true);
+        }}
+        options={options}
+        placeholder={t('All features')}
+        ariaLabel={t('Which features are ranked')}
+        searchable={{
+          placeholder: t('Search features'),
+          empty: t('No saved features match'),
+        }}
+      />
+    </section>
+  );
+});
 
 const JOURNEY_EVENTS = [FilterKey.LOCATION, FilterKey.CLICK, FilterKey.INPUT];
 
