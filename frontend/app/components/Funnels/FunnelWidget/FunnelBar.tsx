@@ -95,8 +95,9 @@ function FunnelBar(props: Props) {
     breakdownStages,
   } = props;
 
+  // the drill stops at the step before this one: its skipped part is in focus
   const isFocused =
-    focusedFilter && index ? focusedFilter === index - 1 : false;
+    focusedFilter != null && index ? focusedFilter === index - 2 : false;
   const hasBreakdown = breakdownStages && breakdownStages.length > 0;
 
   return (
@@ -179,13 +180,15 @@ function FunnelBarData({
     backgroundColor: isComp ? Styles.compareColors[2] : Styles.compareColors[1],
   };
 
+  // the first step has no skipped part: every session starts there
+  const skippable = !!focusStage && index! > 1;
   const vertEmptyBarStyle = {
     width: `${100.1 - data.completedPercentageTotal}%`,
     height: '100%',
     background: isFocused
       ? 'rgba(204, 0, 0, 0.3)'
       : 'repeating-linear-gradient(325deg, lightgray, lightgray 1px, #FFF1F0 1px, #FFF1F0 6px)',
-    cursor: 'pointer',
+    cursor: skippable ? 'pointer' : undefined,
   };
   const horizontalEmptyBarStyle = {
     height: `${100.1 - data.completedPercentageTotal}%`,
@@ -193,7 +196,7 @@ function FunnelBarData({
     background: isFocused
       ? 'rgba(204, 0, 0, 0.3)'
       : 'repeating-linear-gradient(325deg, lightgray, lightgray 1px, #FFF1F0 1px, #FFF1F0 6px)',
-    cursor: 'pointer',
+    cursor: skippable ? 'pointer' : undefined,
   };
 
   const fillBarStyle = isHorizontal ? horizontalFillBarStyle : vertFillBarStyle;
@@ -223,7 +226,11 @@ function FunnelBarData({
               ? 'justify-center items-start pt-1'
               : 'justify-end items-center pr-1',
           )}
-          style={fillBarStyle}
+          style={{
+            ...fillBarStyle,
+            cursor: focusStage ? 'pointer' : undefined,
+          }}
+          onClick={() => focusStage?.(index! - 1, !!isComp)}
         >
           <div className="color-white flex items-center font-medium leading-3">
             {data.completedPercentageTotal}%
@@ -231,8 +238,11 @@ function FunnelBarData({
         </div>
         <div
           style={emptyBarStyle}
-          onClick={() => focusStage?.(index! - 1, !!isComp)}
-          className="hover:opacity-70"
+          // as a click on the previous step: reached it, never did this one
+          onClick={
+            skippable ? () => focusStage?.(index! - 2, !!isComp) : undefined
+          }
+          className={skippable ? 'hover:opacity-70' : undefined}
         />
       </div>
       <div className={cn('flex justify-between', isComp ? 'opacity-60' : '')}>
