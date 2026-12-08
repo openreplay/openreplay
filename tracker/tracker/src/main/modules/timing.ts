@@ -4,8 +4,7 @@ import { isURL, getTimeOrigin } from '../utils.js'
 import { ResourceTiming, PageLoadTiming, PageRenderTiming, WebVitals } from '../app/messages.gen.js'
 import { onCLS, onINP, onLCP, onTTFB, type Metric } from 'web-vitals'
 import { defaultUrlSanitizer } from './viewport.js'
-// not in network-proxy's main entry as of 1.3.3
-import { tryFilterUrl } from '@openreplay/network-proxy/dist/sanitizers.js'
+import { tryFilterUrl } from '@openreplay/network-proxy'
 
 // query params as the same request's NetworkRequest masks them, plus the page URL rule (hash too)
 const defaultResourceSanitizer = (url: string) => defaultUrlSanitizer(tryFilterUrl(url))
