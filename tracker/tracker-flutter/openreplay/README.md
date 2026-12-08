@@ -58,6 +58,9 @@ hatched, matching the iOS SDK.
 ORSanitizedView(child: TextField(decoration: ...))
 ```
 
+Text inside a sanitized region is also kept out of touch labels: a tap there is
+labelled `View`, or with the `viewName` of an `ORTrackedView` around it.
+
 Platform views (WebView, maps, camera preview) are covered with a placeholder
 by default: they render in native layers that Flutter cannot read back, so they
 would otherwise appear blank. Set `maskPlatformViews: false` to opt out.
