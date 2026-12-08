@@ -401,10 +401,7 @@ describe('ConditionsManager', () => {
       { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
-      {
-        name: 'Unknown session',
-        filters: [f('CLICK'), f('userDeviceType', { isEvent: false, value: ['mobile'] })],
-      },
+      { name: 'Unknown session', filters: [f('CLICK'), f('issue', { isEvent: false, value: ['crash'] })] },
       {
         name: 'Other country',
         filters: [f('CLICK'), f('userCountry', { isEvent: false, value: ['DE'] })],
@@ -433,17 +430,28 @@ describe('ConditionsManager', () => {
         expect(names).not.toContain(dropped)
       }
       expect(names).toContain('US syntax errors')
-      expect(appMock.debug.warn).toHaveBeenCalledWith(expect.stringContaining('"userDeviceType"'))
+      expect(appMock.debug.warn).toHaveBeenCalledWith(expect.stringContaining('"issue"'))
     })
 
-    test('UTM and referrer gate a set from the landing page, the user id once it matches', async () => {
+    test('session values from the page and the user agent gate a set, the user id once it matches', async () => {
       history.replaceState(null, '', '/?utm_source=newsletter')
       jest.spyOn(document, 'referrer', 'get').mockReturnValue('https://www.google.com/')
+      const chrome =
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.109 Safari/537.36'
+      jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(chrome)
+      jest.spyOn(navigator, 'appVersion', 'get').mockReturnValue(chrome.slice(8))
       const session = (name: string, value: string[], operator = 'is') =>
         f(name, { isEvent: false, operator, value })
       globalThis.fetch = respond([
         { name: 'Newsletter clicks', captureRate: 100, filters: [f('CLICK'), session('utmSource', ['newsletter'])] },
         { name: 'Spring campaign', captureRate: 100, filters: [f('CLICK'), session('utmCampaign', ['spring'])] },
+        // userOS 'Mac OS X' from the start answer
+        { name: 'Mobile clicks', captureRate: 100, filters: [f('CLICK'), session('userDeviceType', ['mobile'])] },
+        {
+          name: 'Chrome 120 on desktop',
+          captureRate: 100,
+          filters: [f('CLICK'), session('userDeviceType', ['desktop']), session('userBrowserVersion', ['120.0.6099'])],
+        },
         {
           name: 'VIP errors',
           captureRate: 100,
@@ -453,7 +461,7 @@ describe('ConditionsManager', () => {
       const m = make()
       await m.fetchConditions('1', 't')
       history.replaceState(null, '', '/')
-      expect(m.conditions.map((c) => c.name)).toEqual(['Newsletter clicks', 'VIP errors'])
+      expect(m.conditions.map((c) => c.name)).toEqual(['Newsletter clicks', 'Chrome 120 on desktop', 'VIP errors'])
 
       const error = [Type.JSException, 'Error', 'x', '[]', '{}']
       m.processMessage(error)

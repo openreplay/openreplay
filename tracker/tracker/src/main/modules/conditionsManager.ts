@@ -1,6 +1,7 @@
 import Message, { NetworkRequest, Type } from '../../common/messages.gen.js'
 import App, { StartOptions } from '../app/index.js'
 import type { UserInfo } from '../app/session.js'
+import { uaParse } from './analytics/utils.js'
 
 export interface IFeatureFlag {
   key: string
@@ -439,6 +440,21 @@ const passes = (test: SessionTest, value: unknown) => {
   return !!operator && operator(value, test.value)
 }
 
+// the backend's device type follows the OS family it parsed (uaparser.go)
+const DESKTOP_OS = ['Chrome OS', 'Fedora', 'FreeBSD', 'Linux', 'Mac OS X', 'NetBSD', 'Ubuntu', 'Windows']
+const MOBILE_OS = ['Android', 'BlackBerry OS', 'BlackBerry Tablet OS', 'iOS', 'Windows Phone']
+const deviceType = (os: string) =>
+  DESKTOP_OS.includes(os) ? 'desktop' : MOBILE_OS.includes(os) ? 'mobile' : 'other'
+
+/** major.minor.patch, as the backend stores it */
+const browserVersion = () => {
+  try {
+    return uaParse(window).browserVersion.split('.').slice(0, 3).join('.') || undefined
+  } catch (e) {
+    return undefined
+  }
+}
+
 /** session filters known when the conditions load: the doNotRecord start answer and the landing page */
 const knownSessionValues = (app: App): Record<string, string | undefined> => {
   const info: Partial<UserInfo> = app.session.userInfo ?? {}
@@ -451,6 +467,8 @@ const knownSessionValues = (app: App): Record<string, string | undefined> => {
     userOs: info.userOS,
     userBrowser: info.userBrowser,
     userDevice: info.userDevice,
+    userDeviceType: info.userOS ? deviceType(info.userOS) : undefined,
+    userBrowserVersion: browserVersion(),
     utmSource: param('utm_source'),
     utmMedium: param('utm_medium'),
     utmCampaign: param('utm_campaign'),
