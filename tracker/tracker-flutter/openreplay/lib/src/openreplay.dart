@@ -101,7 +101,15 @@ class OpenReplay with WidgetsBindingObserver {
         trackerVersion: kTrackerVersion,
         doNotRecord: false,
       );
-      if (session == null) return;
+      if (session == null) {
+        // No new session - a sampling miss, a rejected key, or no network
+        // after every retry. The old token is gone, so nothing captured from
+        // here on could be delivered and no further 401 would ask for another
+        // restart. Shut down, which is where a failed start() leaves things.
+        DebugUtils.error('could not restart the session, recording stopped');
+        await stop();
+        return;
+      }
       _session = session;
       _applySettings(session);
       await MessageCollector.shared.start();
