@@ -173,15 +173,18 @@ describe('Batcher', () => {
     expect(options.method).toBe('POST')
     expect(options.headers.Authorization).toBe('Bearer test-token')
 
+    // same envelope as a flush: the backend only reads body.data
     const body = JSON.parse(options.body)
     expect(body).toEqual({
-      [categories.events]: [
-        {
-          name: 'instant',
-          payload: { v: 42 },
-          timestamp: 10,
-        },
-      ],
+      data: {
+        [categories.events]: [
+          {
+            name: 'instant',
+            payload: { v: 42 },
+            timestamp: 10,
+          },
+        ],
+      },
     })
 
     const batches = batcher.getBatches()
@@ -201,20 +204,6 @@ describe('Batcher', () => {
     expect(body.data[categories.events]).toEqual([{ name: 'instant', payload: { v: 1 }, timestamp: 1 }])
   })
 
-  test('appends to the same key are not squashed into one value', () => {
-    batcher.addEvent(makePeopleEvent('append_property', 1, { tags: 'a' }, 'u1'))
-    batcher.addEvent(makePeopleEvent('append_property', 2, { tags: 'b' }, 'u1'))
-    batcher.addEvent(makePeopleEvent('append_unique_property', 3, { tags: 'c' }, 'u1'))
-    batcher.addEvent(makePeopleEvent('append_unique_property', 4, { tags: 'd' }, 'u1'))
-
-    expect(batcher.getBatches().data[categories.people]).toEqual([
-      { type: 'append_property', user_id: 'u1', timestamp: 1, payload: { tags: 'a' } },
-      { type: 'append_property', user_id: 'u1', timestamp: 2, payload: { tags: 'b' } },
-      { type: 'append_unique_property', user_id: 'u1', timestamp: 3, payload: { tags: 'c' } },
-      { type: 'append_unique_property', user_id: 'u1', timestamp: 4, payload: { tags: 'd' } },
-    ])
-  })
-
   test('squashing does not move a mutation ahead of a different one on the same key', () => {
     batcher.addEvent(makePeopleEvent('set_property', 1, { plan: 'free', count: 1 }, 'u1'))
     batcher.addEvent(makePeopleEvent('increment_property', 2, { count: 2 }, 'u1'))
@@ -232,14 +221,12 @@ describe('Batcher', () => {
   test('squashing still merges past mutations on other keys or users', () => {
     batcher.addEvent(makePeopleEvent('set_property', 1, { plan: 'free' }, 'u1'))
     batcher.addEvent(makePeopleEvent('increment_property', 2, { count: 2 }, 'u1'))
-    batcher.addEvent(makePeopleEvent('append_property', 3, { tags: 'a' }, 'u1'))
     batcher.addEvent(makePeopleEvent('set_property', 4, { plan: 'x' }, 'u2'))
     batcher.addEvent(makePeopleEvent('set_property', 5, { plan: 'pro' }, 'u1'))
 
     expect(batcher.getBatches().data[categories.people]).toEqual([
       { type: 'set_property', user_id: 'u1', timestamp: 5, payload: { plan: 'pro' } },
       { type: 'increment_property', user_id: 'u1', timestamp: 2, payload: { count: 2 } },
-      { type: 'append_property', user_id: 'u1', timestamp: 3, payload: { tags: 'a' } },
       { type: 'set_property', user_id: 'u2', timestamp: 4, payload: { plan: 'x' } },
     ])
   })
@@ -343,7 +330,7 @@ describe('Batcher', () => {
     ])
   })
 
-  test('401 token expired stops a non-standalone batcher', async () => {
+  test('401 token expired pauses a non-standalone batcher and keeps the events for the restart', async () => {
     batcher = new Batcher(backendUrl, getToken, init, false)
     fetchMock.mockResolvedValueOnce({
       ok: false,
@@ -359,8 +346,15 @@ describe('Batcher', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     batcher.addEvent(makeEventsEvent('later', 2, {}))
+    batcher.sendImmediately(makeEventsEvent('now', 3, {}))
     batcher.flush()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    batcher.restart()
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(body.data[categories.events].map((e) => e.name).sort()).toEqual(['evt', 'later', 'now'])
   })
 
   test('401 token expired re-inits in standalone mode', async () => {

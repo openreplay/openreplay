@@ -1,5 +1,6 @@
 // @ts-nocheck
 import ConditionsManager from '../main/modules/conditionsManager'
+import App from '../main/app/index.js'
 import { describe, expect, jest, afterEach, beforeEach, test } from '@jest/globals'
 
 const Type = {
@@ -177,6 +178,16 @@ describe('ConditionsManager', () => {
       ]).processMessage(click)
       expect(appMock.start).not.toHaveBeenCalled()
     })
+
+    test('a negated operator needs every field to pass', () => {
+      make([{ type: 'click', operator: 'isNot', value: ['clickLabel'], name: 'cl' }]).processMessage(
+        click,
+      )
+      make([
+        { type: 'click', operator: 'notContains', value: ['selector'], name: 'cl' },
+      ]).processMessage(click)
+      expect(appMock.start).not.toHaveBeenCalled()
+    })
   })
 
   describe('visited url', () => {
@@ -331,8 +342,8 @@ describe('ConditionsManager', () => {
       jest.useFakeTimers()
       let perfNow = 0
       jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
-      const m = make()
-      m.processDuration(5000, 'long')
+      const m = make([{ type: 'session_duration', value: [5000], name: 'long' }])
+      m.startDurations()
 
       perfNow = 4000
       jest.advanceTimersByTime(3000)
@@ -344,16 +355,160 @@ describe('ConditionsManager', () => {
       expect(m.durationInts).toEqual([])
     })
 
-    test('interval is cleared on stop', () => {
-      jest.useFakeTimers()
-      jest.spyOn(performance, 'now').mockImplementation(() => 0)
-      const m = make()
-      m.processDuration(5000, 'long')
-      m.processDuration(9000, 'longer')
-      expect(m.durationInts).toHaveLength(2)
-      stopCallbacks.forEach((cb) => cb())
-      expect(m.durationInts).toEqual([])
-      expect(jest.getTimerCount()).toBe(0)
+  })
+
+  // the shape /v1/web/conditions returns: filters re-marshalled by the backend's model.Filter
+  describe('current filter model', () => {
+    const f = (name: string, extra: any = {}) => ({
+      name,
+      operator: 'is',
+      value: [],
+      propertyOrder: 'and',
+      isEvent: true,
+      autoCaptured: true,
+      dataType: 'string',
+      filters: [],
+      isAction: false,
+      isSegment: false,
+      ...extra,
     })
+    const prop = (name: string, operator: string, value: string[]) =>
+      f(name, { operator, value, isEvent: false, autoCaptured: false })
+    const sets = [
+      { name: 'Buy click', filters: [f('CLICK', { filters: [prop('label', 'is', ['Buy'])] })] },
+      {
+        name: 'API errors',
+        filters: [
+          f('REQUEST', {
+            filters: [prop('status', '>=', ['500']), prop('url_path', 'startsWith', ['/api/'])],
+          }),
+        ],
+      },
+      { name: 'Checkout page', filters: [f('LOCATION', { filters: [prop('url_path', 'is', ['/checkout'])] })] },
+      { name: 'Type errors', filters: [f('ERROR', { filters: [prop('name', 'is', ['TypeError'])] })] },
+      {
+        name: 'Pro signup',
+        filters: [f('signup', { autoCaptured: false, filters: [prop('plan', 'is', ['pro'])] })],
+      },
+      { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
+      { name: 'Unsupported', filters: [f('INPUT'), f('userCountry', { isEvent: false, value: ['US'] })] },
+    ].map((c) => ({ ...c, captureRate: 100 }))
+
+    const fetched = async () => {
+      globalThis.fetch = respond(sets)
+      const m = make()
+      await m.fetchConditions('1', 't')
+      return m
+    }
+
+    test('maps the events and the duration it can watch, and drops the rest', async () => {
+      const m = await fetched()
+      expect(m.conditions.map((c) => c.name)).toEqual([
+        'Buy click',
+        'API errors',
+        'Checkout page',
+        'Type errors',
+        'Pro signup',
+        'Long',
+      ])
+    })
+
+    test.each([
+      ['Buy click', [Type.MouseClick, 1, 0, 'Buy', 'button.buy']],
+      [null, [Type.MouseClick, 1, 0, 'Cancel', 'Buy']],
+      ['API errors', netMsg('GET', 'https://x.io/api/users?q=1', 502)],
+      [null, netMsg('GET', 'https://x.io/static/app.js', 502)],
+      [null, netMsg('GET', 'https://x.io/api/users', 404)],
+      ['Checkout page', [Type.SetPageLocation, 'https://shop.io/checkout?step=2', '', 0]],
+      ['Type errors', [Type.JSException, 'TypeError', 'x is undefined', '[]', '{}']],
+      [null, [Type.JSException, 'RangeError', 'TypeError', '[]', '{}']],
+      ['Pro signup', [Type.CustomEvent, 'signup', '{"plan":"pro"}']],
+      [null, [Type.CustomEvent, 'signup', '{"plan":"free"}']],
+      [null, [Type.CustomEvent, 'plan', '{"plan":"pro"}']],
+    ])('triggers %s', async (expected, message) => {
+      const m = await fetched()
+      m.processMessage(message)
+      if (expected) expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, expected)
+      else expect(appMock.start).not.toHaveBeenCalled()
+      m.clearDurations()
+    })
+
+    test('the duration filter arms a timer in ms', async () => {
+      jest.useFakeTimers()
+      let perfNow = 0
+      jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
+      const m = await fetched()
+      perfNow = 60001
+      jest.advanceTimersByTime(1000)
+      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'Long')
+      expect(m.durationInts).toEqual([])
+    })
+  })
+})
+
+describe('conditional cold start', () => {
+  let app: any
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    ;(global as any).IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    window.fetch = jest.fn(async (url: string) => ({
+      status: 200,
+      json: async () =>
+        url.includes('/v1/web/conditions/')
+          ? {
+              conditions: [
+                {
+                  name: 'Long',
+                  captureRate: 100,
+                  filters: [{ name: 'duration', isEvent: false, operator: '>=', value: ['45000'] }],
+                },
+              ],
+            }
+          : url.includes('/tags')
+            ? { tags: [] }
+            : { token: 'tok', projectID: '1' },
+      text: async () => '',
+    })) as any
+    app = new App(
+      'key',
+      undefined,
+      { ingestPoint: 'https://ingest.test', __debug_report_edp: null } as any,
+      () => {},
+      false,
+    ) as any
+    app.worker = { postMessage() {}, terminate() {} }
+    jest.spyOn(app.observer, 'observe').mockImplementation(() => {})
+    jest.spyOn(app.ticker, 'start').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    app.stop()
+    jest.clearAllTimers()
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  test('listeners and duration timers survive the 30s buffer cycle', async () => {
+    let perfNow = 0
+    jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
+    const clicks = jest.fn()
+    app.attachEventListener(document, 'click', clicks, false)
+    const start = jest.spyOn(app, 'start').mockImplementation(async () => ({ success: true }))
+
+    await app.coldStart({}, true)
+    perfNow = 31000
+    await jest.advanceTimersByTimeAsync(31000)
+
+    document.dispatchEvent(new MouseEvent('click'))
+    expect(clicks).toHaveBeenCalledTimes(1)
+
+    perfNow = 46000
+    await jest.advanceTimersByTimeAsync(15000)
+    expect(start).toHaveBeenCalledWith({}, undefined, 'Long')
   })
 })

@@ -1,7 +1,5 @@
 import { categories, mutationTypes } from './types'
 
-const appendTypes = [mutationTypes.appendProperty, mutationTypes.appendUniqueProperty]
-
 interface PeopleEvent {
   type: string
   user_id?: string
@@ -57,7 +55,7 @@ class Batcher {
   }
 
   sendImmediately(event: any) {
-    this.sendBatch({ [event.category]: [event.data] }, false, () =>
+    this.sendBatch({ data: { [event.category]: [event.data] } }, false, () =>
       this.requeue({ [event.category]: [event.data] }),
     )
   }
@@ -101,10 +99,7 @@ class Batcher {
 
     for (let i = 0; i < events.length; i++) {
       const event = events[i]
-      // appends to the same key can't be merged into one object without losing values
-      const eventKey = appendTypes.includes(event.type)
-        ? `${event.type}|${i}`
-        : `${event.type}|${event.user_id ?? ''}`
+      const eventKey = `${event.type}|${event.user_id ?? ''}`
       const prevIndex = indexByType.get(eventKey)
       // merging moves this mutation back to where the earlier one was queued, so skip it
       // when something queued in between touches the same keys (set, increment, set)
@@ -201,7 +196,9 @@ class Batcher {
           if (response.status === 401) {
             const body = await response.json().catch(() => null)
             if (!this.standalone && body?.error === 'token expired') {
-              this.stop()
+              // the tracker restarts with a new session token and calls restart()
+              onTerminalFailure?.()
+              this.stop(false)
               return
             }
             if (attempts < this.retryLimit) {
@@ -283,7 +280,7 @@ class Batcher {
   }
 
   private requeue(snapshot: Record<string, any[]>) {
-    if (this.stopped) {
+    if (this.discarded) {
       return
     }
     // Put the failed events back at the front, ahead of anything queued since,
@@ -298,8 +295,8 @@ class Batcher {
     ]
   }
 
-  stop() {
-    this.flush()
+  stop(flush = true) {
+    if (flush) this.flush()
     if (this.intervalId) {
       clearInterval(this.intervalId)
       this.intervalId = null

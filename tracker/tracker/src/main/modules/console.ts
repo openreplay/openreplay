@@ -20,7 +20,12 @@ function printString(arg: any): string {
   if (Array.isArray(arg)) {
     return `Array(${arg.length})`
   }
-  return String(arg)
+  try {
+    return String(arg)
+  } catch {
+    // no toString to call, e.g. Object.create(null)
+    return Object.prototype.toString.call(arg)
+  }
 }
 
 function printFloat(arg: any): string {
@@ -132,6 +137,8 @@ export default function (app: App, opts: Partial<Options>): void {
     const makeHandler = (level: string) => ({
       apply: function (target: Console['log'], thisArg: typeof this, argumentsList: unknown[]) {
         Reflect.apply(target, ctx, argumentsList)
+        // a passing assertion prints nothing
+        if (level === 'assert' && argumentsList[0]) return
         n = n + 1
         if (n > options.consoleThrottling) {
           return

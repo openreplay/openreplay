@@ -292,3 +292,44 @@ describe('crossdomain child frames follow the level of their iframe on the paren
     )
   })
 })
+
+describe('stopping a crossdomain parent', () => {
+  const POLL = 'hello-how-are-you-im-under-the-water-please-help-me'
+  const KILL = 'stop tracker inside frame'
+
+  beforeEach(() => {
+    ;(global as any).IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    ;(global as any).Worker = class {
+      postMessage() {}
+      terminate() {}
+      addEventListener() {}
+    }
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  test('children that keep polling get the kill stop() queued', () => {
+    const app = makeApp({ enabled: true })
+    const source = childWindow()
+    const poll = () =>
+      app.crossDomainIframeListener({
+        source,
+        origin: 'https://child.example',
+        data: { line: POLL, context: 'c' },
+      })
+    app.trackedFrames = ['c']
+    poll()
+    app.activityState = 2 // Active
+
+    app.stop()
+    poll()
+
+    expect(source.postMessage).toHaveBeenCalledWith({ line: KILL }, 'https://child.example')
+  })
+})

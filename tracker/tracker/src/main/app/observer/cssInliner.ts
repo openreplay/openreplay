@@ -1,5 +1,12 @@
 import { isSameAsset, sanitizeCapture, type CaptureSanitizer } from '../captureSanitizer.js'
+import { MASK_NODE } from '../nodes/idSeq.js'
+// node ids of the text nodes that carry plain CSS; 99M is outside the top frame's block
 let fakeIdHolder = 1000000 * 99;
+
+/** a crossdomain child takes the top of its own node id block instead */
+export function setFakeTextIDBase(blockStart: number): void {
+  fakeIdHolder = blockStart + MASK_NODE - (1 << 20)
+}
 
 export function inlineRemoteCss(
   node: HTMLLinkElement,
@@ -16,7 +23,8 @@ export function inlineRemoteCss(
   const isStale = () => capture !== undefined && node.getAttribute('href') !== capture.original
   if (isStale()) return
   const sourceUrl = node.href
-  let cssBaseHref = baseHref
+  // fetched text keeps url()s relative to the stylesheet (text read from node.sheet is made absolute)
+  let cssBaseHref = sourceUrl || baseHref
   if (capture) {
     // the page's copy is read only when the approved URL is the same file; the tracker fetches no other URL
     if (!capture.href || !isSameAsset(capture.original, capture.href, node.baseURI)) return

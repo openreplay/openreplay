@@ -134,7 +134,7 @@ Product analytics event (batched; `send_immediately` skips the batch).
 
 ### `analytics: Analytics | null`
 - `analytics.identify(userId)`, `analytics.reset()` (call on logout)
-- `analytics.people.setProperties(propsOrName, value?)`, `.setPropertiesOnce(props)`, `.increment(key, n)`, `.appendValues(key, value)`, `.appendUniqueValues(key, value)`, `.deleteUser()`
+- `analytics.people.setProperties(propsOrName, value?)`, `.setPropertiesOnce(props)`, `.increment(key, n)`, `.deleteUser()`; `.appendValues` / `.appendUniqueValues` (and `append` / `union`) are deprecated aliases of `setProperties(key, value)` and overwrite the property
 - `analytics.events.setProperty(propsOrName, value?)` (super property sent with every event), `.setPropertiesOnce(...)`, `.unsetProperties(names)`
 
 ### `setAnalyticsToken(token: string): void` / `getAnalyticsToken(): string | undefined`
@@ -215,7 +215,7 @@ Passed to `configure()` / `new Tracker()`. All optional except `projectKey`.
 | `domSanitizer` | `(node: Element) => SanitizeLevel` | Per-element masking rule. |
 | `randomizeMaskLength` | `false` | Stars don't match the length of what they hide: masked text keeps a random share of them (none to all, spaces kept), masked inputs drop up to a third. The count depends only on the length and a random key kept in `localStorage` (removed by `discard()`), so repeats show the same stars. `<select>` values and their options keep exact lengths, so the replay still shows the chosen option. |
 | `urls` | `{ urlSanitizer?, titleSanitizer?, replaceHashSymbol? }` | Rewrite recorded page URLs/titles (strip tokens, PII). |
-| `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. |
+| `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. By default, the page-URL sanitizer masks sensitive query parameters (`token`, `password`, `jwt`, ...). |
 | `captureSanitizer` | `(data: CaptureData) => string \| null` | Rewrite or drop attributes, resource URLs, CSS and fonts after masking, see [`captureSanitizer`](#capturesanitizer-option). Turns off canvas and cross-domain iframe capture. |
 | `excludedResourceUrls` | `string[]` | Skip resource timings for these URLs. |
 | `customAttributes` | `string[]` | Attributes (e.g. `'data-testid'`) to prefer in click selectors and input labels. |

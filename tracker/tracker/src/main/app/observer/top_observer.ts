@@ -219,6 +219,7 @@ export default class TopObserver extends Observer {
           //TODO: more explicit logic
         ) {
           this.contextsSet.add(currentWin)
+          this.patchFrameShadow(currentWin as Window & typeof globalThis)
           // @ts-ignore https://github.com/microsoft/TypeScript/issues/41684
           this.contextCallbacks.forEach((cb) => cb(currentWin))
         }
@@ -252,6 +253,20 @@ export default class TopObserver extends Observer {
     this.clearSubtreeRegistration(root)
   }
 
+  private observing = false
+  /** a same-origin iframe has its own Element.prototype; patched once per context, idle while stopped */
+  private patchFrameShadow(win: Window & typeof globalThis) {
+    const proto = win.Element?.prototype
+    const native = proto?.attachShadow
+    if (!proto || proto === Element.prototype || !native) return
+    const observer = this
+    proto.attachShadow = function (this: Element, init: ShadowRootInit) {
+      const shadow = native.call(this, init)
+      if (observer.observing) observer.handleShadowRoot(shadow)
+      return shadow
+    }
+  }
+
   private shadowRootObservers: Map<ShadowRoot, ShadowRootObserver> = new Map()
   private handleShadowRoot(shRoot: ShadowRoot) {
     this.shadowRootObservers.forEach((obs, root) => {
@@ -274,6 +289,7 @@ export default class TopObserver extends Observer {
   observe(): void {
     // Protection from several subsequent calls?
     initUntaintedDom()
+    this.observing = true
 
     const observer = this
     Element.prototype.attachShadow = function () {
@@ -325,6 +341,7 @@ export default class TopObserver extends Observer {
     level = SanitizeLevel.Plain,
   ) {
     initUntaintedDom()
+    this.observing = true
     const observer = this
     Element.prototype.attachShadow = function () {
       // eslint-disable-next-line
@@ -350,6 +367,7 @@ export default class TopObserver extends Observer {
     this.colorSchemeMQL = null
     this.colorSchemeListener = null
     this.iframeOffsets.clear()
+    this.observing = false
     Element.prototype.attachShadow = attachShadowNativeFn
     this.iframeObserversArr.forEach((observer) => observer.disconnect())
     this.iframeObserversArr = []

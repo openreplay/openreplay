@@ -9,16 +9,17 @@ export interface IFeatureFlag {
 }
 
 interface Filter {
-  filters: {
-    operator: string
-    value: string[]
-    type: string
-    source?: string
-  }[]
   operator: string
   value: string[]
-  type: string
+  filters?: Filter[]
+  /** legacy shape, from EE backends before the filter rework */
+  type?: string
   source?: string
+  /** current shape: an event (or session filter) by name, its properties as nested filters */
+  name?: string
+  isEvent?: boolean
+  autoCaptured?: boolean
+  propertyOrder?: string
 }
 
 interface ApiResponse {
@@ -51,14 +52,15 @@ export default class ConditionsManager {
       const { conditions } = (await r.json()) as { conditions: ApiResponse[] }
       const mappedConditions: Condition[] = []
       conditions.forEach((c) => {
-        const filters = c.filters
-        filters.forEach((filter) => {
+        c.filters?.forEach((filter) => {
           let cond: Condition | undefined
-          if (filter.type === 'fetch') {
+          if (filter.type === undefined) {
+            cond = mapFilter(filter)
+          } else if (filter.type === 'fetch') {
             cond = {
               type: 'network_request',
-              subConditions: filter.filters
-                .map((f) => this.createConditionFromFilter(f as unknown as Filter))
+              subConditions: (filter.filters ?? [])
+                .map((f) => this.createConditionFromFilter(f))
                 .filter(Boolean) as unknown as SubCondition[],
               name: c.name,
             }
@@ -66,14 +68,12 @@ export default class ConditionsManager {
             cond = this.createConditionFromFilter(filter)
           }
           if (cond) {
-            if (cond.type === 'session_duration') {
-              this.processDuration(cond.value[0], c.name)
-            }
             mappedConditions.push({ ...cond, name: c.name })
           }
         })
       })
       this.conditions = mappedConditions
+      this.startDurations()
     } catch (e) {
       this.app.debug.error('Critical: cannot fetch start conditions')
     }
@@ -102,22 +102,33 @@ export default class ConditionsManager {
     switch (message[0]) {
       case Type.JSException:
         // name, message, payload
-        return this.check('exception', [message[1], message[2], message[3]])
+        this.check('exception', [message[1], message[2], message[3]])
+        return this.checkEvent('exception', () => ({
+          name: message[1],
+          message: message[2],
+          payload: message[3],
+        }))
       case Type.CustomEvent:
         // name, payload
-        return this.check('custom_event', [message[1], message[2]])
+        this.check('custom_event', [message[1], message[2]])
+        return this.checkEvent('custom_event', () => parsePayload(message[2]), message[1])
       case Type.MouseClick:
         // label, selector
-        return this.check('click', [message[3], message[4]])
+        this.check('click', [message[3], message[4]])
+        return this.checkEvent('click', () => ({ label: message[3], selector: message[4] }))
       case Type.SetPageLocation: {
-        let pathname = message[1]
-        try {
-          pathname = new URL(message[1]).pathname
-        } catch (e) {}
-        return this.check('visited_url', [pathname])
+        const fields = urlFields(message[1])
+        this.check('visited_url', [fields.url_path])
+        return this.checkEvent('visited_url', () => fields)
       }
       case Type.NetworkRequest:
-        return this.networkRequest(message)
+        this.networkRequest(message)
+        return this.checkEvent('network_request', () => ({
+          ...urlFields(message[3]),
+          method: message[2],
+          status: message[6],
+          duration: message[8],
+        }))
     }
   }
 
@@ -128,37 +139,59 @@ export default class ConditionsManager {
     )
   }
 
-  /** triggers every condition of this type whose operator matches one of the values */
+  /**
+   * Legacy conditions match against several fields at once (a click's label and selector):
+   * a positive operator needs one field to match, a negated one needs all of them to.
+   */
   private check(type: Condition['type'], values: unknown[]) {
     for (const cond of this.conditions) {
       if (cond.type !== type) continue
       const { operator: op, value } = cond as CommonCondition
       const operator = operators[op] as (a: unknown, b: unknown) => boolean
-      if (operator && values.some((v) => operator(v, value))) {
+      if (!operator) continue
+      const test = (v: unknown) => operator(v, value)
+      if (NEGATED.has(op) ? values.every(test) : values.some(test)) {
         this.trigger(cond.name)
       }
     }
   }
 
-  durationInts: Array<ReturnType<typeof setInterval>> = []
-
-  private clearDurationInt(int: ReturnType<typeof setInterval>) {
-    clearInterval(int)
-    this.durationInts = this.durationInts.filter((i) => i !== int)
+  private checkEvent(
+    kind: EventCondition['kind'],
+    getFields: () => Record<string, unknown>,
+    eventName?: string,
+  ) {
+    let fields: Record<string, unknown> | undefined
+    for (const cond of this.conditions) {
+      if (cond.type !== 'event' || cond.kind !== kind) continue
+      if (cond.event !== undefined && cond.event !== eventName) continue
+      fields ??= getFields()
+      if (matchProps(cond, fields)) this.trigger(cond.name)
+    }
   }
 
-  processDuration(durationMs: number, condName: string) {
-    // Track each interval independently: with more than one duration condition a
-    // single shared field would leak every interval but the last, and the timer
-    // would keep firing after it triggered.
-    const int = setInterval(() => {
-      if (performance.now() > durationMs) {
-        this.clearDurationInt(int)
-        this.trigger(condName)
-      }
-    }, 1000)
-    this.durationInts.push(int)
-    this.app.attachStopCallback(() => this.clearDurationInt(int))
+  durationInts: Array<ReturnType<typeof setInterval>> = []
+
+  /** (re)armed on every start callback: a cold-start cycle stops and starts the tracker */
+  startDurations() {
+    this.clearDurations()
+    if (this.hasStarted) return
+    for (const cond of this.conditions) {
+      if (cond.type !== 'session_duration') continue
+      const durationMs = Number(cond.value[0])
+      const int = setInterval(() => {
+        if (performance.now() > durationMs) {
+          this.clearDurations()
+          this.trigger(cond.name)
+        }
+      }, 1000)
+      this.durationInts.push(int)
+    }
+  }
+
+  clearDurations() {
+    this.durationInts.forEach(clearInterval)
+    this.durationInts = []
   }
 
   networkRequest(message: NetworkRequest) {
@@ -222,12 +255,23 @@ type NetworkRequestCondition = {
   subConditions: SubCondition[]
   name: string
 }
+/** an event condition from the current filter model; props are checked on named fields */
+type EventCondition = {
+  type: 'event'
+  kind: 'click' | 'visited_url' | 'network_request' | 'exception' | 'custom_event'
+  /** custom event name */
+  event?: string
+  props: { key: string; operator: string; value: string[] }[]
+  anyProp: boolean
+  name: string
+}
 type Condition =
   | CommonCondition
   | ExceptionCondition
   | FeatureFlagCondition
   | SessionDurationCondition
   | NetworkRequestCondition
+  | EventCondition
 
 const str = (v: unknown) => (v == null ? '' : String(v))
 const list = (t: unknown): unknown[] => (Array.isArray(t) ? t : [t])
@@ -256,6 +300,8 @@ const operators = {
   lessThan: (val: unknown, target: unknown) => Number(val) < num(target),
 }
 
+const NEGATED = new Set<string>(['isNot', 'notContains'])
+
 const REQUEST_FIELDS = { method: 2, url: 3, status: 6, duration: 8 } as const
 
 const OP_MAP: Record<string, string> = {
@@ -266,6 +312,13 @@ const OP_MAP: Record<string, string> = {
   '\u003d': 'is',
   '\u003c=': 'lessOrEqual',
   '\u003e=': 'greaterOrEqual',
+  selectorIs: 'is',
+  selectorIsAny: 'isAny',
+  selectorIsNot: 'isNot',
+  selectorContains: 'contains',
+  selectorNotContains: 'notContains',
+  selectorStartsWith: 'startsWith',
+  selectorEndsWith: 'endsWith',
 }
 
 // filter type -> [condition type, network request key, operator needs mapping]
@@ -296,10 +349,71 @@ const mapCondition = (condition: Filter): Condition => {
       key: '',
     }
   } else {
-    const t = own(CONDITION_TYPES, type)
+    const t = own(CONDITION_TYPES, type ?? '')
     con = t
       ? { type: t[0], operator: t[2] ? own(OP_MAP, operator) : operator, value, key: t[1] }
       : { type: '', operator: '', value, key: '' }
   }
   return con as unknown as Condition
+}
+
+// dashboard event names the tracker can watch; custom events are matched by their own name
+const EVENT_KINDS: Record<string, EventCondition['kind']> = {
+  CLICK: 'click',
+  LOCATION: 'visited_url',
+  REQUEST: 'network_request',
+  ERROR: 'exception',
+}
+
+const mapFilter = (filter: Filter): Condition | undefined => {
+  if (!filter.name) return
+  if (!filter.isEvent) {
+    // a session filter; only the duration can be watched from the page
+    if (filter.name !== 'duration' || filter.operator === '<' || filter.operator === '<=') return
+    const durationMs = Number(filter.value?.[0])
+    if (!(durationMs > 0)) return
+    return { type: 'session_duration', value: [durationMs], name: '' }
+  }
+  const kind = own(EVENT_KINDS, filter.name) ?? (filter.autoCaptured ? undefined : 'custom_event')
+  if (!kind) return
+  return {
+    type: 'event',
+    kind,
+    event: kind === 'custom_event' ? filter.name : undefined,
+    props: (filter.filters ?? []).map((p) => ({
+      key: p.name ?? '',
+      operator: own(OP_MAP, p.operator) ?? p.operator,
+      value: p.value ?? [],
+    })),
+    anyProp: filter.propertyOrder === 'or',
+    name: '',
+  }
+}
+
+const matchProps = (cond: EventCondition, fields: Record<string, unknown>) => {
+  const props = cond.props.filter((p) => p.operator !== 'isAny')
+  if (!props.length) return true
+  const test = (p: EventCondition['props'][number]) => {
+    const operator = own(operators, p.operator) as ((a: unknown, b: unknown) => boolean) | undefined
+    return !!operator && operator(fields[p.key], p.value)
+  }
+  return cond.anyProp ? props.some(test) : props.every(test)
+}
+
+const urlFields = (url: string) => {
+  try {
+    const u = new URL(url)
+    return { url, url_host: u.host, url_path: u.pathname }
+  } catch (e) {
+    return { url, url_host: '', url_path: url }
+  }
+}
+
+const parsePayload = (payload: string): Record<string, unknown> => {
+  try {
+    const parsed = JSON.parse(payload)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch (e) {
+    return {}
+  }
 }

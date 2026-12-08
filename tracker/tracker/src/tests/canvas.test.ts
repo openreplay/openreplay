@@ -69,6 +69,17 @@ describe('CanvasRecorder', () => {
       expect(appMock.nodes.attachNodeCallback).toHaveBeenCalledWith(canvasRecorder.captureCanvas)
       expect(appMock.attachResanitizeCallback).toHaveBeenCalledWith(canvasRecorder.resanitizeCanvas)
     })
+
+    test('a restart scans again but keeps one set of callbacks', () => {
+      jest.useFakeTimers()
+      canvasRecorder.startTracking()
+      jest.advanceTimersByTime(125)
+      canvasRecorder.startTracking()
+      jest.advanceTimersByTime(125)
+      expect(appMock.nodes.scanTree).toHaveBeenCalledTimes(2)
+      expect(appMock.nodes.attachNodeCallback).toHaveBeenCalledTimes(1)
+      expect(appMock.attachResanitizeCallback).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('captureCanvas', () => {

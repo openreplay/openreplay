@@ -188,73 +188,26 @@ describe('People', () => {
     )
   })
 
-  test('appendValues turns a scalar into an array and sends the appended value', () => {
+  test('deprecated append/union calls send set_property and warn once per method', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     people.identify('u1')
     batcher.addEvent.mockClear()
-    people.ownProperties = { tags: 'tag1' }
 
-    people.appendValues('tags', 'tag2')
-    people.appendValues('tags', 'tag3')
+    people.appendValues('tags', 'a')
+    people.appendValues('tags', 'b')
+    people.union('plan', 'pro')
 
-    expect(people.ownProperties.tags).toEqual(['tag1', 'tag2', 'tag3'])
-    expect(sentData()).toEqual([
-      { type: mutationTypes.appendProperty, user_id: 'u1', payload: { tags: 'tag2' }, timestamp: undefined },
-      { type: mutationTypes.appendProperty, user_id: 'u1', payload: { tags: 'tag3' }, timestamp: undefined },
+    expect(people.ownProperties).toEqual({ tags: 'b', plan: 'pro' })
+    expect(sentData().map((d) => [d.type, d.payload])).toEqual([
+      [mutationTypes.setProperty, { tags: 'a' }],
+      [mutationTypes.setProperty, { tags: 'b' }],
+      [mutationTypes.setProperty, { plan: 'pro' }],
     ])
-  })
-
-  test('appendValues leaves unknown and default-key properties alone but still sends', () => {
-    people.appendValues('missing', 'value')
-    people.ownProperties = { reserved: 'keep' }
-    people.appendValues('reserved', 'new')
-
-    expect(people.ownProperties).toEqual({ reserved: 'keep' })
-    expect(sentData().map((d) => d.payload)).toEqual([{ missing: 'value' }, { reserved: 'new' }])
-  })
-
-  test('appendUniqueValues sends only an append_unique event and updates the local array', () => {
-    people.ownProperties = { tags: ['tag1', 'tag2'] }
-
-    people.appendUniqueValues('tags', 'tag3')
-
-    expect(people.ownProperties.tags).toEqual(['tag1', 'tag2', 'tag3'])
-    expect(sentData()).toEqual([
-      {
-        type: mutationTypes.appendUniqueProperty,
-        user_id: null,
-        payload: { tags: 'tag3' },
-        timestamp: undefined,
-      },
+    expect(warn.mock.calls.map((c) => c[0].match(/people\.(\w+)\(\)/)[1])).toEqual([
+      'appendValues',
+      'union',
     ])
-  })
-
-  test('appendUniqueValues does not duplicate a known value locally', () => {
-    people.ownProperties = { tags: ['tag1', 'tag2'], tag: 'tag1' }
-
-    people.appendUniqueValues('tags', 'tag2')
-    people.appendUniqueValues('tag', 'tag1')
-    people.appendUniqueValues('tag', 'tag2')
-
-    expect(people.ownProperties).toEqual({ tags: ['tag1', 'tag2'], tag: ['tag1', 'tag2'] })
-    expect(sentData().map((d) => d.type)).toEqual([
-      mutationTypes.appendUniqueProperty,
-      mutationTypes.appendUniqueProperty,
-      mutationTypes.appendUniqueProperty,
-    ])
-  })
-
-  test('appendUniqueValues still sends when the property is not known locally', () => {
-    people.appendUniqueValues('missing', 'value')
-
-    expect(people.ownProperties.missing).toBeUndefined()
-    expect(sentData()).toEqual([
-      {
-        type: mutationTypes.appendUniqueProperty,
-        user_id: null,
-        payload: { missing: 'value' },
-        timestamp: undefined,
-      },
-    ])
+    warn.mockRestore()
   })
 
   test('increment initializes missing numeric property and adds value', () => {

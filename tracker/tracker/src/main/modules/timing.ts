@@ -3,6 +3,7 @@ import { hasTag } from '../app/guards.js'
 import { isURL, getTimeOrigin } from '../utils.js'
 import { ResourceTiming, PageLoadTiming, PageRenderTiming, WebVitals } from '../app/messages.gen.js'
 import { onCLS, onINP, onLCP, onTTFB, type Metric } from 'web-vitals'
+import { defaultUrlSanitizer } from './viewport.js'
 
 // Inspired by https://github.com/WPO-Foundation/RUM-SpeedIndex/blob/master/src/rum-speedindex.js
 
@@ -139,19 +140,19 @@ export default function (app: App, opts: Partial<Options>): void {
       // Connection reuse case - stalled is time between domain lookup and request start
       stalled = Math.max(0, entry.requestStart - entry.domainLookupEnd)
     }
+    // cross-origin without Timing-Allow-Origin: requestStart and responseStart are 0
     const timings = {
-      queueing: entry.requestStart - entry.fetchStart,
+      queueing: entry.requestStart > 0 ? entry.requestStart - entry.fetchStart : 0,
       dnsLookup: entry.domainLookupEnd - entry.domainLookupStart,
       initialConnection: entry.connectEnd - entry.connectStart,
       ssl: entry.secureConnectionStart > 0 ? entry.connectEnd - entry.secureConnectionStart : 0,
       ttfb: entry.responseStart - entry.requestStart,
-      contentDownload: entry.responseEnd - entry.responseStart,
+      contentDownload: entry.responseStart > 0 ? entry.responseEnd - entry.responseStart : 0,
       total: entry.duration ?? entry.responseEnd - entry.startTime,
       stalled,
     }
-    const entryName = options.resourceNameSanitizer
-      ? options.resourceNameSanitizer(entry.name)
-      : entry.name
+    // the same request's NetworkRequest masks these query params; page URLs do too
+    const entryName = (options.resourceNameSanitizer ?? defaultUrlSanitizer)(entry.name)
 
     const cached: boolean =
       (entry.responseStatus && entry.responseStatus === 304) ||

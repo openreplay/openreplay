@@ -24,6 +24,8 @@ function webAnimations(app: App, options: Options = {}) {
   // animations whose target had no id yet: created right before the node was observed, or
   // already running/finished when tracking (re)started (e.g. an open overlay when an Assist agent joins)
   let pending = new WeakMap<Element, Animation[]>()
+  // the animationstart listener outlives restarts, which renumber the nodes
+  const withListener = new WeakSet<Node>()
 
   function sendResult(anim, el, nodeId) {
     const lastKF = anim.effect?.getKeyframes().at(-1)
@@ -87,7 +89,13 @@ function webAnimations(app: App, options: Options = {}) {
       if (animations.length > 0 && !listening.has(node) && id) {
         listening.add(node)
         scanElement(node, id)
-        node.addEventListener('animationstart', () => scanElement(node, id))
+        if (!withListener.has(node)) {
+          withListener.add(node)
+          node.addEventListener('animationstart', () => {
+            const current = app.nodes.getID(node)
+            if (current !== undefined) scanElement(node, current)
+          })
+        }
       }
     }
   })
