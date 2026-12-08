@@ -1,6 +1,8 @@
 package cards
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +31,26 @@ type CardBase struct {
 	// The db tag makes pgx treat the embedded struct as a single field, so
 	// the card_info JSON column decodes directly into it.
 	CardInfo CardInfo `json:"card_info" db:"card_info"`
+}
+
+// ValidateCardFields checks the fields of a card that depend on each other,
+// with the same rules as the chart payload (model.ValidateMetricFields): a
+// features card counts users and is a scatterPlot or a barChart, and the
+// scatterPlot is only for the features cards.
+// It runs on the creation and the update of a card.
+func ValidateCardFields(sl validator.StructLevel) {
+	in := sl.Current().Interface().(CardBase)
+	if in.MetricType == "features" {
+		if !slices.Contains(model.MetricOfFeatures, in.MetricOf) {
+			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(model.MetricOfFeatures, ",")), "")
+		}
+		if !slices.Contains(model.ViewTypeFeatures, in.ViewType) {
+			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(model.ViewTypeFeatures, ",")), "")
+		}
+	}
+	if in.ViewType == model.ViewTypeScatterPlot && in.MetricType != "features" {
+		sl.ReportError(in.ViewType, "ViewType", "viewType", "features_only", "")
+	}
 }
 
 type CardInfo struct {
