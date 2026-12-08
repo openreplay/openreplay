@@ -275,6 +275,19 @@ function FunnelWidget({
                   <span className="m-fn__fill" style={size(share)}>
                     {inside && <span className="m-fn__inside">{share}%</span>}
                   </span>
+                  {index > 0 && (
+                    <span
+                      className="m-fn__skip"
+                      title={t(
+                        '{{n}} {{unit}} did not reach this step · {{pct}}%',
+                        {
+                          n: fmt(s.droppedCount),
+                          unit,
+                          pct: s.droppedPercentage,
+                        },
+                      )}
+                    />
+                  )}
                 </span>
                 {horizontal && parts.length ? (
                   <SubColumns parts={parts} scale={scale} topN={topN} />
@@ -329,7 +342,15 @@ function FunnelWidget({
                     type="button"
                     className="m-fn__stage-btn"
                     aria-label={aria}
-                    onClick={() => focusStage(index)}
+                    // a step's skipped part drills as its previous step does:
+                    // reached that one, never did this one
+                    onClick={(e) =>
+                      focusStage(
+                        (e.target as Element).closest('.m-fn__skip')
+                          ? index - 1
+                          : index,
+                      )
+                    }
                   >
                     {body}
                   </button>
