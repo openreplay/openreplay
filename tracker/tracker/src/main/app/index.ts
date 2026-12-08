@@ -948,7 +948,7 @@ export default class App {
     }
     if (!this.active()) {
       // stop() queued a kill for the children; they only get it in reply to a poll
-      if (data.line === proto.polling && this.pollingQueue.order[0] === proto.killIframe) {
+      if (data.line === proto.polling && this.pollingQueue[proto.killIframe]) {
         this.sendNextCommand(event, data.context)
       }
       return
@@ -1142,6 +1142,17 @@ export default class App {
   }
   private readonly addCommand = (cmd: string) => {
     this.pruneStaleFrames()
+    // a child ends in the state of the parent's last start or stop: a command still queued
+    // from before (stop, start, stop, start between two polls) would undo the newer one
+    this.pollingQueue.order = this.pollingQueue.order.filter((queued: string) => {
+      if (queued === cmd) return true
+      this.pollingQueue[queued] = this.pollingQueue[queued].filter(
+        (ctx: string) => !this.trackedFrames.includes(ctx),
+      )
+      if (this.pollingQueue[queued].length) return true
+      delete this.pollingQueue[queued]
+      return false
+    })
     if (this.pollingQueue[cmd]) {
       this.pollingQueue[cmd] = Array.from(
         new Set([...this.pollingQueue[cmd], ...this.trackedFrames]),
