@@ -34,6 +34,9 @@ export default class ConditionsManager {
   conditions: Condition[] = []
   hasStarted = false
 
+  /** the landing page: an SPA may drop the campaign params while the conditions load */
+  private readonly landing = { search: location.search, referrer: document.referrer }
+
   constructor(
     private readonly app: App,
     private readonly startParams: StartOptions,
@@ -53,7 +56,7 @@ export default class ConditionsManager {
       })
       const { conditions } = (await r.json()) as { conditions: ApiResponse[] }
       const mappedConditions: Condition[] = []
-      const known = knownSessionValues(this.app)
+      const known = knownSessionValues(this.app, this.landing)
       conditions.forEach((c) => {
         if (c.filters?.length && c.filters.every((f) => f.type === undefined)) {
           const set = mapSet(c.filters, known)
@@ -85,8 +88,9 @@ export default class ConditionsManager {
           }
         })
       })
+      // duration timers are armed once buffering starts (coldStart), so one can't start
+      // recording that the first buffer cycle would stop
       this.conditions = mappedConditions
-      this.startDurations()
     } catch (e) {
       this.app.debug.error('Critical: cannot fetch start conditions')
     }
@@ -312,6 +316,17 @@ const eq = (val: unknown, t: unknown) => {
   return str(val) === str(t)
 }
 
+const blank = (v: unknown) => v == null || str(v) === ''
+const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : blank(v) ? [] : [v])
+const regex = (val: unknown, target: unknown) =>
+  list(target).some((t) => {
+    try {
+      return new RegExp(str(t)).test(str(val))
+    } catch (e) {
+      return false
+    }
+  })
+
 const operators = {
   is: (val: unknown, target: unknown) => list(target).some((t) => eq(val, t)),
   isAny: () => true,
@@ -326,6 +341,23 @@ const operators = {
   greaterOrEqual: (val: unknown, target: unknown) => Number(val) >= num(target),
   lessOrEqual: (val: unknown, target: unknown) => Number(val) <= num(target),
   lessThan: (val: unknown, target: unknown) => Number(val) < num(target),
+  regex,
+  isTrue: (val: unknown) => val === true || str(val) === 'true',
+  isFalse: (val: unknown) => val === false || str(val) === 'false',
+  isBlank: (val: unknown) => blank(val),
+  isNotBlank: (val: unknown) => !blank(val),
+  hasAny: (val: unknown, target: unknown) =>
+    list(target).some((t) => items(val).some((v) => eq(v, t))),
+  hasAll: (val: unknown, target: unknown) =>
+    list(target).every((t) => items(val).some((v) => eq(v, t))),
+  isEmpty: (val: unknown) => items(val).length === 0,
+  isNotEmpty: (val: unknown) => items(val).length > 0,
+  /** a duration range as the dashboard saves it: [min, max] in ms, 0 leaves that side open */
+  between: (val: unknown, target: unknown) => {
+    const [min, max] = list(target).map(Number)
+    const v = Number(val)
+    return (!(min > 0) || v >= min) && (!(max > 0) || v <= max)
+  },
 }
 
 const NEGATED = new Set<string>(['isNot', 'notContains'])
@@ -340,6 +372,7 @@ const OP_MAP: Record<string, string> = {
   '\u003d': 'is',
   '\u003c=': 'lessOrEqual',
   '\u003e=': 'greaterOrEqual',
+  '!=': 'isNot',
   selectorIs: 'is',
   selectorIsAny: 'isAny',
   selectorIsNot: 'isNot',
@@ -396,22 +429,32 @@ const EVENT_KINDS: Record<string, EventCondition['kind']> = {
 const mapFilter = (filter: Filter): Condition | undefined => {
   if (!filter.name) return
   if (!filter.isEvent) {
-    // a session filter; only the duration can be watched from the page
+    // a session filter; only the duration can be watched from the page. It starts recording at
+    // its lower bound: an upper one can't be known when recording starts
     if (filter.name !== 'duration' || filter.operator === '<' || filter.operator === '<=') return
     const durationMs = Number(filter.value?.[0])
     if (!(durationMs > 0)) return
     return { type: 'session_duration', value: [durationMs], name: '' }
   }
-  const kind = own(EVENT_KINDS, filter.name) ?? (filter.autoCaptured ? undefined : 'custom_event')
+  // a custom event may be named CLICK too
+  const kind = filter.autoCaptured ? own(EVENT_KINDS, filter.name) : 'custom_event'
   if (!kind) return
   const fields = own(EVENT_FIELDS, kind)
-  const props = (filter.filters ?? []).map((p) => ({
+  const props = (filter.filters ?? []).map((p) => {
     // the catalog names built-in properties in camelCase (urlPath), the tracker reads url_path
-    key: fields ? toSnake(p.name ?? '') : (p.name ?? ''),
-    operator: own(OP_MAP, p.operator) ?? p.operator,
-    value: p.value ?? [],
-  }))
-  // a property the tracker doesn't read would compare against nothing
+    const key = fields ? toSnake(p.name ?? '') : (p.name ?? '')
+    return {
+      key,
+      // the dashboard edits a request duration as a range: '=' with [min, max]
+      operator:
+        fields && key === 'duration' && p.operator === '='
+          ? 'between'
+          : (own(OP_MAP, p.operator) ?? p.operator),
+      value: p.value ?? [],
+    }
+  })
+  // an operator the tracker can't run, or a property it doesn't read, would never match
+  if (props.some((p) => !own(operators, p.operator))) return
   if (fields && props.some((p) => p.operator !== 'isAny' && !fields.includes(p.key))) return
   return {
     type: 'event',
@@ -456,9 +499,12 @@ const browserVersion = () => {
 }
 
 /** session filters known when the conditions load: the doNotRecord start answer and the landing page */
-const knownSessionValues = (app: App): Record<string, string | undefined> => {
+const knownSessionValues = (
+  app: App,
+  landing: { search: string; referrer: string },
+): Record<string, string | undefined> => {
   const info: Partial<UserInfo> = app.session.userInfo ?? {}
-  const query = new URLSearchParams(location.search)
+  const query = new URLSearchParams(landing.search)
   const param = (key: string) => query.get(key) ?? undefined
   return {
     userCountry: info.userCountry,
@@ -472,7 +518,7 @@ const knownSessionValues = (app: App): Record<string, string | undefined> => {
     utmSource: param('utm_source'),
     utmMedium: param('utm_medium'),
     utmCampaign: param('utm_campaign'),
-    referrer: document.referrer || undefined,
+    referrer: landing.referrer || undefined,
     revId: app.options.revID || undefined,
   }
 }
@@ -499,10 +545,12 @@ const mapSet = (
       value: filter.value ?? [],
     }
     if (!filter.isEvent && LATE_SESSION_FILTERS.has(name)) {
+      if (!own(operators, test.operator)) return { conditions: [], unchecked: name }
       gate.push(test)
       continue
     }
     if (!filter.isEvent && Object.prototype.hasOwnProperty.call(known, name)) {
+      if (!own(operators, test.operator)) return { conditions: [], unchecked: name }
       if (!passes(test, known[name])) return { conditions: [] }
       continue
     }

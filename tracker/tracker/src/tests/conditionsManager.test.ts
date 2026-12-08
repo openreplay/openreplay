@@ -399,7 +399,11 @@ describe('ConditionsManager', () => {
         filters: [f('signup', { autoCaptured: false, filters: [prop('plan', 'is', ['pro'])] })],
       },
       { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
+      { name: 'Slow API', filters: [f('REQUEST', { filters: [prop('duration', '=', ['1000', '5000'])] })] },
+      { name: 'Order page', filters: [f('LOCATION', { filters: [prop('urlPath', 'regex', ['^/orders/\\d+$'])] })] },
+      { name: 'Custom CLICK', filters: [f('CLICK', { autoCaptured: false })] },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
+      { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'before', ['x'])] })] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
       { name: 'Unknown session', filters: [f('CLICK'), f('issue', { isEvent: false, value: ['crash'] })] },
       {
@@ -426,7 +430,7 @@ describe('ConditionsManager', () => {
     test('a set with a filter it cannot check, or that this session fails, is dropped whole', async () => {
       const m = await fetched()
       const names = m.conditions.map((c) => c.name)
-      for (const dropped of ['Unsupported', 'Unreadable', 'Unknown session', 'Other country']) {
+      for (const dropped of ['Unsupported', 'Unknown operator', 'Unreadable', 'Unknown session', 'Other country']) {
         expect(names).not.toContain(dropped)
       }
       expect(names).toContain('US syntax errors')
@@ -459,8 +463,9 @@ describe('ConditionsManager', () => {
         },
       ])
       const m = make()
-      await m.fetchConditions('1', 't')
+      // the app drops the campaign params while the conditions load
       history.replaceState(null, '', '/')
+      await m.fetchConditions('1', 't')
       expect(m.conditions.map((c) => c.name)).toEqual(['Newsletter clicks', 'Chrome 120 on desktop', 'VIP errors'])
 
       const error = [Type.JSException, 'Error', 'x', '[]', '{}']
@@ -478,6 +483,8 @@ describe('ConditionsManager', () => {
       ])
       const m = make()
       await m.fetchConditions('1', 't')
+      // armed by coldStart once buffering starts
+      m.startDurations()
       jest.advanceTimersByTime(1000)
       expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'From US')
     })
@@ -493,6 +500,11 @@ describe('ConditionsManager', () => {
       ['US syntax errors', [Type.JSException, 'SyntaxError', 'x', '[]', '{}']],
       [null, [Type.JSException, 'RangeError', 'TypeError', '[]', '{}']],
       ['Pro signup', [Type.CustomEvent, 'signup', '{"plan":"pro"}']],
+      ['Slow API', netMsg('GET', 'https://x.io/v2/report', 200, 2000)],
+      [null, netMsg('GET', 'https://x.io/v2/report', 200, 6000)],
+      ['Order page', [Type.SetPageLocation, 'https://shop.io/orders/42', '', 0]],
+      [null, [Type.SetPageLocation, 'https://shop.io/orders/new', '', 0]],
+      ['Custom CLICK', [Type.CustomEvent, 'CLICK', '{}']],
       [null, [Type.CustomEvent, 'signup', '{"plan":"free"}']],
       [null, [Type.CustomEvent, 'plan', '{"plan":"pro"}']],
     ])('triggers %s', async (expected, message) => {
@@ -571,5 +583,34 @@ describe('conditional cold start', () => {
     perfNow = 46000
     await jest.advanceTimersByTimeAsync(15000)
     expect(start).toHaveBeenCalledWith({}, undefined, 'Long')
+  })
+
+  test('a condition starts recording only once buffering has, however long setup takes', async () => {
+    const answers: Record<string, unknown> = {
+      conditions: {
+        conditions: [
+          {
+            name: 'US',
+            captureRate: 100,
+            filters: [{ name: 'userCountry', isEvent: false, operator: 'is', value: ['US'] }],
+          },
+        ],
+      },
+      tags: { tags: [] },
+      start: { token: 'tok', projectID: '1', userCountry: 'US' },
+    }
+    window.fetch = jest.fn((url: string) => {
+      const key = url.includes('/v1/web/conditions/') ? 'conditions' : url.includes('/tags') ? 'tags' : 'start'
+      const json = async () => answers[key]
+      // a slow tags request keeps setup going
+      return new Promise((r) => setTimeout(() => r({ status: 200, json, text: async () => '' }), key === 'tags' ? 2000 : 0))
+    }) as any
+    const start = jest.spyOn(app, 'start').mockImplementation(async () => ({ success: true }))
+
+    void app.coldStart({}, true)
+    await jest.advanceTimersByTimeAsync(1500)
+    expect(start).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(2000)
+    expect(start).toHaveBeenCalledWith({}, undefined, 'US')
   })
 })

@@ -1887,6 +1887,9 @@ export default class App {
     }, 30 * second)
     this.coldInterval = interval
     cycle()
+    // setup ran the start callbacks and the first cycle doesn't, so the duration timers start
+    // here, once there is a buffer for them to start recording from
+    if (conditional) this.conditionsManager?.startDurations()
   }
 
   /** `extra` goes after the common fields, keeping the body's key order */
