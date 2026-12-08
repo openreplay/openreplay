@@ -9,6 +9,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"openreplay/backend/pkg/server/api"
+	"openreplay/backend/pkg/server/tenant"
 	"openreplay/backend/pkg/server/user"
 )
 
@@ -100,11 +101,12 @@ func (t *tracerImpl) logRequest(r *http.Request, bodyBytes []byte, statusCode in
 	if projectID, err := api.GetProject(r); err == nil {
 		requestData.ProjectID = &projectID
 	}
-	userDataRaw := r.Context().Value("userData")
-	if userDataRaw == nil {
+	if userData, ok := r.Context().Value("userData").(*user.User); ok && userData != nil {
+		t.trace(userData, requestData)
+	} else if tenantData, ok := r.Context().Value("tenantData").(*tenant.Tenant); ok && tenantData != nil {
+		t.traceApiKey(tenantData, requestData)
+	} else {
 		return
 	}
-	userData := userDataRaw.(*user.User)
-	t.trace(userData, requestData)
 	t.log.Debug(r.Context(), "request data: %v", requestData)
 }

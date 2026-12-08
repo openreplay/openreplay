@@ -11,8 +11,11 @@ import (
 	"openreplay/backend/pkg/metrics/database"
 	"openreplay/backend/pkg/pool"
 	"openreplay/backend/pkg/server/api"
+	"openreplay/backend/pkg/server/tenant"
 	"openreplay/backend/pkg/server/user"
 )
+
+const apiKeyAuth = "apiKey"
 
 type Tracer interface {
 	Middleware(next http.Handler) http.Handler
@@ -106,6 +109,22 @@ func (t *tracerImpl) trace(user *user.User, data *RequestData) error {
 		Data:     data,
 	}
 	t.saver.Submit(trace)
+	return nil
+}
+
+func (t *tracerImpl) traceApiKey(tenant *tenant.Tenant, data *RequestData) error {
+	switch {
+	case tenant == nil:
+		return errors.New("tenant is required")
+	case data == nil:
+		return errors.New("request is required")
+	}
+	auth := apiKeyAuth
+	t.saver.Submit(&Task{
+		TenantID: uint64(tenant.TenantID),
+		Auth:     &auth,
+		Data:     data,
+	})
 	return nil
 }
 
