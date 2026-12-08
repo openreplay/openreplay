@@ -21,8 +21,10 @@ import 'sanitized.dart';
 ///
 /// The iOS SDK polls a timer regardless of what is on screen. Flutter does not
 /// need to: an idle UI schedules no frames, so the post-frame callback simply
-/// does not fire and a static screen costs nothing. A slow heartbeat provides
-/// a floor so long-lived sessions still get periodic frames.
+/// does not fire and a static screen costs nothing. A frame skipped by the
+/// throttle is picked up by a one-shot timer when the interval ends, and a
+/// slow heartbeat provides a floor so long-lived sessions still get periodic
+/// frames.
 class ScreenshotManager {
   ScreenshotManager._();
   static final ScreenshotManager shared = ScreenshotManager._();
@@ -52,6 +54,7 @@ class ScreenshotManager {
   Timer? _heartbeatTimer;
   Timer? _flushTimer;
   Timer? _bufferTimer;
+  Timer? _trailingTimer;
   bool _running = false;
   bool _capturing = false;
 
@@ -97,6 +100,8 @@ class ScreenshotManager {
     _flushTimer = null;
     _bufferTimer?.cancel();
     _bufferTimer = null;
+    _trailingTimer?.cancel();
+    _trailingTimer = null;
     await sendFrames();
   }
 
@@ -124,6 +129,8 @@ class ScreenshotManager {
     _flushTimer = null;
     _bufferTimer?.cancel();
     _bufferTimer = null;
+    _trailingTimer?.cancel();
+    _trailingTimer = null;
     _frames.clear();
     _framesBackup.clear();
     _previousHash = null;
@@ -150,11 +157,32 @@ class ScreenshotManager {
     });
   }
 
+  /// Looks again once the throttle interval is over.
+  ///
+  /// A frame that lands inside the interval is skipped, and if the UI then
+  /// goes idle no post-frame callback comes back for it: the recording would
+  /// keep showing the screen from before the change until the heartbeat.
+  void _scheduleTrailingCapture(int delayMs) {
+    _trailingTimer ??= Timer(Duration(milliseconds: delayMs), () async {
+      _trailingTimer = null;
+      try {
+        await _capture();
+      } on Object catch (e) {
+        DebugUtils.error('trailing capture failed: $e');
+      }
+    });
+  }
+
   Future<void> _capture() async {
-    if (!_running || _capturing) return;
+    if (!_running) return;
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastCaptureMs < _settings.captureRate.inMilliseconds) return;
+    final rate = _settings.captureRate.inMilliseconds;
+    final sinceLast = now - _lastCaptureMs;
+    if (_capturing || sinceLast < rate) {
+      _scheduleTrailingCapture(sinceLast < rate ? rate - sinceLast : rate);
+      return;
+    }
 
     final boundary = boundaryKey?.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary) {
