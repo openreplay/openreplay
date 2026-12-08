@@ -22,6 +22,7 @@ interface Filter {
   isEvent?: boolean
   autoCaptured?: boolean
   propertyOrder?: string
+  dataType?: string
 }
 
 interface ApiResponse {
@@ -318,14 +319,73 @@ const eq = (val: unknown, t: unknown) => {
 
 const blank = (v: unknown) => v == null || str(v) === ''
 const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : blank(v) ? [] : [v])
-const regex = (val: unknown, target: unknown) =>
-  list(target).some((t) => {
-    try {
-      return new RegExp(str(t)).test(str(val))
-    } catch (e) {
-      return false
+
+/**
+ * A quantified group with a quantifier inside, like (a+)+, can backtrack for minutes, and
+ * patterns come from the dashboard but run on the visitor's main thread.
+ */
+const nestedQuantifier = (pattern: string) => {
+  const isQuantifier = (c: string | undefined) => c === '*' || c === '+' || c === '{'
+  const open: boolean[] = []
+  let quantified = false
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]
+    if (c === '\\') {
+      i++
+    } else if (c === '[') {
+      for (i++; i < pattern.length && pattern[i] !== ']'; i++) if (pattern[i] === '\\') i++
+    } else if (c === '(') {
+      open.push(quantified)
+      quantified = false
+    } else if (c === ')') {
+      const inner = quantified
+      quantified = (open.pop() ?? false) || inner
+      if (inner && isQuantifier(pattern[i + 1])) return true
+    } else if (isQuantifier(c)) {
+      quantified = true
     }
-  })
+  }
+  return false
+}
+const patterns = new Map<string, RegExp | null>()
+/** null for a pattern that doesn't compile or could hang the page */
+const compile = (pattern: string) => {
+  if (!patterns.has(pattern)) {
+    let re: RegExp | null = null
+    if (!nestedQuantifier(pattern)) {
+      try {
+        re = new RegExp(pattern)
+      } catch (e) {
+        re = null
+      }
+    }
+    patterns.set(pattern, re)
+  }
+  return patterns.get(pattern) ?? null
+}
+// also bounds the polynomial cases a pattern check doesn't catch
+const MAX_REGEX_INPUT = 1000
+const regex = (val: unknown, target: unknown) =>
+  list(target).some((t) => compile(str(t))?.test(str(val).slice(0, MAX_REGEX_INPUT)) ?? false)
+
+/** ms since epoch from a number, a numeric string or a date string; NaN otherwise */
+const time = (v: unknown) => {
+  if (typeof v === 'number') return v
+  const s = str(v).trim()
+  return /^\d+$/.test(s) ? Number(s) : Date.parse(s)
+}
+/** dates as the backend compares them: one value is an instant, two are a range */
+const onDate = (val: unknown, target: unknown) => {
+  const [from, to] = list(target).map(time)
+  const v = time(val)
+  if (Number.isNaN(v)) return false
+  return to === undefined || Number.isNaN(to) ? v === from : v >= from && v <= to
+}
+const compareDate = (test: (v: number, t: number) => boolean) => (val: unknown, target: unknown) => {
+  const v = time(val)
+  const t = time(list(target)[0])
+  return !Number.isNaN(v) && !Number.isNaN(t) && test(v, t)
+}
 
 const operators = {
   is: (val: unknown, target: unknown) => list(target).some((t) => eq(val, t)),
@@ -352,6 +412,12 @@ const operators = {
     list(target).every((t) => items(val).some((v) => eq(v, t))),
   isEmpty: (val: unknown) => items(val).length === 0,
   isNotEmpty: (val: unknown) => items(val).length > 0,
+  onDate,
+  notOnDate: (val: unknown, target: unknown) => !onDate(val, target),
+  before: compareDate((v, t) => v < t),
+  after: compareDate((v, t) => v > t),
+  onOrBefore: compareDate((v, t) => v <= t),
+  onOrAfter: compareDate((v, t) => v >= t),
   /** a duration range as the dashboard saves it: [min, max] in ms, 0 leaves that side open */
   between: (val: unknown, target: unknown) => {
     const [min, max] = list(target).map(Number)
@@ -443,18 +509,10 @@ const mapFilter = (filter: Filter): Condition | undefined => {
   const props = (filter.filters ?? []).map((p) => {
     // the catalog names built-in properties in camelCase (urlPath), the tracker reads url_path
     const key = fields ? toSnake(p.name ?? '') : (p.name ?? '')
-    return {
-      key,
-      // the dashboard edits a request duration as a range: '=' with [min, max]
-      operator:
-        fields && key === 'duration' && p.operator === '='
-          ? 'between'
-          : (own(OP_MAP, p.operator) ?? p.operator),
-      value: p.value ?? [],
-    }
+    return { key, operator: propOperator(p, key, !!fields), value: p.value ?? [] }
   })
-  // an operator the tracker can't run, or a property it doesn't read, would never match
-  if (props.some((p) => !own(operators, p.operator))) return
+  // an operator the tracker can't run, a pattern it won't, or a property it doesn't read
+  if (props.some((p) => !runnable(p))) return
   if (fields && props.some((p) => p.operator !== 'isAny' && !fields.includes(p.key))) return
   return {
     type: 'event',
@@ -465,6 +523,23 @@ const mapFilter = (filter: Filter): Condition | undefined => {
     name: '',
   }
 }
+
+const DATE_TYPES = new Set(['date', 'timestamp', 'datetime'])
+
+const propOperator = (p: Filter, key: string, builtIn: boolean) => {
+  // the dashboard edits a request duration as a range: '=' with [min, max]
+  if (builtIn && key === 'duration' && p.operator === '=') return 'between'
+  // on a date, on/notOn compare days; on an event they are the old is/isNot
+  if (DATE_TYPES.has((p.dataType ?? '').toLowerCase())) {
+    if (p.operator === 'on') return 'onDate'
+    if (p.operator === 'notOn') return 'notOnDate'
+  }
+  return own(OP_MAP, p.operator) ?? p.operator
+}
+
+const runnable = (test: { operator: string; value: string[] }) =>
+  !!own(operators, test.operator) &&
+  (test.operator !== 'regex' || test.value.every((v) => compile(str(v)) !== null))
 
 // the fields processMessage reads for each built-in event
 const EVENT_FIELDS: Record<string, string[]> = {
@@ -545,12 +620,12 @@ const mapSet = (
       value: filter.value ?? [],
     }
     if (!filter.isEvent && LATE_SESSION_FILTERS.has(name)) {
-      if (!own(operators, test.operator)) return { conditions: [], unchecked: name }
+      if (!runnable(test)) return { conditions: [], unchecked: name }
       gate.push(test)
       continue
     }
     if (!filter.isEvent && Object.prototype.hasOwnProperty.call(known, name)) {
-      if (!own(operators, test.operator)) return { conditions: [], unchecked: name }
+      if (!runnable(test)) return { conditions: [], unchecked: name }
       if (!passes(test, known[name])) return { conditions: [] }
       continue
     }

@@ -380,8 +380,8 @@ describe('ConditionsManager', () => {
       isSegment: false,
       ...extra,
     })
-    const prop = (name: string, operator: string, value: string[]) =>
-      f(name, { operator, value, isEvent: false, autoCaptured: false })
+    const prop = (name: string, operator: string, value: string[], extra: any = {}) =>
+      f(name, { operator, value, isEvent: false, autoCaptured: false, ...extra })
     const sets = [
       { name: 'Buy click', filters: [f('CLICK', { filters: [prop('label', 'is', ['Buy'])] })] },
       {
@@ -402,8 +402,23 @@ describe('ConditionsManager', () => {
       { name: 'Slow API', filters: [f('REQUEST', { filters: [prop('duration', '=', ['1000', '5000'])] })] },
       { name: 'Order page', filters: [f('LOCATION', { filters: [prop('urlPath', 'regex', ['^/orders/\\d+$'])] })] },
       { name: 'Custom CLICK', filters: [f('CLICK', { autoCaptured: false })] },
+      {
+        name: 'January renewals',
+        filters: [
+          f('renew', {
+            autoCaptured: false,
+            filters: [
+              prop('renews_on', 'on', [String(Date.UTC(2027, 0, 1)), String(Date.UTC(2027, 0, 31))], {
+                dataType: 'date',
+              }),
+            ],
+          }),
+        ],
+      },
+      // could backtrack for minutes on the visitor's page
+      { name: 'Unsafe regex', filters: [f('LOCATION', { filters: [prop('url', 'regex', ['(a+)+$'])] })] },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
-      { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'before', ['x'])] })] },
+      { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'soundsLike', ['x'])] })] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
       { name: 'Unknown session', filters: [f('CLICK'), f('issue', { isEvent: false, value: ['crash'] })] },
       {
@@ -430,7 +445,7 @@ describe('ConditionsManager', () => {
     test('a set with a filter it cannot check, or that this session fails, is dropped whole', async () => {
       const m = await fetched()
       const names = m.conditions.map((c) => c.name)
-      for (const dropped of ['Unsupported', 'Unknown operator', 'Unreadable', 'Unknown session', 'Other country']) {
+      for (const dropped of ['Unsupported', 'Unknown operator', 'Unsafe regex', 'Unreadable', 'Unknown session', 'Other country']) {
         expect(names).not.toContain(dropped)
       }
       expect(names).toContain('US syntax errors')
@@ -505,6 +520,8 @@ describe('ConditionsManager', () => {
       ['Order page', [Type.SetPageLocation, 'https://shop.io/orders/42', '', 0]],
       [null, [Type.SetPageLocation, 'https://shop.io/orders/new', '', 0]],
       ['Custom CLICK', [Type.CustomEvent, 'CLICK', '{}']],
+      ['January renewals', [Type.CustomEvent, 'renew', '{"renews_on":"2027-01-15"}']],
+      [null, [Type.CustomEvent, 'renew', '{"renews_on":"2027-03-01"}']],
       [null, [Type.CustomEvent, 'signup', '{"plan":"free"}']],
       [null, [Type.CustomEvent, 'plan', '{"plan":"pro"}']],
     ])('triggers %s', async (expected, message) => {
