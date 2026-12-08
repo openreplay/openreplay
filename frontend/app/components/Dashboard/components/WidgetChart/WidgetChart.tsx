@@ -24,11 +24,8 @@ import {
   WEBVITALS,
 } from 'App/constants/card';
 import { useStore } from 'App/mstore';
+import type { FeatureUsageItem } from 'App/mstore/types/featureUsage';
 import FilterItem from 'App/mstore/types/filterItem';
-import type {
-  FeatureKind,
-  FeatureUsageItem,
-} from 'App/mstore/types/featureUsage';
 import { addDays } from 'App/mstore/types/retention';
 import { debounce } from 'App/utils';
 import {
@@ -356,7 +353,13 @@ function WidgetChart(props: Props) {
         : {};
     const payload = isSaved
       ? { ...metricParams, density, ...retention }
-      : { ...params, ...timestmaps, ..._metric.toJson(), density, ...retention };
+      : {
+          ...params,
+          ...timestmaps,
+          ..._metric.toJson(),
+          density,
+          ...retention,
+        };
     const requestPeriod = drawnPeriod;
     // both the dependency effect and the page effect call loadPage on mount;
     // the debounce used to collapse them, the key does it now
@@ -467,44 +470,24 @@ function WidgetChart(props: Props) {
     props.onDatum?.();
   };
 
-  // a custom event the catalogue lacks has no filter: no drill, or the list
-  // would show sessions without it under its name
-  const canDrillFeature = (f: FeatureUsageItem) =>
-    f.kind !== 'event' ||
+  // a tag deleted since, or a catalogue not loaded yet, has no filter
+  const featureFilter = (f: FeatureUsageItem) =>
     filterStore
       .getCurrentProjectFilters()
-      .some((c: any) => c.isEvent && !c.autoCaptured && c.name === f.name);
-  // a page by its path, a click by its label: the event's default property
-  const featureFilters = async (f: FeatureUsageItem) => {
-    if (f.kind === 'event') {
-      return [filterStore.findEvent({ name: f.name, autoCaptured: false })];
-    }
-    const event = filterStore.findEvent({
-      name: f.kind === 'page' ? FilterKey.LOCATION : FilterKey.CLICK,
-      autoCaptured: true,
-    });
-    const properties = await filterStore
-      .getEventFilters(event.id!)
-      .catch(() => []);
-    const where = properties.find((p) => p.defaultProperty);
-    if (!where) return null;
-    event.filters = [
-      new FilterItem({ ...where, operator: 'is', value: [f.name] }),
-    ];
-    return [event];
-  };
-  const onFeatureDrill = async (f: FeatureUsageItem) => {
-    if (!canDrillFeature(f)) return;
-    const filters = await featureFilters(f);
-    if (!filters) return;
-    dashboardStore.setDrillDatum({ key: f.name, label: f.name });
-    drillDownFilter.merge({ filters, page: 1, ...drawnWindow() });
+      .find(
+        (c: any) =>
+          c.category === 'features' && String(c.id) === String(f.tagId),
+      );
+  const onFeatureDrill = (f: FeatureUsageItem) => {
+    const found = featureFilter(f);
+    if (!found) return;
+    const event = new FilterItem({ ...found, filters: [] });
+    filterStore.checkDefaultSubfilters(event);
+    event.filters = (event.filters ?? []).map((sf: any) => new FilterItem(sf));
+    dashboardStore.setDrillDatum({ key: String(f.tagId), label: f.name });
+    drillDownFilter.merge({ filters: [event], page: 1, ...drawnWindow() });
     metricStore.setDrillDown(true);
     props.onDatum?.();
-  };
-  const setFeatureKinds = (kinds: FeatureKind[]) => {
-    _metric.update({ metricValue: kinds });
-    _metric.updateKey('hasChanged', true);
   };
 
   const onJourneyClick = (filters: any) => {
@@ -523,9 +506,7 @@ function WidgetChart(props: Props) {
 
     if (metricType === FUNNEL) {
       if (viewType === 'table') {
-        return (
-          <FunnelTable metric={_metric} data={data} compData={compData} />
-        );
+        return <FunnelTable metric={_metric} data={data} compData={compData} />;
       }
       if (viewType === 'metric') {
         const values: {
@@ -545,11 +526,7 @@ function WidgetChart(props: Props) {
         ];
 
         return (
-          <BugNumChart
-            values={values}
-            hideLegend
-            label={t('Conversion')}
-          />
+          <BugNumChart values={values} hideLegend label={t('Conversion')} />
         );
       }
 
@@ -766,9 +743,7 @@ function WidgetChart(props: Props) {
     }
 
     if (metricType === INSIGHTS) {
-      return (
-        <InsightsCard data={data} inGrid={!props.isPreview} />
-      );
+      return <InsightsCard data={data} inGrid={!props.isPreview} />;
     }
 
     if (metricType === USER_PATH && data) {
@@ -826,12 +801,10 @@ function WidgetChart(props: Props) {
       return (
         <FeatureUsageChart
           features={data.featureUsage.features}
-          view={viewType === 'intensity' ? 'intensity' : 'scatter'}
-          kinds={_metric.metricValue}
-          onKinds={props.isPreview ? setFeatureKinds : undefined}
+          view={viewType === 'barChart' ? 'intensity' : 'scatter'}
           inGrid={!props.isPreview}
           onDrill={onFeatureDrill}
-          canDrill={canDrillFeature}
+          canDrill={(f) => !!featureFilter(f)}
           selected={dashboardStore.drillDatum?.key}
         />
       );

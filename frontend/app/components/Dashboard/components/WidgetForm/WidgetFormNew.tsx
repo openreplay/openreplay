@@ -25,7 +25,6 @@ import {
 } from 'App/constants/card';
 import { issueCategories } from 'App/constants/filterOptions';
 import { useStore } from 'App/mstore';
-import { FEATURE_KINDS, type FeatureKind } from 'App/mstore/types/featureUsage';
 import type { Filter } from 'App/mstore/types/filterConstants';
 import FilterItem from 'App/mstore/types/filterItem';
 import BreakdownFilter from 'Components/Dashboard/components/BreakdownFilter/BreakdownFilter';
@@ -123,9 +122,10 @@ const FilterSection = observer(
     const isInsights = metric.metricType === INSIGHTS;
     const isPathAnalysis = metric.metricType === USER_PATH;
     const isWebVitals = metric.metricType === WEBVITALS;
+    const isRetention = metric.metricType === RETENTION;
     const isFeatureUsage = metric.metricType === FEATURE_USAGE;
     // who is counted: the users, filtered, never a sequence of events
-    const isPeople = metric.metricType === RETENTION || isFeatureUsage;
+    const isPeople = isRetention || isFeatureUsage;
     const canAddSeries = metric.series.length < 3;
 
     const isSingleSeries = checkIsSingleSeries(metric);
@@ -155,9 +155,11 @@ const FilterSection = observer(
       ? t('Add the first step')
       : isHeatMap || isWebVitals
         ? t('Add the page')
-        : isPeople
-          ? t('Filter the users')
-          : t('Add an event or filter');
+        : isFeatureUsage
+          ? t('Pick features, or keep them all')
+          : isRetention
+            ? t('Filter the users')
+            : t('Add an event or filter');
     const heading = isFunnel
       ? t('Steps')
       : isHeatMap || isWebVitals
@@ -168,10 +170,7 @@ const FilterSection = observer(
     const breakdown = supportsBreakdown(metric);
     return (
       <div className="m-defs">
-        <div
-          className={`m-defs__groups${breakdown || isFeatureUsage ? ' has-two' : ''}${isFeatureUsage ? ' has-lead' : ''}`}
-        >
-          {isFeatureUsage ? <FeatureKindsGroup metric={metric} /> : null}
+        <div className={`m-defs__groups${breakdown ? ' has-two' : ''}`}>
           <section
             className="m-defs__group"
             aria-label={isSingleSeries ? heading : t('Series')}
@@ -258,36 +257,6 @@ const FilterSection = observer(
     );
   },
 );
-
-/** Which kinds of feature are ranked; the chart's legend switches the same. */
-const FeatureKindsGroup = observer(({ metric }: { metric: any }) => {
-  const { t } = useTranslation();
-  const labels: Record<FeatureKind, string> = {
-    page: t('Pages'),
-    click: t('Clicks'),
-    event: t('Custom events'),
-  };
-  return (
-    <section className="m-defs__group" aria-label={t('Features')}>
-      <h4 className="m-defs__head">{t('Features')}</h4>
-      <MultiSelect<FeatureKind>
-        className="m-jrny__fit w-auto max-w-full"
-        value={metric.metricValue || []}
-        onChange={(kinds) => {
-          // never none: an empty pick is every kind
-          const next = kinds.length
-            ? FEATURE_KINDS.filter((k) => kinds.includes(k))
-            : [...FEATURE_KINDS];
-          metric.update({ metricValue: next });
-          metric.updateKey('hasChanged', true);
-        }}
-        ariaLabel={t('Which features are ranked')}
-        allLabel={t('Pages, clicks and custom events')}
-        options={FEATURE_KINDS.map((k) => ({ value: k, label: labels[k] }))}
-      />
-    </section>
-  );
-});
 
 const JOURNEY_EVENTS = [FilterKey.LOCATION, FilterKey.CLICK, FilterKey.INPUT];
 

@@ -230,12 +230,12 @@ const VIEW_TYPES = (
   ],
   [FEATURE_USAGE]: [
     {
-      value: 'scatter',
+      value: 'scatterPlot',
       label: t('Popularity and frequency'),
       icon: <ChartScatter />,
     },
     {
-      value: 'intensity',
+      value: 'barChart',
       label: t('Intensity of usage'),
       icon: <ChartColumn />,
     },

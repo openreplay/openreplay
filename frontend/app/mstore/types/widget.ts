@@ -1,8 +1,5 @@
 import Period, { LAST_24_HOURS } from 'Types/app/period';
-import {
-  fillTimeseriesGaps,
-  getChartFormatter,
-} from 'Types/dashboard/helper';
+import { fillTimeseriesGaps, getChartFormatter } from 'Types/dashboard/helper';
 import { FilterKey } from 'Types/filter/filterType';
 import { DateTime } from 'luxon';
 import { makeAutoObservable, observable, runInAction } from 'mobx';
@@ -46,7 +43,7 @@ import {
 import { ErrorInfo } from '../types/error';
 import Funnel from '../types/funnel';
 import Issue from '../types/issue';
-import FeatureUsage, { featureKindsOf } from './featureUsage';
+import FeatureUsage from './featureUsage';
 import Filter from './filter';
 import FilterItem from './filterItem';
 import FilterSeries from './filterSeries';
@@ -342,8 +339,8 @@ export default class Widget {
       }
 
       if (this.metricType === FEATURE_USAGE) {
-        this.viewType = json.viewType === 'intensity' ? 'intensity' : 'scatter';
-        this.metricValue = featureKindsOf(json.metricValue) as any;
+        this.viewType =
+          json.viewType === 'barChart' ? 'barChart' : 'scatterPlot';
       }
 
       if (this.metricType === WEBVITALS) {
@@ -427,6 +424,11 @@ export default class Widget {
 
     if (this.metricType === FEATURE_USAGE) {
       data.metricOf = 'userCount';
+      // each tag is counted on its own, never as a sequence
+      data.series = data.series.map((s: any) => ({
+        ...s,
+        filter: { ...s.filter, eventsOrder: 'or' },
+      }));
     }
     return data;
   }
@@ -653,9 +655,7 @@ export default class Widget {
         rows.push({ key, total, children });
       } else if (childObj?.values) {
         // Leaf level
-        const match = childObj.values.find(
-          (v: any) => v.name === valueName,
-        );
+        const match = childObj.values.find((v: any) => v.name === valueName);
         const total = match?.total ?? 0;
         rows.push({ key, total, children: [] });
       }
@@ -736,7 +736,10 @@ export default class Widget {
           days: this.retentionDays,
         });
       } else {
-        _data.featureUsage = new FeatureUsage().fromJSON(data);
+        _data.featureUsage = new FeatureUsage().fromJSON(
+          data,
+          this.series[0]?.name,
+        );
       }
       if (!isComparison) this.setDataValue(_data);
       return _data;

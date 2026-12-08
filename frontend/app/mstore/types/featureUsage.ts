@@ -1,57 +1,57 @@
-export type FeatureKind = 'page' | 'click' | 'event';
-/** in the legend's order */
-export const FEATURE_KINDS: readonly FeatureKind[] = ['page', 'click', 'event'];
 export const TOP_FEATURES = 10;
 
-export const featureKindsOf = (value: unknown): FeatureKind[] => {
-  const picked = Array.isArray(value)
-    ? FEATURE_KINDS.filter((k) => value.includes(k))
-    : [];
-  return picked.length ? picked : [...FEATURE_KINDS];
-};
+const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 
-/** A page, a click or a custom event, and how much the users used it. */
+/** A saved tag, and how much the users used it. */
 export class FeatureUsageItem {
+  tagId = 0;
   name = '';
-  kind: FeatureKind = 'page';
   /** unique users who used it */
   users = 0;
   /** times it was used */
   uses = 0;
-  /** share of the window's unique users who used it, 0..100 */
+  /** share of the window's users who used it, 0..100 */
   popularity = 0;
-  /** its share of all page views, clicks and custom events, 0..100 */
+  /** its share of the uses of every feature, 0..100 */
   frequency = 0;
   /** average uses per person, among the people who used it */
   perUser = 0;
 
-  fromJSON(json: any) {
-    this.name = String(json?.label ?? '');
-    this.kind = FEATURE_KINDS.includes(json?.kind) ? json.kind : 'page';
-    this.users = Number(json?.users) || 0;
-    this.uses = Number(json?.uses) || 0;
-    this.popularity = Number(json?.popularity) || 0;
-    this.frequency = Number(json?.frequency) || 0;
-    this.perUser = Number(json?.perUser) || 0;
+  fromJSON(json: any, totalUsers: number, totalUsage: number) {
+    this.tagId = Number(json?.tagId) || 0;
+    this.name = String(json?.tagName ?? '');
+    this.users = Number(json?.usersCount) || 0;
+    this.uses = Number(json?.usageCount) || 0;
+    this.popularity = pct(this.users, totalUsers);
+    this.frequency = pct(this.uses, totalUsage);
+    this.perUser = this.users ? this.uses / this.users : 0;
     return this;
   }
 }
 
 export default class FeatureUsage {
-  /** unique users in the window */
+  /** users in the window */
   users = 0;
-  /** the top features of the kinds asked for, most popular first */
+  /** uses of every feature in the window */
+  uses = 0;
+  /** the top features, most popular first */
   features: FeatureUsageItem[] = [];
 
-  /** `{ users, items }`; items as the audit report's feature rows */
-  fromJSON(json: any) {
-    this.users = Number(json?.users) || 0;
-    this.features = Array.isArray(json?.items)
-      ? json.items
-          .map((f: any) => new FeatureUsageItem().fromJSON(f))
+  /** `{ series: { [name]: { tags, totalUsers, totalUsage } } }`: the card's one series */
+  fromJSON(json: any, series?: string) {
+    const bySeries = json?.series ?? {};
+    const found =
+      (series ? bySeries[series] : undefined) ?? Object.values(bySeries)[0];
+    this.users = Number(found?.totalUsers) || 0;
+    this.uses = Number(found?.totalUsage) || 0;
+    this.features = Array.isArray(found?.tags)
+      ? found.tags
+          .map((f: any) =>
+            new FeatureUsageItem().fromJSON(f, this.users, this.uses),
+          )
           .sort(
             (a: FeatureUsageItem, b: FeatureUsageItem) =>
-              b.popularity - a.popularity,
+              b.users - a.users || b.uses - a.uses,
           )
           .slice(0, TOP_FEATURES)
       : [];

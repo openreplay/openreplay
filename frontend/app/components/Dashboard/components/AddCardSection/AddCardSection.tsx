@@ -84,7 +84,7 @@ export const tabItems: (t: TFunction) => Record<string, TabItem[]> = (t) => ({
       icon: <Shapes width={16} />,
       title: t('Feature usage'),
       type: FEATURE_USAGE,
-      description: t('Rank the pages, clicks and events people use the most.'),
+      description: t('Rank the features people use the most.'),
     },
   ],
   [CATEGORIES.monitors]: [

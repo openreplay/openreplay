@@ -124,7 +124,7 @@ export const CARD_LIST: (t: TFunction) => CardType[] = (t) => [
     cardType: FEATURE_USAGE,
     metricOf: 'userCount',
     category: CARD_CATEGORIES(t)[0].key,
-    viewType: 'scatter',
+    viewType: 'scatterPlot',
   },
   {
     title: 'Untitled Trend',

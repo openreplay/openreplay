@@ -50,7 +50,6 @@ import {
 } from 'App/constants/card';
 import { copyWithToast } from 'App/lib/use-copy';
 import { useStore } from 'App/mstore';
-import { FEATURE_KINDS } from 'App/mstore/types/featureUsage';
 import Widget from 'App/mstore/types/widget';
 import { dashboardMetricDetails, metricDetails, withSiteId } from 'App/routes';
 import { useHistory, useLeaveGuard, useLocation } from 'App/routing';
@@ -235,10 +234,6 @@ function WidgetView({
 
         if (selectedCard.cardType === WEBVITALS) {
           cardData.series[0].maxEvents = 1;
-        }
-
-        if (selectedCard.cardType === FEATURE_USAGE) {
-          cardData.metricValue = [...FEATURE_KINDS];
         }
 
         // a fresh preset is not an edit: leaving it asks nothing until it is changed
