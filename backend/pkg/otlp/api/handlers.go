@@ -29,6 +29,7 @@ const (
 	tenantIDHeader      = "X-Tenant-Id"
 	retentionDaysHeader = "X-Retention-Days"
 	collectorLogsPath   = "/v1/logs"
+	collectorTracesPath = "/v1/traces"
 	maxConvertedSize    = 16 << 20
 )
 
@@ -43,7 +44,8 @@ type handlersImpl struct {
 	retentionDays string
 	limiter       *projectLimiter
 	failures      *failureLimiter
-	proxy         *httputil.ReverseProxy
+	logsProxy     *httputil.ReverseProxy
+	tracesProxy   *httputil.ReverseProxy
 }
 
 func NewHandlers(cfg *otlpCfg.Config, log logger.Logger, responser api.Responser, projs projects.Projects, keys ingest_keys.Keys) (api.Handlers, error) {
@@ -70,33 +72,47 @@ func NewHandlers(cfg *otlpCfg.Config, log logger.Logger, responser api.Responser
 	if h.failures != nil {
 		go h.failures.runCleanup()
 	}
-	h.proxy = &httputil.ReverseProxy{
+	h.logsProxy = h.newProxy(target, collectorLogsPath)
+	h.tracesProxy = h.newProxy(target, collectorTracesPath)
+	return h, nil
+}
+
+func (h *handlersImpl) newProxy(target *url.URL, path string) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			pr.Out.URL.Path = collectorLogsPath
+			pr.Out.URL.Path = path
 			pr.Out.URL.RawPath = ""
 			pr.Out.Header.Del("Authorization")
 		},
 		ErrorHandler: h.proxyError,
 	}
-	return h, nil
 }
 
 func (h *handlersImpl) GetAll() []*api.Description {
 	return []*api.Description{
 		{Path: "/v1/otlp/v1/logs", Method: "POST", Handler: h.ingestLogs, Permissions: api.NoPermissions, AuditTrail: api.DoNotTrack},
 		{Path: "/v1/otlp/logs/json", Method: "POST", Handler: h.ingestJSONLogs, Permissions: api.NoPermissions, AuditTrail: api.DoNotTrack},
+		{Path: "/v1/otlp/v1/traces", Method: "POST", Handler: h.ingestTraces, Permissions: api.NoPermissions, AuditTrail: api.DoNotTrack},
 	}
 }
 
 func (h *handlersImpl) ingestLogs(w http.ResponseWriter, r *http.Request) {
+	h.ingestOTLP(w, r, h.logsProxy)
+}
+
+func (h *handlersImpl) ingestTraces(w http.ResponseWriter, r *http.Request) {
+	h.ingestOTLP(w, r, h.tracesProxy)
+}
+
+func (h *handlersImpl) ingestOTLP(w http.ResponseWriter, r *http.Request, proxy *httputil.ReverseProxy) {
 	startTime := time.Now()
 	project := h.authorize(w, r, startTime)
 	if project == nil {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, h.bodyLimit)
-	h.forward(w, r, project, startTime)
+	h.forward(w, r, proxy, project, startTime)
 }
 
 func (h *handlersImpl) ingestJSONLogs(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +140,7 @@ func (h *handlersImpl) ingestJSONLogs(w http.ResponseWriter, r *http.Request) {
 	r.TransferEncoding = nil
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Del("Content-Encoding")
-	h.forward(w, r, project, startTime)
+	h.forward(w, r, h.logsProxy, project, startTime)
 }
 
 func readJSONBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, int, error) {
@@ -203,14 +219,14 @@ func (h *handlersImpl) authorize(w http.ResponseWriter, r *http.Request, startTi
 	return project
 }
 
-func (h *handlersImpl) forward(w http.ResponseWriter, r *http.Request, project *projects.Project, startTime time.Time) {
+func (h *handlersImpl) forward(w http.ResponseWriter, r *http.Request, proxy *httputil.ReverseProxy, project *projects.Project, startTime time.Time) {
 	r.Header.Set(projectIDHeader, strconv.FormatUint(uint64(project.ProjectID), 10))
 	r.Header.Del(tenantIDHeader)
 	if project.TenantID > 0 {
 		r.Header.Set(tenantIDHeader, strconv.Itoa(project.TenantID))
 	}
 	r.Header.Set(retentionDaysHeader, h.retentionDays)
-	h.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestStartKey{}, startTime)))
+	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestStartKey{}, startTime)))
 }
 
 func (h *handlersImpl) tooManyRequests(w http.ResponseWriter, r *http.Request, delay time.Duration, err error, startTime time.Time) {

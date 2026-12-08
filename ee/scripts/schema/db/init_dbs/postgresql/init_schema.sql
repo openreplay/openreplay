@@ -1282,7 +1282,7 @@ CREATE TABLE IF NOT EXISTS public.session_integrations
     PRIMARY KEY (session_id, project_id, provider)
 );
 
-CREATE TYPE public.saved_search_scope AS ENUM ('sessions', 'logs');
+CREATE TYPE public.saved_search_scope AS ENUM ('sessions', 'logs', 'traces');
 
 CREATE TABLE IF NOT EXISTS public.saved_searches
 (

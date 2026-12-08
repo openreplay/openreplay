@@ -25,6 +25,7 @@ topics=(
     "quickwit"
     "video-replays"
     "otel-logs"
+    "otel-traces"
 )
 
 touch /tmp/config.txt
