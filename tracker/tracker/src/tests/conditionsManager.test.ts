@@ -417,6 +417,10 @@ describe('ConditionsManager', () => {
       },
       // could backtrack for minutes on the visitor's page
       { name: 'Unsafe regex', filters: [f('LOCATION', { filters: [prop('url', 'regex', ['^(a|aa)+$'])] })] },
+      {
+        name: 'Chained optionals',
+        filters: [f('CLICK', { filters: [prop('label', 'regex', [`${'a?'.repeat(30)}b`])] })],
+      },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
       { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'soundsLike', ['x'])] })] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
@@ -445,7 +449,15 @@ describe('ConditionsManager', () => {
     test('a set with a filter it cannot check, or that this session fails, is dropped whole', async () => {
       const m = await fetched()
       const names = m.conditions.map((c) => c.name)
-      for (const dropped of ['Unsupported', 'Unknown operator', 'Unsafe regex', 'Unreadable', 'Unknown session', 'Other country']) {
+      for (const dropped of [
+        'Unsupported',
+        'Unknown operator',
+        'Unsafe regex',
+        'Chained optionals',
+        'Unreadable',
+        'Unknown session',
+        'Other country',
+      ]) {
         expect(names).not.toContain(dropped)
       }
       expect(names).toContain('US syntax errors')

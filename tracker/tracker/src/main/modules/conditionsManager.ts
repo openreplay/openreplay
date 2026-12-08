@@ -322,30 +322,44 @@ const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : blank(v) ? [] :
 
 /**
  * Dashboard patterns run on the visitor's main thread, in a backtracking engine. Only shapes
- * that stay fast are run: no quantified group (`(a+)+`, `(a|aa)+`, `(a?)+`), no backreference,
- * at most two open-ended quantifiers. A regex condition of another shape is skipped.
+ * that stay fast are run: no quantified group (`(a+)+`, `(a|aa)+`), no backreference, at most
+ * two quantifiers that leave a choice (`?`, `*`, `+`, `{m,n}`; `a?a?a?…` is as slow as a nested
+ * one). A regex condition of another shape is skipped.
  */
-const MAX_OPEN_QUANTIFIERS = 2
+const MAX_QUANTIFIERS = 2
 const safePattern = (pattern: string) => {
-  let open = 0
+  let quantifiers = 0
+  let afterQuantifier = false
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]
+    let quantifier = false
     if (c === '\\') {
       // \1 or \k<name>
       if (/[1-9k]/.test(pattern[i + 1] ?? '')) return false
       i++
     } else if (c === '[') {
       for (i++; i < pattern.length && pattern[i] !== ']'; i++) if (pattern[i] === '\\') i++
+    } else if (c === '(') {
+      // the ? of (?: (?= (?<name> is group syntax
+      if (pattern[i + 1] === '?') i++
     } else if (c === ')') {
-      if ('*+?{'.includes(pattern[i + 1] ?? ' ')) return false
-    } else if (c === '*' || c === '+') {
-      open++
+      if (/[*+?{]/.test(pattern[i + 1] ?? '')) return false
+    } else if (c === '*' || c === '+' || c === '?') {
+      // a ? right after a quantifier only makes it lazy
+      quantifier = !(c === '?' && afterQuantifier)
     } else if (c === '{') {
-      const range = /^\{\d+(,(\d*))?\}/.exec(pattern.slice(i))
-      if (range?.[1] && (range[2] === '' || Number(range[2]) > 10)) open++
+      const range = /^\{\d+(,\d*)?\}/.exec(pattern.slice(i))
+      if (range) {
+        // {n} leaves no choice
+        quantifier = range[1] !== undefined
+        i += range[0].length - 1
+        if (!quantifier) continue
+      }
     }
+    if (quantifier) quantifiers++
+    afterQuantifier = quantifier
   }
-  return open <= MAX_OPEN_QUANTIFIERS
+  return quantifiers <= MAX_QUANTIFIERS
 }
 const patterns = new Map<string, RegExp | null>()
 /** null for a pattern that doesn't compile or could hang the page */
@@ -363,7 +377,7 @@ const compile = (pattern: string) => {
   }
   return patterns.get(pattern) ?? null
 }
-// with two open quantifiers the work grows with the cube of the length; a longer value doesn't
+// with two quantifiers the work grows at most with the cube of the length; a longer value doesn't
 // match (a shortened one could match where the whole one doesn't)
 const MAX_REGEX_INPUT = 300
 const regex = (val: unknown, target: unknown) => {
