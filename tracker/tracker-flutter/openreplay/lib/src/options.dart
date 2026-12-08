@@ -30,6 +30,7 @@ class OROptions {
     this.targetLongEdge = 720,
     this.dedupeFrames = true,
     this.maskPlatformViews = true,
+    this.isBlur = true,
   });
 
   /// Defaults for release builds.
@@ -68,6 +69,12 @@ class OROptions {
   /// without this they appear as blank regions.
   final bool maskPlatformViews;
 
+  /// How `ORSanitizedView` regions are hidden: blurred and hatched (`true`), or
+  /// covered with an opaque box (`false`). Same option as in the iOS SDK.
+  ///
+  /// A blur keeps the outline of what is underneath; the box keeps nothing.
+  final bool isBlur;
+
   OROptions copyWith({bool? screen, bool? analytics}) => OROptions(
         crashes: crashes,
         analytics: analytics ?? this.analytics,
@@ -81,6 +88,7 @@ class OROptions {
         targetLongEdge: targetLongEdge,
         dedupeFrames: dedupeFrames,
         maskPlatformViews: maskPlatformViews,
+        isBlur: isBlur,
       );
 }
 

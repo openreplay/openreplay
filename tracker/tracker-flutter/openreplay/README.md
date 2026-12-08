@@ -52,7 +52,8 @@ ones report no frames support and only events are recorded.
 ## Masking
 
 Wrap anything that must not appear in the replay. The region is blurred and
-hatched, matching the iOS SDK.
+hatched, matching the iOS SDK. Set `isBlur: false` to cover it with an opaque
+box instead.
 
 ```dart
 ORSanitizedView(child: TextField(decoration: ...))
@@ -102,6 +103,7 @@ await OpenReplay.instance.stop();
 | `targetLongEdge` | `720` | Longest edge of a captured frame, in pixels |
 | `dedupeFrames` | `true` | Skips frames identical to the previous one |
 | `maskPlatformViews` | `true` | Placeholder over platform views |
+| `isBlur` | `true` | Blur masked regions; `false` covers them with a solid box |
 | `screenshotBatchSize` | `normal` | Frames per upload (10/20/30) |
 | `wifiOnly` | `true` | Reserved; not yet enforced |
 | `debugLogs` | `false` | SDK's own logging |
