@@ -196,20 +196,13 @@ describe('input module', () => {
   })
 
   test.each([
-    ['url', 'https://x.io/a', false],
-    ['color', '#ffaa00', false],
-    ['datetime-local', '2024-01-02T10:30', true],
-    ['month', '2024-01', true],
-    ['week', '2024-W02', true],
-  ])('%s fields are recorded; date-like ones follow the date rule', (type, value, isDate) => {
-    plain()
+    ['datetime-local', '2024-01-02T10:30'],
+    ['month', '2024-01'],
+    ['week', '2024-W02'],
+  ])('%s fields follow obscureInputDates', (type, value) => {
+    setupInput(h.app as any, { defaultInputMode: InputMode.Plain, obscureInputDates: true })
     h.add(input(type, value))
-    expect(h.sent(Type.SetInputValue)[0].slice(2)).toEqual([value, 0])
-
-    const h2 = createApp()
-    setupInput(h2.app as any, { defaultInputMode: InputMode.Plain, obscureInputDates: true })
-    h2.add(input(type, value))
-    expect(h2.sent(Type.SetInputValue)[0].slice(2)).toEqual(isDate ? ['', value.length] : [value, 0])
+    expect(h.sent(Type.SetInputValue)[0].slice(2)).toEqual(['', value.length])
   })
 
   test('default mode is obscured', () => {

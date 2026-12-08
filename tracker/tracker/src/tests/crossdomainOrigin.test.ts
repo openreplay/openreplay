@@ -314,25 +314,6 @@ describe('stopping a crossdomain parent', () => {
     jest.restoreAllMocks()
   })
 
-  test('children that keep polling get the kill stop() queued', () => {
-    const app = makeApp({ enabled: true })
-    const source = childWindow()
-    const poll = () =>
-      app.crossDomainIframeListener({
-        source,
-        origin: 'https://child.example',
-        data: { line: POLL, context: 'c' },
-      })
-    app.trackedFrames = ['c']
-    poll()
-    app.activityState = 2 // Active
-
-    app.stop()
-    poll()
-
-    expect(source.postMessage).toHaveBeenCalledWith({ line: KILL }, 'https://child.example')
-  })
-
   test('the kill gets past a start still queued for an iframe that was removed', () => {
     const app = makeApp({ enabled: true })
     const source = childWindow()

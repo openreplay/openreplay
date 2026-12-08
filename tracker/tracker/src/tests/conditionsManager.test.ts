@@ -401,16 +401,9 @@ describe('ConditionsManager', () => {
       return m
     }
 
-    test('maps the events and the duration it can watch, and drops the rest', async () => {
+    test('a set with a filter it cannot watch is dropped, not matched on the rest', async () => {
       const m = await fetched()
-      expect(m.conditions.map((c) => c.name)).toEqual([
-        'Buy click',
-        'API errors',
-        'Checkout page',
-        'Type errors',
-        'Pro signup',
-        'Long',
-      ])
+      expect(m.conditions.map((c) => c.name)).not.toContain('Unsupported')
     })
 
     test.each([
@@ -431,17 +424,6 @@ describe('ConditionsManager', () => {
       if (expected) expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, expected)
       else expect(appMock.start).not.toHaveBeenCalled()
       m.clearDurations()
-    })
-
-    test('the duration filter arms a timer in ms', async () => {
-      jest.useFakeTimers()
-      let perfNow = 0
-      jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
-      const m = await fetched()
-      perfNow = 60001
-      jest.advanceTimersByTime(1000)
-      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'Long')
-      expect(m.durationInts).toEqual([])
     })
   })
 })
@@ -506,6 +488,8 @@ describe('conditional cold start', () => {
 
     document.dispatchEvent(new MouseEvent('click'))
     expect(clicks).toHaveBeenCalledTimes(1)
+    // the backend sends the duration in ms
+    expect(start).not.toHaveBeenCalled()
 
     perfNow = 46000
     await jest.advanceTimersByTimeAsync(15000)

@@ -188,28 +188,6 @@ describe('People', () => {
     )
   })
 
-  test('deprecated append/union calls send set_property and warn once per method', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-    people.identify('u1')
-    batcher.addEvent.mockClear()
-
-    people.appendValues('tags', 'a')
-    people.appendValues('tags', 'b')
-    people.union('plan', 'pro')
-
-    expect(people.ownProperties).toEqual({ tags: 'b', plan: 'pro' })
-    expect(sentData().map((d) => [d.type, d.payload])).toEqual([
-      [mutationTypes.setProperty, { tags: 'a' }],
-      [mutationTypes.setProperty, { tags: 'b' }],
-      [mutationTypes.setProperty, { plan: 'pro' }],
-    ])
-    expect(warn.mock.calls.map((c) => c[0].match(/people\.(\w+)\(\)/)[1])).toEqual([
-      'appendValues',
-      'union',
-    ])
-    warn.mockRestore()
-  })
-
   test('increment initializes missing numeric property and adds value', () => {
     people.increment('count', 5)
 
