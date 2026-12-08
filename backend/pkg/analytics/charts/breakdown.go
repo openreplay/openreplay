@@ -409,6 +409,9 @@ func AppendBreakdownProjection(projection string, breakdowns []model.Breakdown, 
 	return projection
 }
 
+// sessionsStartCondition is the lower time bound of every sessions sub-query.
+const sessionsStartCondition = "s.datetime >= toDateTime(@startTimestamp/1000)"
+
 func BuildSessionsFilterConditions(sessionFilters []model.Filter, qp *Params) []string {
 	_, _, sessionConditions := BuildEventConditions(sessionFilters, BuildConditionsOptions{
 		DefinedColumns: SessionColumns,
@@ -419,7 +422,7 @@ func BuildSessionsFilterConditions(sessionFilters []model.Filter, qp *Params) []
 
 	whereParts := []string{
 		"s.project_id = @projectId",
-		"s.datetime >= toDateTime(@startTimestamp/1000)",
+		sessionsStartCondition,
 		"s.datetime <= toDateTime(@endTimestamp/1000)",
 	}
 

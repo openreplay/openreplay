@@ -109,6 +109,7 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	click := model.Filter{Name: "CLICK", IsEvent: true, Operator: "isAny", AutoCaptured: true, PropertyOrder: "and",
 		Filters: []model.Filter{{Name: "label", Operator: "is", Value: []string{"buy"}}}}
 
+	var params map[string]any
 	build := func(filters ...model.Filter) string {
 		t.Helper()
 		p := featuresPayload(append([]model.Filter{tagFilter("is", "152")}, filters...)...)
@@ -117,7 +118,8 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 			t.Fatalf("other filters: %v", others)
 		}
 		tags, _ := selectTags(tagFilters, storedTags)
-		tagsQ, params, err := f.buildTagsQuery(p, p.Series[0], others, tags)
+		tagsQ, qParams, err := f.buildTagsQuery(p, p.Series[0], others, tags)
+		params = qParams
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +134,15 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 
 	// a session-only filter: the tags are narrowed to the matching sessions
 	tagsQ = build(browser, duration)
-	mustContain(t, tagsQ, "main.session_id IN (SELECT session_id FROM (", "experimental.sessions")
+	mustContain(t, tagsQ, "main.session_id IN (SELECT session_id FROM (", "experimental.sessions",
+		// the sessions may have started up to 2 hours before the period
+		"s.datetime >= toDateTime(@sessionsStartTimestamp/1000)",
+		"main.created_at >= toDateTime(@startTimestamp / 1000)",
+	)
+	mustNotContain(t, tagsQ, "s.datetime >= toDateTime(@startTimestamp/1000)")
+	if got := params["sessionsStartTimestamp"]; got != uint64(1700000000000-2*60*60*1000) {
+		t.Errorf("sessionsStartTimestamp: %v", got)
+	}
 
 	// an event filter: the tags are narrowed to the sessions with that event
 	tagsQ = build(click)
