@@ -21,6 +21,13 @@ const tagTriggerEvent = "TAG_TRIGGER"
 // tags: the ones with the most users are kept.
 const MaxFeaturesTags = 100
 
+// featuresSessionsLookbackMs: when the tags are narrowed by the sessions
+// table, the sessions that started up to 2 hours before the period are kept,
+// their tags may have been triggered during the period.
+const featuresSessionsLookbackMs = uint64(2 * time.Hour / time.Millisecond)
+
+const featuresSessionsStartCondition = "s.datetime >= toDateTime(@sessionsStartTimestamp/1000)"
+
 // tagIdExpr reads the tag of a TAG_TRIGGER event; same accessor as the tag_id
 // filter (see propertyKeyMap), cast to an integer.
 const tagIdExpr = `toInt64(toFloat64OrNull(toString(getSubcolumn(main."$properties", 'tag_id'))))`
@@ -270,6 +277,14 @@ func (f *FeaturesQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others
 			sub, err := ts.buildSubQuery(source, series, MetricSessionCount, qp)
 			if err != nil {
 				return "", nil, fmt.Errorf("buildSubQuery: %w", err)
+			}
+			if strings.Contains(sub, sessionsStartCondition) {
+				sub = strings.ReplaceAll(sub, sessionsStartCondition, featuresSessionsStartCondition)
+				sessionsStart := uint64(0)
+				if p.StartTimestamp > featuresSessionsLookbackMs {
+					sessionsStart = p.StartTimestamp - featuresSessionsLookbackMs
+				}
+				qp.Set("sessionsStartTimestamp", sessionsStart)
 			}
 			where = append(where, fmt.Sprintf("main.session_id IN (SELECT session_id FROM (%s) AS fs)", sub))
 		}
