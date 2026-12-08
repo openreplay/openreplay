@@ -11,7 +11,7 @@ const (
 	MetricUserJourney    model.MetricType = "pathAnalysis"
 	MetricWebVitals      model.MetricType = "webVital"
 	MetricTypeRetention  model.MetricType = "retention"
-	MetricTypeFeatures   model.MetricType = "features"
+	MetricTypeTags       model.MetricType = "tags"
 )
 
 // MetricOfScrollMap turns a heatmap card into a scroll map.

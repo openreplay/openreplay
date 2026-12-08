@@ -24,10 +24,10 @@ type chartsImpl struct {
 	chSessionConn chdb.SessionFactory
 	Logger        logger.Logger
 	filterRefs    []lexicon.FilterRef
-	tags          FeatureTags
+	tags          StoredTags
 }
 
-func New(logger logger.Logger, chConn driver.Conn, chSessionConn chdb.SessionFactory, segments lexicon.Segments, tags FeatureTags) (Charts, error) {
+func New(logger logger.Logger, chConn driver.Conn, chSessionConn chdb.SessionFactory, segments lexicon.Segments, tags StoredTags) (Charts, error) {
 	return &chartsImpl{
 		chConn:        chConn,
 		chSessionConn: chSessionConn,
@@ -64,9 +64,9 @@ func (s *chartsImpl) GetData(ctx context.Context, projectId int, userID uint64, 
 		return nil, fmt.Errorf("error creating query builder: %v", err)
 	}
 
-	if features, ok := qb.(*FeaturesQueryBuilder); ok {
+	if tagsBuilder, ok := qb.(*TagsQueryBuilder); ok {
 		// the tags and their names are stored in Postgres
-		features.Tags = s.tags
+		tagsBuilder.Tags = s.tags
 	}
 
 	if len(payload.MetricPayload.Series) == 0 {

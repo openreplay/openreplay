@@ -90,7 +90,7 @@ func TestCardInfoKeepsLegacyStringShapeOnSave(t *testing.T) {
 	}
 }
 
-func TestValidateCardFieldsFeatures(t *testing.T) {
+func TestValidateCardFieldsTags(t *testing.T) {
 	v := validator.New()
 	v.RegisterStructValidation(ValidateCardFields, CardBase{})
 	card := func(metricType, metricOf, viewType string) CardBase {
@@ -104,10 +104,10 @@ func TestValidateCardFieldsFeatures(t *testing.T) {
 		card CardBase
 		ok   bool
 	}{
-		{"features scatterPlot", card("features", "userCount", "scatterPlot"), true},
-		{"features barChart", card("features", "userCount", "barChart"), true},
-		{"features lineChart", card("features", "userCount", "lineChart"), false},
-		{"features of sessions", card("features", "sessionCount", "barChart"), false},
+		{"tags scatterPlot", card("tags", "userCount", "scatterPlot"), true},
+		{"tags barChart", card("tags", "userCount", "barChart"), true},
+		{"tags lineChart", card("tags", "userCount", "lineChart"), false},
+		{"tags of sessions", card("tags", "sessionCount", "barChart"), false},
 		{"timeseries scatterPlot", card("timeseries", "userCount", "scatterPlot"), false},
 		{"timeseries barChart", card("timeseries", "userCount", "barChart"), true},
 	}
