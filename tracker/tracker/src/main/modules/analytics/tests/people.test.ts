@@ -55,6 +55,17 @@ describe('People', () => {
     ])
   })
 
+  test('identify replaces slashes in the user id', () => {
+    people.identify('org/team/42')
+    people.setProperties({ plan: 'pro' })
+    people.identify('org/team/42')
+
+    expect(people.user_id).toBe('org_team_42')
+    expect(onId).toHaveBeenCalledWith('org_team_42')
+    expect(sentData()[0].user_id).toBe('org_team_42')
+    expect(constantProps.resetUserId).not.toHaveBeenCalled()
+  })
+
   test('identify does not call onId when fromTracker=true', () => {
     people.identify('user-123', { fromTracker: true })
 

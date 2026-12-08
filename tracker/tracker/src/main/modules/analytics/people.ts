@@ -1,6 +1,6 @@
 import Batcher from './batcher.js'
 import ConstantProperties from './constantProperties.js'
-import { isObject } from './utils.js'
+import { isObject, safeUserID } from './utils.js'
 import { mutationTypes, categories, createEvent } from './types.js'
 
 type Value = string | number
@@ -15,10 +15,11 @@ export default class People {
     private readonly batcher: Batcher,
   ) {}
 
-  public identify = (user_id: string, options?: { fromTracker: boolean }) => {
-    if (!user_id || typeof user_id !== 'string') {
+  public identify = (rawUserId: string, options?: { fromTracker: boolean }) => {
+    if (!rawUserId || typeof rawUserId !== 'string') {
       throw new Error('OR SDK: user_id (string) is required for .identify()')
     }
+    const user_id = safeUserID(rawUserId)
     // if user exists already, reset properties
     if (this.constantProperties.user_id && this.constantProperties.user_id !== user_id) {
       this.reset()

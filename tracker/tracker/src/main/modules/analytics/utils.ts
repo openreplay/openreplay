@@ -196,4 +196,9 @@ export function isObject(item: any): boolean {
   return Boolean(item && typeof item === 'object' && !Array.isArray(item) && !isNull)
 }
 
+/** The People API takes the user id as a URL path segment, where a `/` can't pass. */
+export function safeUserID(id: string): string {
+  return id.replace(/\//g, '_')
+}
+
 export { getTimezone as getUTCOffsetString } from '../../utils.js'
