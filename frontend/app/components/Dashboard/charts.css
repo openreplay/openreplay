@@ -552,7 +552,7 @@
 }
 /* the bar's own hue, translucent, as .m-top__bar */
 .m-fn__track {
-  display: block;
+  display: flex;
   height: 20px;
   border-radius: var(--m-radius-control);
   background: color-mix(in oklab, var(--m-chart-1) 14%, transparent);
@@ -566,6 +566,17 @@
   padding-right: var(--m-space-2);
   border-radius: 0 var(--m-radius-control) var(--m-radius-control) 0;
   background: var(--m-chart-1);
+}
+.m-fn__skip {
+  flex: 1;
+  min-width: 0;
+}
+.m-fn:not(.is-inert) .m-fn__skip:hover {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--m-status-danger-bg) 0 5px,
+    transparent 0 8px
+  );
 }
 .m-fn__inside {
   font-size: var(--m-text-2xs);
@@ -663,8 +674,7 @@
 .m-fn--columns .m-fn__track {
   flex: 1;
   height: 100%;
-  display: flex;
-  align-items: flex-end;
+  flex-direction: column-reverse;
 }
 .m-fn--columns .m-fn__fill {
   width: 100%;
