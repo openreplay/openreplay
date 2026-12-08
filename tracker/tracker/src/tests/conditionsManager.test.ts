@@ -37,11 +37,17 @@ describe('ConditionsManager', () => {
     stopCallbacks = []
     appMock = {
       start: jest.fn(),
-      debug: { error: jest.fn() },
+      debug: { error: jest.fn(), warn: jest.fn() },
       options: { ingestPoint: 'https://example.com' },
       attachStopCallback: jest.fn((cb) => stopCallbacks.push(cb)),
-      // what the doNotRecord start answered
-      session: { userInfo: { userCountry: 'US', userOS: 'Mac OS X', userBrowser: 'Chrome' } },
+      session: {
+        // what the doNotRecord start answered
+        userInfo: { userCountry: 'US', userOS: 'Mac OS X', userBrowser: 'Chrome' },
+        userID: undefined,
+        getInfo() {
+          return { userID: this.userID }
+        },
+      },
     }
     startOptionsMock = { forceNew: false }
     globalThis.fetch = respond([
@@ -395,7 +401,10 @@ describe('ConditionsManager', () => {
       { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
       { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
       { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
-      { name: 'Unknown session', filters: [f('CLICK'), f('referrer', { isEvent: false, value: ['x.io'] })] },
+      {
+        name: 'Unknown session',
+        filters: [f('CLICK'), f('userDeviceType', { isEvent: false, value: ['mobile'] })],
+      },
       {
         name: 'Other country',
         filters: [f('CLICK'), f('userCountry', { isEvent: false, value: ['DE'] })],
@@ -424,6 +433,34 @@ describe('ConditionsManager', () => {
         expect(names).not.toContain(dropped)
       }
       expect(names).toContain('US syntax errors')
+      expect(appMock.debug.warn).toHaveBeenCalledWith(expect.stringContaining('"userDeviceType"'))
+    })
+
+    test('UTM and referrer gate a set from the landing page, the user id once it matches', async () => {
+      history.replaceState(null, '', '/?utm_source=newsletter')
+      jest.spyOn(document, 'referrer', 'get').mockReturnValue('https://www.google.com/')
+      const session = (name: string, value: string[], operator = 'is') =>
+        f(name, { isEvent: false, operator, value })
+      globalThis.fetch = respond([
+        { name: 'Newsletter clicks', captureRate: 100, filters: [f('CLICK'), session('utmSource', ['newsletter'])] },
+        { name: 'Spring campaign', captureRate: 100, filters: [f('CLICK'), session('utmCampaign', ['spring'])] },
+        {
+          name: 'VIP errors',
+          captureRate: 100,
+          filters: [f('ERROR'), session('referrer', ['google'], 'contains'), session('userId', ['vip'])],
+        },
+      ])
+      const m = make()
+      await m.fetchConditions('1', 't')
+      history.replaceState(null, '', '/')
+      expect(m.conditions.map((c) => c.name)).toEqual(['Newsletter clicks', 'VIP errors'])
+
+      const error = [Type.JSException, 'Error', 'x', '[]', '{}']
+      m.processMessage(error)
+      expect(appMock.start).not.toHaveBeenCalled()
+      appMock.session.userID = 'vip'
+      m.processMessage(error)
+      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'VIP errors')
     })
 
     test('a set of session filters only records a matching session from the start', async () => {

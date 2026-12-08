@@ -52,10 +52,16 @@ export default class ConditionsManager {
       })
       const { conditions } = (await r.json()) as { conditions: ApiResponse[] }
       const mappedConditions: Condition[] = []
-      const session = this.app.session.userInfo as Partial<UserInfo> | undefined
+      const known = knownSessionValues(this.app)
       conditions.forEach((c) => {
         if (c.filters?.length && c.filters.every((f) => f.type === undefined)) {
-          mapSet(c.filters, session).forEach((cond) => mappedConditions.push({ ...cond, name: c.name }))
+          const set = mapSet(c.filters, known)
+          if (set.unchecked) {
+            this.app.debug.warn(
+              `OpenReplay: recording condition "${c.name}" is not used: the tracker can't check its "${set.unchecked}" filter`,
+            )
+          }
+          set.conditions.forEach((cond) => mappedConditions.push({ ...cond, name: c.name }))
           return
         }
         c.filters?.forEach((filter) => {
@@ -178,8 +184,15 @@ export default class ConditionsManager {
       if (cond.type !== 'event' || cond.kind !== kind) continue
       if (cond.event !== undefined && cond.event !== eventName) continue
       fields ??= getFields()
-      if (matchProps(cond, fields)) this.trigger(cond.name)
+      if (matchProps(cond, fields) && this.passesGate(cond)) this.trigger(cond.name)
     }
+  }
+
+  /** the session filters read when a condition matches rather than when it loads */
+  private passesGate(cond: { gate?: SessionTest[] }) {
+    if (!cond.gate) return true
+    const late: Record<string, unknown> = { userId: this.app.session.getInfo().userID }
+    return cond.gate.every((test) => passes(test, late[test.key]))
   }
 
   durationInts: Array<ReturnType<typeof setInterval>> = []
@@ -192,7 +205,7 @@ export default class ConditionsManager {
       if (cond.type !== 'session_duration') continue
       const durationMs = Number(cond.value[0])
       const int = setInterval(() => {
-        if (performance.now() > durationMs) {
+        if (performance.now() > durationMs && this.passesGate(cond)) {
           this.clearDurations()
           this.trigger(cond.name)
         }
@@ -255,6 +268,7 @@ type SessionDurationCondition = {
   type: 'session_duration'
   value: number[]
   name: string
+  gate?: SessionTest[]
 }
 type SubCondition = {
   type: 'network_request'
@@ -276,6 +290,7 @@ type EventCondition = {
   props: { key: string; operator: string; value: string[] }[]
   anyProp: boolean
   name: string
+  gate?: SessionTest[]
 }
 type Condition =
   | CommonCondition
@@ -417,37 +432,71 @@ const EVENT_FIELDS: Record<string, string[]> = {
 
 const toSnake = (key: string) => key.replace(/[A-Z]/g, (c, i) => (i ? '_' : '') + c.toLowerCase())
 
-// session filters the doNotRecord start answers with, by their dashboard names
-const SESSION_FIELDS: Record<string, keyof UserInfo> = {
-  userCountry: 'userCountry',
-  userCity: 'userCity',
-  userState: 'userState',
-  userOs: 'userOS',
-  userBrowser: 'userBrowser',
-  userDevice: 'userDevice',
+type SessionTest = { key: string; operator: string; value: string[] }
+
+const passes = (test: SessionTest, value: unknown) => {
+  const operator = own(operators, test.operator) as ((a: unknown, b: unknown) => boolean) | undefined
+  return !!operator && operator(value, test.value)
 }
+
+/** session filters known when the conditions load: the doNotRecord start answer and the landing page */
+const knownSessionValues = (app: App): Record<string, string | undefined> => {
+  const info: Partial<UserInfo> = app.session.userInfo ?? {}
+  const query = new URLSearchParams(location.search)
+  const param = (key: string) => query.get(key) ?? undefined
+  return {
+    userCountry: info.userCountry,
+    userCity: info.userCity,
+    userState: info.userState,
+    userOs: info.userOS,
+    userBrowser: info.userBrowser,
+    userDevice: info.userDevice,
+    utmSource: param('utm_source'),
+    utmMedium: param('utm_medium'),
+    utmCampaign: param('utm_campaign'),
+    referrer: document.referrer || undefined,
+    revId: app.options.revID || undefined,
+  }
+}
+
+// checked when a condition matches: setUserID() usually comes after the conditions load
+const LATE_SESSION_FILTERS = new Set(['userId'])
 
 /**
  * One condition set. Its session filters gate it: every one has to match this session. Its
  * events and duration trigger it. A filter the tracker can't check drops the whole set, so it
- * records less rather than more.
+ * records less rather than more; `unchecked` names it.
  */
-const mapSet = (filters: Filter[], session: Partial<UserInfo> | undefined): Condition[] => {
+const mapSet = (
+  filters: Filter[],
+  known: Record<string, string | undefined>,
+): { conditions: Condition[]; unchecked?: string } => {
   const triggers: Condition[] = []
+  const gate: SessionTest[] = []
   for (const filter of filters) {
-    const field = !filter.isEvent && filter.name ? own(SESSION_FIELDS, filter.name) : undefined
-    if (field) {
-      const op = own(OP_MAP, filter.operator) ?? filter.operator
-      const operator = own(operators, op) as ((a: unknown, b: unknown) => boolean) | undefined
-      if (!operator || !operator(session?.[field], filter.value ?? [])) return []
+    const name = filter.name ?? ''
+    const test = {
+      key: name,
+      operator: own(OP_MAP, filter.operator) ?? filter.operator,
+      value: filter.value ?? [],
+    }
+    if (!filter.isEvent && LATE_SESSION_FILTERS.has(name)) {
+      gate.push(test)
+      continue
+    }
+    if (!filter.isEvent && Object.prototype.hasOwnProperty.call(known, name)) {
+      if (!passes(test, known[name])) return { conditions: [] }
       continue
     }
     const cond = mapFilter(filter)
-    if (!cond) return []
+    if (!cond) return { conditions: [], unchecked: name }
     triggers.push(cond)
   }
-  // only session filters: the session matches from the start
-  return triggers.length ? triggers : [{ type: 'session_duration', value: [0], name: '' }]
+  // only session filters: the session matches from the start (or once its user id does)
+  const conditions: Condition[] = triggers.length
+    ? triggers
+    : [{ type: 'session_duration', value: [0], name: '' }]
+  return { conditions: gate.length ? conditions.map((c) => ({ ...c, gate })) : conditions }
 }
 
 const matchProps = (cond: EventCondition, fields: Record<string, unknown>) => {
