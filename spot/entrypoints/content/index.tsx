@@ -277,22 +277,34 @@ export default defineContentScript({
       scriptEl.src = browser.runtime.getURL("/injected.js");
       document.head.appendChild(scriptEl);
     }
+    // the injected script needs a moment to load before it can be told to
+    // start; a stop that comes first has to call the start off
+    let consoleStart: ReturnType<typeof setTimeout> | null = null;
+    let networkStart: ReturnType<typeof setTimeout> | null = null;
     function startConsoleTracking() {
       injectScript();
-      setTimeout(() => {
+      if (consoleStart) clearTimeout(consoleStart);
+      consoleStart = setTimeout(() => {
+        consoleStart = null;
         window.postMessage({ type: injected.consoleStart });
       }, 100);
     }
     function startNetworkTracking() {
       injectScript();
-      setTimeout(() => {
+      if (networkStart) clearTimeout(networkStart);
+      networkStart = setTimeout(() => {
+        networkStart = null;
         window.postMessage({ type: injected.networkStart });
       }, 100);
     }
     function stopConsoleTracking() {
+      if (consoleStart) clearTimeout(consoleStart);
+      consoleStart = null;
       if (scriptInjected) window.postMessage({ type: injected.consoleStop });
     }
     function stopNetworkTracking() {
+      if (networkStart) clearTimeout(networkStart);
+      networkStart = null;
       if (scriptInjected) window.postMessage({ type: injected.networkStop });
     }
 
@@ -334,10 +346,13 @@ export default defineContentScript({
       if (recState !== "recording" && recState !== "paused") {
         clockStart = msg.time;
         recState = msg.state === "paused" ? "paused" : "recording";
-        startClickRecording();
-        startLocationRecording();
-        if (msg.withConsole) startConsoleTracking();
-        if (msg.withNetwork) startNetworkTracking();
+        // a capture that has already ended has nothing left to collect
+        if (msg.state !== "finished") {
+          startClickRecording();
+          startLocationRecording();
+          if (msg.withConsole) startConsoleTracking();
+          if (msg.withNetwork) startNetworkTracking();
+        }
         void sendMessage("ort:started").catch(() => {});
         if (msg.shouldMount) mountUi();
       }
