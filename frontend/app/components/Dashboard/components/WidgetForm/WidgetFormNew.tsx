@@ -318,7 +318,6 @@ const PathAnalysisFilter = observer(({ metric, writeOption }: any) => {
     [catalogue],
   );
   // the journey query leaves out page, click and input steps by value only
-  // (OR-3966): no custom events until the backend reads them
   const excludeEntries = useMemo(
     () => eventEntries.filter((e) => e.autoCaptured),
     [eventEntries],
