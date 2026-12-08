@@ -1,3 +1,4 @@
+import { Button } from '@/ui/actions/button';
 import { Loader } from '@/ui/feedback/Loader';
 import { Icon } from '@/ui/icons/Icon';
 import { clsx as cn } from 'clsx';
@@ -48,6 +49,9 @@ function SpotPlayer() {
   const loggedIn = !!userEmail;
   const { spotId } = useParams<{ spotId: string }>();
   const [activeTab, setActiveTab] = React.useState<Tab | null>(null);
+  // by id, so opening another spot starts clean
+  const [failedSpot, setFailedSpot] = React.useState<string | null>(null);
+  const loadFailed = failedSpot === spotId;
 
   React.useEffect(() => {
     if (spotStore.currentSpot) {
@@ -80,15 +84,16 @@ function SpotPlayer() {
       spotStore.setAccessKey(pubKey);
     }
 
+    // a spot left before it loaded must not write into the next one
+    let cancelled = false;
     spotStore
       .fetchSpotById(spotId, pubKey ?? undefined)
       .then(async (spotInst) => {
+        if (cancelled || !spotInst) return;
+        // the timeline needs it even when the events file does not load
+        spotPlayerStore.setDuration(spotInst.duration);
         if (spotInst.mobURL) {
-          try {
-            void spotStore.getPubKey(spotId);
-          } catch {
-            // ignore
-          }
+          void spotStore.getPubKey(spotId);
           try {
             const mobResp = await fetch(spotInst.mobURL);
             const {
@@ -101,14 +106,17 @@ function SpotPlayer() {
               resolution,
               platform,
             } = await mobResp.json();
+            if (cancelled) return;
             spotPlayerStore.setStartTs(startTs);
-            spotPlayerStore.setDuration(spotInst.duration);
             spotPlayerStore.setDeviceData(browserVersion, resolution, platform);
             spotPlayerStore.setEvents(logs, locations, clicks, network);
           } catch (e) {
             console.error("Couldn't parse mob file", e);
           }
         }
+      })
+      .catch(() => {
+        if (!cancelled) setFailedSpot(spotId ?? null);
       });
 
     const ev = (e: KeyboardEvent) => {
@@ -120,6 +128,9 @@ function SpotPlayer() {
         spotPlayerStore.setIsFullScreen(!spotPlayerStore.isFullScreen);
       }
       if (e.key === ' ') {
+        // or the key also clicks whichever button has focus
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur?.();
         spotPlayerStore.setIsPlaying(!spotPlayerStore.isPlaying);
       }
       if (e.key === 'ArrowDown') {
@@ -141,16 +152,35 @@ function SpotPlayer() {
 
     document.addEventListener('keydown', ev);
     return () => {
+      cancelled = true;
       document.removeEventListener('keydown', ev);
       spotStore.clearCurrent();
       spotPlayerStore.clearData();
     };
-  }, [loggedIn]);
+  }, [loggedIn, spotId]);
 
   if (!spotStore.currentSpot) {
     return (
       <div className="w-screen h-screen flex items-center justify-center flex-col gap-2">
-        {spotStore.accessError ? <AccessError /> : <Loader />}
+        {spotStore.accessError ? (
+          <AccessError />
+        ) : loadFailed ? (
+          <div className="m-panel flex flex-col items-center gap-3 p-8 text-center">
+            <div className="text-lg font-medium text-content-primary">
+              {t("This Spot couldn't be loaded.")}
+            </div>
+            <p className="text-sm text-content-muted">
+              {t('It may have been deleted, or the connection failed.')}
+            </p>
+            {loggedIn ? (
+              <Button onClick={() => history.push(spotsList())}>
+                {t('All Spots')}
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <Loader />
+        )}
       </div>
     );
   }
@@ -232,6 +262,7 @@ function SpotPlayer() {
               onJumpBackward={jumpBackward}
             />
             <SpotVideoContainer
+              key={spot.spotId}
               videoURL={spot.videoURL!}
               streamFile={spot.streamFile}
               thumbnail={spot.thumbnail}
@@ -259,7 +290,7 @@ function SpotPlayer() {
                 />
               ) : null}
               {activePanel === PANELS.OVERVIEW ? (
-                <SpotOverviewConnector jump={spotPlayerStore.setTime} />
+                <SpotOverviewConnector />
               ) : null}
             </DevToolsFrame>
           )}
@@ -270,42 +301,44 @@ function SpotPlayer() {
   );
 }
 
-const SpotOverviewConnector = observer(
-  ({ jump }: { jump: (time: number) => null }) => {
-    const endTime = spotPlayerStore.duration * 1000;
-    const time = spotPlayerStore.time * 1000;
-    // time ticks ~10x a second for the pointer; the lists only change with the data
-    const { network, logs } = spotPlayerStore;
-    const resourceList = React.useMemo(
-      () =>
-        network.filter(
-          (r: any) =>
-            r.type === 'xhr' &&
-            (r.isRed || r.isYellow || (r.status && r.status >= 400)),
-        ),
-      [network],
-    );
-    const exceptionsList = React.useMemo(
-      () => logs.filter((l) => l.level === 'error'),
-      [logs],
-    );
+// markers carry ms, the store keeps seconds
+const jumpToMs = (time: number) => spotPlayerStore.setTime(time / 1000);
 
-    const onClose = () => {
-      spotPlayerStore.setActivePanel(null);
-    };
-    return (
-      <React.Suspense fallback={null}>
-        <SpotOverviewPanelCont
-          exceptionsList={exceptionsList}
-          resourceList={resourceList}
-          spotTime={time}
-          spotEndTime={endTime}
-          onClose={onClose}
-          time={time}
-        />
-      </React.Suspense>
-    );
-  },
-);
+const SpotOverviewConnector = observer(() => {
+  const endTime = spotPlayerStore.duration * 1000;
+  const time = spotPlayerStore.time * 1000;
+  // time ticks ~10x a second for the pointer; the lists only change with the data
+  const { network, logs } = spotPlayerStore;
+  const resourceList = React.useMemo(
+    () =>
+      network.filter(
+        (r: any) =>
+          r.type === 'xhr' &&
+          (r.isRed || r.isYellow || (r.status && r.status >= 400)),
+      ),
+    [network],
+  );
+  const exceptionsList = React.useMemo(
+    () => logs.filter((l) => l.level === 'error'),
+    [logs],
+  );
+
+  const onClose = () => {
+    spotPlayerStore.setActivePanel(null);
+  };
+  return (
+    <React.Suspense fallback={null}>
+      <SpotOverviewPanelCont
+        exceptionsList={exceptionsList}
+        resourceList={resourceList}
+        spotTime={time}
+        spotEndTime={endTime}
+        onClose={onClose}
+        time={time}
+        jump={jumpToMs}
+      />
+    </React.Suspense>
+  );
+});
 
 export default withPermissions(['SPOT'])(observer(SpotPlayer));

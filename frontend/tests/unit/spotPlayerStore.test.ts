@@ -1,4 +1,4 @@
-import { jest, beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import spotPlayerStore, {
   PANELS,
@@ -133,6 +133,27 @@ describe('SpotPlayerStore', () => {
     spotPlayerStore.setIsPlaying(true);
     expect(spotPlayerStore.isPlaying).toBe(true);
     expect(spotPlayerStore.state).toBe(PlayingState.Playing);
+  });
+
+  it('stops playing when the video completes, so play starts a replay', () => {
+    spotPlayerStore.setIsPlaying(true);
+    spotPlayerStore.onComplete();
+    expect(spotPlayerStore.isPlaying).toBe(false);
+    expect(spotPlayerStore.state).toBe(PlayingState.Completed);
+
+    spotPlayerStore.setIsPlaying(true);
+    expect(spotPlayerStore.state).toBe(PlayingState.Playing);
+  });
+
+  it('keeps locations that carry no navigation timing', () => {
+    spotPlayerStore.setEvents(
+      [],
+      [{ time: 2000, location: 'page' } as any],
+      [{ time: 3000, label: 'click' }] as any,
+      [],
+    );
+    expect(spotPlayerStore.locations).toHaveLength(1);
+    expect(spotPlayerStore.clicks).toHaveLength(1);
   });
 
   it('should correctly handle fullscreen toggle', () => {

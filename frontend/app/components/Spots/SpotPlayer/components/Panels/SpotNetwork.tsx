@@ -33,7 +33,8 @@ function SpotNetwork({
       websocketListNow={[]}
       isSpot
       /* @ts-ignore */
-      player={{ jump: (t) => spotPlayerStore.setTime(t) }}
+      // rows carry ms, the store keeps seconds
+      player={{ jump: (t) => spotPlayerStore.setTime(t / 1000) }}
       activeOutsideIndex={index}
       onClose={onClose}
     />

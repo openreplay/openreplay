@@ -36,10 +36,10 @@ function PlayIconLayer({
   };
 
   const doubleLeft = () => {
-    onJumpForward();
+    onJumpBackward();
   };
   const doubleRight = () => {
-    onJumpBackward();
+    onJumpForward();
   };
 
   const onDoubleClick = (dir: 'left' | 'right') => {

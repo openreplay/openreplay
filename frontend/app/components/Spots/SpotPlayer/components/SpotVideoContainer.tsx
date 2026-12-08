@@ -52,7 +52,6 @@ function SpotVideoContainer({
   );
   const [isLoaded, setLoaded] = React.useState(false);
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const playbackTime = React.useRef(0);
   const dashRef = React.useRef<MediaPlayerClass | null>(null);
   const blobUrlRef = React.useRef<string | null>(null);
 
@@ -187,7 +186,6 @@ function SpotVideoContainer({
 
       const videoTime = video.currentTime;
       if (Math.abs(videoTime - spotPlayerStore.time) > 0.05) {
-        playbackTime.current = videoTime;
         spotPlayerStore.setTime(videoTime);
       }
     }, 100);
@@ -203,7 +201,13 @@ function SpotVideoContainer({
         (time) => {
           const video = videoRef.current;
           if (!video) return;
-          if (Math.abs(playbackTime.current - time) > 0.5) {
+          // the tick above copies the video's time into the store, so only a
+          // time the video is not at is a seek
+          // (the store clamps to a duration rounded to the second: a video
+          // playing its last fraction past it is not one either)
+          const pastEnd =
+            time >= spotPlayerStore.duration && video.currentTime > time;
+          if (!pastEnd && Math.abs(video.currentTime - time) > 0.1) {
             video.currentTime = time;
           }
         },

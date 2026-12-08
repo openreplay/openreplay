@@ -158,6 +158,9 @@ class SpotPlayerStore {
   }
 
   onComplete = () => {
+    // the element stops by itself at the end: keep the store in step, so the
+    // control offers a replay and the next play really starts one
+    this.isPlaying = false;
     this.state = PlayingState.Completed;
   };
 
@@ -184,13 +187,13 @@ class SpotPlayerStore {
     this.locations = locations.map((location) => ({
       ...location,
       time: location.time - this.startTs,
-      fcpTime: location.navTiming.fcpTime
+      fcpTime: location.navTiming?.fcpTime
         ? Math.round(location.navTiming.fcpTime)
         : null,
-      timeToInteractive: location.navTiming.timeToInteractive
+      timeToInteractive: location.navTiming?.timeToInteractive
         ? Math.round(location.navTiming.timeToInteractive)
         : null,
-      visuallyComplete: location.navTiming.visuallyComplete
+      visuallyComplete: location.navTiming?.visuallyComplete
         ? Math.round(location.navTiming.visuallyComplete)
         : null,
     }));
