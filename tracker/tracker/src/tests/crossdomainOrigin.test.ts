@@ -292,3 +292,152 @@ describe('crossdomain child frames follow the level of their iframe on the paren
     )
   })
 })
+
+describe('stopping a crossdomain parent', () => {
+  const POLL = 'hello-how-are-you-im-under-the-water-please-help-me'
+  const KILL = 'stop tracker inside frame'
+
+  beforeEach(() => {
+    ;(global as any).IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    ;(global as any).Worker = class {
+      postMessage() {}
+      terminate() {}
+      addEventListener() {}
+    }
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  test('the kill gets past a start still queued for an iframe that was removed', () => {
+    const app = makeApp({ enabled: true })
+    const source = childWindow()
+    app.trackedFrames = ['gone', 'c']
+    app.frameLastSeen.set('gone', Date.now() - 5000)
+    app.frameLastSeen.set('c', Date.now())
+    app.pollingQueue = { order: [START], [START]: ['gone'] }
+    app.activityState = 2 // Active
+
+    app.stop()
+    app.crossDomainIframeListener({
+      source,
+      origin: 'https://child.example',
+      data: { line: POLL, context: 'c' },
+    })
+
+    expect(source.postMessage).toHaveBeenCalledWith({ line: KILL }, 'https://child.example')
+  })
+})
+
+describe('restarting a crossdomain parent', () => {
+  const POLL = 'hello-how-are-you-im-under-the-water-please-help-me'
+  const FRAME_ID = 5
+  let parent: any
+  let child: any
+  let observed: any
+
+  const poll = () => child.postToParent({ line: POLL, context: child.contextId })
+  const wait = () => jest.advanceTimersByTimeAsync(300)
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    ;(global as any).IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    window.fetch = jest.fn(async () => ({
+      status: 200,
+      json: async () => ({ token: 'tok', userUUID: 'u', sessionID: 's', delay: 0, beaconSizeLimit: 1000 }),
+      text: async () => '',
+    })) as any
+    const options = {
+      ingestPoint: 'https://ingest.test',
+      __debug_report_edp: null,
+      crossdomain: { enabled: true },
+    } as any
+
+    parent = new App('key', undefined, options, () => {}, false) as any
+    parent.worker = { postMessage() {}, terminate() {} }
+    parent.allowAppStart()
+    jest.spyOn(parent.observer, 'observe').mockImplementation(() => {})
+    jest.spyOn(parent.ticker, 'start').mockImplementation(() => {})
+
+    // the two windows talk through each other's listeners
+    const childWin = {
+      parent: window,
+      postMessage: (data: any) =>
+        child.parentCrossDomainFrameListener({ source: parentWin, origin: 'https://parent.example', data }),
+    }
+    const parentWin = {
+      postMessage: (data: any) =>
+        parent.crossDomainIframeListener({ source: childWin, origin: 'https://child.example', data }),
+    }
+    jest.spyOn(window, 'parent', 'get').mockReturnValue(parentWin as any)
+    child = new App('key', undefined, options, () => {}, true) as any
+    // polled by hand below
+    clearInterval(child.childPollingInterval)
+    observed = jest.spyOn(child.observer, 'crossdomainObserve').mockImplementation(() => {})
+    jest.spyOn(child.ticker, 'start').mockImplementation(() => {})
+
+    jest.spyOn(parent, 'checkNodeId').mockResolvedValue(FRAME_ID)
+    jest.spyOn(parent, 'frameOf').mockReturnValue({ contentWindow: childWin })
+  })
+
+  afterEach(() => {
+    child.stop()
+    parent.stop()
+    jest.clearAllTimers()
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  const startBoth = async () => {
+    void parent.start()
+    await wait()
+    void child.start()
+    await wait()
+    expect(child.active()).toBe(true)
+    expect(observed).toHaveBeenCalledTimes(1)
+  }
+
+  test('a child stopped with its parent starts again and re-attaches when the parent starts again', async () => {
+    await startBoth()
+
+    parent.stop()
+    poll()
+    expect(child.active()).toBe(false)
+
+    void parent.start()
+    await wait()
+    poll()
+    await wait()
+    expect(child.active()).toBe(true)
+    expect(observed).toHaveBeenCalledTimes(2)
+    expect(observed.mock.calls[1][0]).toBe(FRAME_ID)
+  })
+
+  test('a child ends in the state of the last parent start, whatever was queued between its polls', async () => {
+    await startBoth()
+    parent.stop()
+    poll()
+
+    void parent.start()
+    await wait()
+    parent.stop()
+    void parent.start()
+    await wait()
+    poll()
+    await wait()
+    poll()
+    await wait()
+
+    expect(parent.active()).toBe(true)
+    expect(child.active()).toBe(true)
+  })
+})

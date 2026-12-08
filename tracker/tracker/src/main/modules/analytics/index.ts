@@ -146,7 +146,7 @@ export default class Analytics {
   reset = () => {
     this.people.reset(true)
     this.events.reset()
-    this.batcher.stop()
+    this.batcher.flush()
     if (this.standalone) {
       this.token = null
       this.sessionStorage.setItem(STORAGEKEY, '')

@@ -68,6 +68,27 @@ const waitFrames = () => new Promise((r) => setTimeout(r, 300))
 afterEach(() => observer.disconnect())
 
 describe.each(['default', 'next'] as const)('%s observer: attributes of masked content', (core) => {
+  test('a hidden placeholder keeps its size when the page changes its style', async () => {
+    setup(core, '<div id="h" data-openreplay-hidden style="display: block">secret</div>')
+    Object.defineProperty($('#h'), 'clientWidth', { configurable: true, value: 120 })
+    Object.defineProperty($('#h'), 'clientHeight', { configurable: true, value: 40 })
+    ;($('#h') as HTMLElement).style.opacity = '0.5'
+    await flush()
+    expect(urlAttr($('#h'), 'style')).toBe('display: block; opacity: 0.5; width: 120px; height: 40px;')
+  })
+
+  test('a shadow root attached later inside a same-origin iframe is recorded', async () => {
+    setup(core, '<iframe id="f"></iframe>')
+    await waitFrames()
+    const doc = ($('#f') as HTMLIFrameElement).contentDocument!
+    const host = doc.createElement('x-card')
+    doc.body.append(host)
+    await flush()
+    host.attachShadow({ mode: 'open' }).innerHTML = '<p>inside the card</p>'
+    await flush()
+    expect(allData()).toContain('inside the card')
+  })
+
   test('content attributes of obscured and hidden nodes are masked, layout and state ones kept', () => {
     setup(
       core,
@@ -169,7 +190,7 @@ describe.each(['default', 'next'] as const)('%s observer: attributes of masked c
     expect(attrs($('#s'))).toEqual({ title: 'Jane', 'data-name': 'Jane' })
   })
 
-  test('what a masked element would draw is not recorded: svg href, poster, style url()', () => {
+  test('what a masked element would draw is not recorded: svg href, poster, object, style url()', () => {
     setup(
       core,
       `<div data-openreplay-obscured>
@@ -178,7 +199,10 @@ describe.each(['default', 'next'] as const)('%s observer: attributes of masked c
         <symbol id="sig"><text>Jane Smith</text></symbol><use id="u" href="#sig"></use></svg>
         <video id="v" poster="/jane.png" controls></video>
         <div id="d" style="width: 64px; background-image: url('/jane.png'); clip-path: url(#c)"></div>
+        <div id="is" style="background-image: image-set('/jane.png' 1x, url(/jane@2x.png) 2x); color: red"></div>
+        <div style="background-image: image-set(/* ) */ url(a\\)) 1x, '/statements/2x.png' 2x)"></div>
       </div>
+      <object id="ho" data-openreplay-hidden data="/statements/456.pdf" width="300"></object>
       <div id="h" data-openreplay-hidden style="background: url(data:image/png;base64,BBBB)">x</div>
       <svg><image id="pi" href="/logo.png"></image></svg><video id="pv" poster="/intro.png"></video>
       <div id="pd" style="background-image: url(/logo.png)"></div>`,
@@ -193,6 +217,8 @@ describe.each(['default', 'next'] as const)('%s observer: attributes of masked c
     expect(urlAttr($('#d'), 'style')).toBe(
       'width: 64px; background-image: none; clip-path: url(#c)',
     )
+    expect(urlAttr($('#is'), 'style')).toBe('background-image: none; color: red')
+    expect(JSON.stringify(sent)).not.toContain('statements')
     expect(urlAttr($('#h'), 'style')).not.toContain('BBBB')
     expect(urlAttr($('#pi'), 'href')).toBe('/logo.png')
     expect(attrs($('#pv')).poster).toBe('/intro.png')

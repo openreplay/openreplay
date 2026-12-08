@@ -61,7 +61,8 @@ export default function (app: App) {
             ffDataArr.push(ffData)
             docFonts.set(wnd.document, ffDataArr)
 
-            const parentID = wnd === window ? 0 : app.nodes.getID(wnd.document)
+            // the top document has no id; a crossdomain child's document has one
+            const parentID = app.nodes.getID(wnd.document) ?? (wnd === window ? 0 : undefined)
             if (parentID !== undefined && app.active()) {
               app.send(LoadFontFace(parentID, ...ffData))
             }
@@ -85,7 +86,7 @@ export default function (app: App) {
         return
       }
 
-      const parentID = node.defaultView === window ? 0 : app.nodes.getID(node)
+      const parentID = app.nodes.getID(node) ?? (node.defaultView === window ? 0 : undefined)
       if (parentID === undefined) {
         return
       }

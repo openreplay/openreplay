@@ -172,6 +172,26 @@ describe('Console logging module', () => {
     ])
   })
 
+  it('records failed assertions only', () => {
+    mainFunction(mockApp, { consoleMethods: ['assert'], consoleThrottling: 1 })
+    globalThis.console.assert(true, 'user missing')
+    globalThis.console.assert(false, 'user missing')
+    expect(originals.assert).toHaveBeenCalledTimes(2)
+    expect(mockApp.send).toHaveBeenCalledTimes(1)
+    expect(mockApp.send).toHaveBeenCalledWith([CONSOLE_LOG, 'assert', 'false user missing'])
+  })
+
+  it('prints values without a prototype', () => {
+    mainFunction(mockApp, { consoleMethods: ['log'], consoleThrottling: 30 })
+    const bare = Object.assign(Object.create(null), { id: 1 })
+    globalThis.console.log('%s', bare, { nested: bare })
+    expect(mockApp.send).toHaveBeenCalledWith([
+      CONSOLE_LOG,
+      'log',
+      '[object Object] {nested: [object Object]}',
+    ])
+  })
+
   it('truncates arrays and objects to 10 entries', () => {
     mainFunction(mockApp, { consoleMethods: ['log'], consoleThrottling: 30 })
     const arr = Array.from({ length: 12 }, (_, i) => i)

@@ -73,7 +73,14 @@ class TagWatcher {
     this.interval = setInterval(() => {
       this.tags.forEach((tag) => {
         if (!matchesLocation(tag)) return
-        const possibleEls = document.querySelectorAll(tag.selector)
+        let possibleEls: NodeListOf<Element>
+        try {
+          possibleEls = document.querySelectorAll(tag.selector)
+        } catch (e) {
+          // a selector the browser can't parse would throw into the page on every tick
+          this.tags = this.tags.filter((t) => t !== tag)
+          return
+        }
         if (possibleEls.length > 0) {
           const el = possibleEls[0]
           // @ts-ignore

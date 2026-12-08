@@ -20,7 +20,14 @@ const INPUT_TYPES = [
   'date',
   'tel',
   'time',
+  'url',
+  'datetime-local',
+  'month',
+  'week',
+  'color',
 ]
+// masked by obscureInputDates and not taken for numbers
+const DATE_TYPES = new Set(['date', 'datetime-local', 'month', 'week'])
 
 // TODO: take into consideration "contenteditable" attribute
 type TextFieldElement = HTMLInputElement | HTMLTextAreaElement
@@ -168,8 +175,8 @@ export default function (app: App, opts: Partial<Options>): void {
     } else if (
       (inputMode !== InputMode.Hidden && app.sanitizer.isObscured(id)) ||
       (inputMode === InputMode.Plain &&
-        ((options.obscureInputNumbers && node.type !== 'date' && /\d\d\d\d/.test(value)) ||
-          (options.obscureInputDates && node.type === 'date') ||
+        ((options.obscureInputNumbers && !DATE_TYPES.has(node.type) && /\d\d\d\d/.test(value)) ||
+          (options.obscureInputDates && DATE_TYPES.has(node.type)) ||
           (options.obscureInputEmails && (node.type === 'email' || !!~value.indexOf('@')))))
     ) {
       inputMode = InputMode.Obscured

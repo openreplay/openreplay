@@ -137,9 +137,48 @@ function isContentAttribute(el: Element, name: string): boolean {
 function isResourceAttribute(el: Element, name: string): boolean {
   return isSVGElement(el)
     ? name === 'href' || name === 'xlink:href'
-    : name === 'poster' || name === 'background'
+    : name === 'poster' || name === 'background' || (name === 'data' && el.localName === 'object')
 }
 const CSS_URL = /url\(\s*(?!['"]?#)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^)\\])*)\s*\)/gi
+const IMAGE_SET = /(?:-webkit-)?image-set\(/gi
+
+/** image-set() takes bare strings as URLs too, so the whole call goes */
+function wipeCssUrls(css: string): string {
+  let out = ''
+  let from = 0
+  IMAGE_SET.lastIndex = 0
+  for (let m = IMAGE_SET.exec(css); m; m = IMAGE_SET.exec(css)) {
+    let depth = 1
+    let quote = ''
+    let i = IMAGE_SET.lastIndex
+    for (; i < css.length && depth > 0; i++) {
+      const c = css[i]
+      if (quote) {
+        if (c === '\\') i++
+        else if (c === quote) quote = ''
+      } else if (c === '\\') i++
+      else if (c === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2)
+        i = end === -1 ? css.length : end + 1
+      } else if (c === '"' || c === "'") quote = c
+      else if (c === '(') depth++
+      else if (c === ')') depth--
+    }
+    out += css.slice(from, m.index) + 'none'
+    from = IMAGE_SET.lastIndex = i
+  }
+  return (out + css.slice(from)).replace(CSS_URL, 'none')
+}
+
+let styleScratch: HTMLElement | null = null
+/** a hidden element is recorded empty, so a later style change must keep the size it is drawn at */
+export function placeholderStyle(el: Element, style: string | null): string {
+  styleScratch ??= document.createElement('div')
+  styleScratch.style.cssText = style ?? ''
+  styleScratch.style.width = `${el.clientWidth}px`
+  styleScratch.style.height = `${el.clientHeight}px`
+  return styleScratch.style.cssText
+}
 
 function maskAttribute(app: App, id: number, el: Element, name: string, value: string): string {
   if (!app.sanitizer.isObscured(id)) return value
@@ -153,7 +192,7 @@ function maskAttribute(app: App, id: number, el: Element, name: string, value: s
       : app.sanitizer.wipe(value)
   }
   if (isResourceAttribute(el, name)) return value.startsWith('#') ? value : ''
-  if (name === 'style') return value.replace(CSS_URL, 'none')
+  if (name === 'style') return wipeCssUrls(value)
   return value
 }
 
@@ -386,7 +425,7 @@ export function sendContentAttributes(ctx: AttributeContext, id: number, el: Ele
       isContentAttribute(el, name) ||
       isStateAttribute(el, name) ||
       isResourceAttribute(el, name) ||
-      (name === 'style' && /url\(/i.test(value))
+      (name === 'style' && /url\(|image-set\(/i.test(value))
     ) {
       sendNodeAttribute(ctx, id, el, name, value)
     }
@@ -840,8 +879,12 @@ export default abstract class Observer {
       if (!isElementNode(node)) {
         throw 'commitNode: node is not an element'
       }
+      const hidden = this.app.sanitizer.isHidden(id)
       for (const name of attr) {
-        sendNodeAttribute(this.attrCtx, id, node, name, node.getAttribute(name))
+        const value = node.getAttribute(name)
+        sendNodeAttribute(
+          this.attrCtx, id, node, name, hidden && name === 'style' ? placeholderStyle(node, value) : value,
+        )
       }
     }
     if (this.textSet.has(id)) {

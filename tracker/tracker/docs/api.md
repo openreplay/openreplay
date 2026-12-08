@@ -51,7 +51,7 @@ Stops recording for good without sending what is still buffered, e.g. when the u
 Tracker methods are no-ops afterwards (`start()` resolves `{ success: false }`), `tracker.analytics` sends nothing and stores no ids, and the page can't record again until it reloads (a second tracker instance is refused). With `crossdomain.enabled`, the trackers in cross-origin iframes discard too the next time they poll the parent (within about a quarter of a second; the iframe needs this tracker version as well). `stop()` doesn't change them.
 
 ### `coldStart(startOpts?: Partial<StartOptions>, conditional?: boolean): Promise<never> | undefined`
-Records into a rolling ~30 s in-memory buffer without creating a session. Calling `start()` later creates the session and sends the buffer, so the moments before the trigger (an error, a checkout step) are kept. `conditional: true` loads the recording conditions set in the project settings and starts when one matches. Returns a rejected promise only when the tracker isn't initialized.
+Records into a rolling ~30 s in-memory buffer without creating a session. Calling `start()` later creates the session and sends the buffer, so the moments before the trigger (an error, a checkout step) are kept. `conditional: true` loads the recording conditions set in the project settings and starts when one matches. Session filters in a condition (country, city, state, OS, browser and version, device and device type, UTM source/medium/campaign, referrer, revision id, user id) must match the session; a condition with a filter the tracker can't check (issues) is skipped, with a warning in the debug log. Returns a rejected promise only when the tracker isn't initialized.
 
 ### `isActive(): boolean`
 `true` while a session is being recorded.
@@ -134,7 +134,7 @@ Product analytics event (batched; `send_immediately` skips the batch).
 
 ### `analytics: Analytics | null`
 - `analytics.identify(userId)`, `analytics.reset()` (call on logout)
-- `analytics.people.setProperties(propsOrName, value?)`, `.setPropertiesOnce(props)`, `.increment(key, n)`, `.appendValues(key, value)`, `.appendUniqueValues(key, value)`, `.deleteUser()`
+- `analytics.people.setProperties(propsOrName, value?)`, `.setPropertiesOnce(props)`, `.increment(key, n)`, `.deleteUser()`; `.appendValues` / `.appendUniqueValues` (and `append` / `union`) are deprecated aliases of `setProperties(key, value)` and overwrite the property
 - `analytics.events.setProperty(propsOrName, value?)` (super property sent with every event), `.setPropertiesOnce(...)`, `.unsetProperties(names)`
 
 ### `setAnalyticsToken(token: string): void` / `getAnalyticsToken(): string | undefined`
@@ -215,7 +215,7 @@ Passed to `configure()` / `new Tracker()`. All optional except `projectKey`.
 | `domSanitizer` | `(node: Element) => SanitizeLevel` | Per-element masking rule. |
 | `randomizeMaskLength` | `false` | Stars don't match the length of what they hide: masked text keeps a random share of them (none to all, spaces kept), masked inputs drop up to a third. The count depends only on the length and a random key kept in `localStorage` (removed by `discard()`), so repeats show the same stars. `<select>` values and their options keep exact lengths, so the replay still shows the chosen option. |
 | `urls` | `{ urlSanitizer?, titleSanitizer?, replaceHashSymbol? }` | Rewrite recorded page URLs/titles (strip tokens, PII). |
-| `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. |
+| `resourceNameSanitizer` | `(url: string) => string` | Rewrite resource timing URLs. By default, sensitive query parameters are masked as in network requests (`token`, `api_key`, `auth`, `password`, session ids, ...). |
 | `captureSanitizer` | `(data: CaptureData) => string \| null` | Rewrite or drop attributes, resource URLs, CSS and fonts after masking, see [`captureSanitizer`](#capturesanitizer-option). Turns off canvas and cross-domain iframe capture. |
 | `excludedResourceUrls` | `string[]` | Skip resource timings for these URLs. |
 | `customAttributes` | `string[]` | Attributes (e.g. `'data-testid'`) to prefer in click selectors and input labels. |

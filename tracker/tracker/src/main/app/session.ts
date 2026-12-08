@@ -2,7 +2,7 @@ import type App from './index.js'
 import { generateRandomId } from '../utils.js'
 import { safeUserID } from '../modules/analytics/utils.js'
 
-interface UserInfo {
+export interface UserInfo {
   userBrowser: string
   userCity: string
   userCountry: string

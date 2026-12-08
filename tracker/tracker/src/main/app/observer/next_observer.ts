@@ -47,6 +47,7 @@ import IFrameOffsets, { Offset } from './iframe_offsets.js'
 import {
   isIgnored,
   sendNodeAttribute,
+  placeholderStyle,
   sendContentAttributes,
   refreshStateAttributes,
   AttributeContext,
@@ -289,9 +290,21 @@ export default class NextObserver
 
   private patchShadow() {
     if (!nativeAttachShadow) return
+    Element.prototype.attachShadow = this.shadowPatch(nativeAttachShadow)
+  }
+
+  /** a same-origin iframe has its own Element.prototype; its patch stays and idles while stopped */
+  private patchFrameShadow(win: Context) {
+    const proto = win.Element?.prototype
+    if (proto && proto !== Element.prototype && proto.attachShadow) {
+      proto.attachShadow = this.shadowPatch(proto.attachShadow)
+    }
+  }
+
+  private shadowPatch(native: Element['attachShadow']) {
     const self = this
-    Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
-      const sr = nativeAttachShadow.call(this, init)
+    return function (this: Element, init: ShadowRootInit) {
+      const sr = native.call(this, init)
       if (init && init.mode === 'closed') self.closedShadows.set(this, sr)
       // re-entrant calls (custom element constructors run by our own cloneNode) are
       // picked up when the host gets placed
@@ -359,6 +372,7 @@ export default class NextObserver
     // a same-origin navigation may keep the global (initial about:blank) or create a new one
     if (win && win === win.window && !(win as any)[this.contextMark]) {
       ;(win as any)[this.contextMark] = true
+      this.patchFrameShadow(win)
       this.newContexts.push(win)
     }
   }
@@ -886,7 +900,14 @@ export default class NextObserver
       const r = this.nodes.live(n)
       if (r === undefined || (r.b === batch && r.f & FRESH) || n.nodeType !== ELEMENT) continue
       for (const name of names) {
-        sendNodeAttribute(this.attrCtx, r.id, n as Element, name, (n as Element).getAttribute(name))
+        const value = (n as Element).getAttribute(name)
+        sendNodeAttribute(
+          this.attrCtx,
+          r.id,
+          n as Element,
+          name,
+          r.lvl === SanitizeLevel.Hidden && name === 'style' ? placeholderStyle(n as Element, value) : value,
+        )
       }
     }
     for (const n of this.texts) {

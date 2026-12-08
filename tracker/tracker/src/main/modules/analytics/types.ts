@@ -3,8 +3,6 @@ export const mutationTypes = {
   deleteUser: 'delete_user',
   setProperty: 'set_property',
   setPropertyOnce: 'set_property_once',
-  appendProperty: 'append_property',
-  appendUniqueProperty: 'append_unique_property',
   incrementProperty: 'increment_property',
 }
 

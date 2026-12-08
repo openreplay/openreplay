@@ -73,6 +73,39 @@ describe('stop() is final for pending starts and restarts', () => {
   })
 
   describe('start()', () => {
+    test('stop() puts what was sent since the last commit into the final batch', async () => {
+      await startActive()
+      // a real postMessage clones the batch before the app empties it
+      app.worker.postMessage = (m: any) => workerMsgs.push(Array.isArray(m) ? [...m] : m)
+      app.send([27, 'logout', '{}'])
+      app.stop()
+
+      const stopAt = workerMsgs.indexOf('stop')
+      const eventAt = workerMsgs.findIndex(
+        (m) => Array.isArray(m) && m.some((msg) => Array.isArray(msg) && msg[1] === 'logout'),
+      )
+      expect(eventAt).toBeGreaterThanOrEqual(0)
+      expect(eventAt).toBeLessThan(stopAt)
+    })
+
+    test('a batch the worker cannot take is dropped, and the tracker stops and starts again', async () => {
+      await startActive()
+      const post = app.worker.postMessage
+      app.worker.postMessage = (m: any) => {
+        if (Array.isArray(m)) throw new Error('DataCloneError')
+        post(m)
+      }
+      app.send([27, 'unclonable', '{}'])
+      app.commit()
+      await jest.advanceTimersByTimeAsync(100)
+      expect(workerMsgs).toContain('stop')
+      expect(app.active()).toBe(false)
+
+      app.worker.postMessage = post
+      await jest.advanceTimersByTimeAsync(1000)
+      expect(app.active()).toBe(true)
+    })
+
     test('a start response arriving after stop() does not activate the tracker', async () => {
       const res = deferred<any>()
       fetchMock.mockImplementation((url) =>

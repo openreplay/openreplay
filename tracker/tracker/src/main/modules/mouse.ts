@@ -242,6 +242,8 @@ export default function (app: App, options?: MouseHandlerOptions): void {
   }
 
   app.attachStartCallback(() => {
+    // a conditional cold start runs start callbacks again when it starts recording
+    if (checkIntervalId) clearInterval(checkIntervalId as unknown as number)
     checkIntervalId = setInterval(() => checkMouseShaking(), shakeCheckInterval)
   })
 

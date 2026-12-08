@@ -66,12 +66,12 @@ describe('inlineRemoteCss', () => {
   });
 
   test('should handle successful fetch and process CSS text', async () => {
-    mockNode.href = 'http://example.com/style.css';
+    mockNode.href = 'http://example.com/assets/css/style.css';
     const mockSheet = {};
     globalThis.fetch.mockImplementationOnce(() =>
       Promise.resolve({
         ok: true,
-        text: () => Promise.resolve('body { color: red; }')
+        text: () => Promise.resolve('body { background: url(../img/bg.png); }')
       })
     );
     Object.defineProperty(mockSheet, 'cssRules', {
@@ -80,13 +80,16 @@ describe('inlineRemoteCss', () => {
     Object.defineProperty(mockNode, 'sheet', {
       get: () => mockSheet
     });
-    inlineRemoteCss(mockNode, 456,  'http://example.com',mockNextID,mockAdoptedSSInsertRuleURLBased, mockAdoptedSSAddOwner);
-    expect(globalThis.fetch).toHaveBeenCalledWith('http://example.com/style.css');
+    inlineRemoteCss(mockNode, 456,  'http://example.com/app/page',mockNextID,mockAdoptedSSInsertRuleURLBased, mockAdoptedSSAddOwner);
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://example.com/assets/css/style.css');
     await flush();
     expect(mockNextID).toHaveBeenCalledTimes(1);
     expect(mockAdoptedSSAddOwner).toHaveBeenCalledWith(123, 456);
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(1);
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 0, 'http://example.com');
+    // fetched text keeps its url()s relative to the stylesheet, not the page
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
+      123, 'body { background: url(../img/bg.png); }', 0, 'http://example.com/assets/css/style.css'
+    );
   });
 
   test('should handle complex CSS with multiple rules', async () => {
@@ -108,13 +111,13 @@ describe('inlineRemoteCss', () => {
     expect(mockNextID).toHaveBeenCalled();
     expect(mockAdoptedSSAddOwner).toHaveBeenCalledWith(123, 456);
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
-      123, 'body { color: red; }', 0, 'http://example.com'
+      123, 'body { color: red; }', 0, 'http://example.com/style.css'
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
-      123, '.class { background: blue; }', 1, 'http://example.com'
+      123, '.class { background: blue; }', 1, 'http://example.com/style.css'
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
-      123, '@media (max-width: 600px) { body { font-size: 14px; } }', 2, 'http://example.com'
+      123, '@media (max-width: 600px) { body { font-size: 14px; } }', 2, 'http://example.com/style.css'
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(3);
   });
@@ -139,10 +142,10 @@ describe('inlineRemoteCss', () => {
     expect(mockNextID).toHaveBeenCalled();
     expect(mockAdoptedSSAddOwner).toHaveBeenCalledWith(123, 456);
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
-      123, 'body { color: red; }', 0, 'http://example.com'
+      123, 'body { color: red; }', 0, 'http://example.com/style.css'
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(
-      123, '.class { background: blue; }', 1, 'http://example.com'
+      123, '.class { background: blue; }', 1, 'http://example.com/style.css'
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(2);
   });
@@ -164,7 +167,7 @@ describe('inlineRemoteCss', () => {
     expect(mockAdoptedSSInsertRuleURLBased).not.toHaveBeenCalled();
     sheet = { cssRules: [{ cssText: 'body { color: red; }' }] };
     mockNode.dispatchEvent(new Event('load'));
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 0, 'http://example.com');
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 0, 'http://example.com/style.css');
     consoleSpy.mockRestore();
   });
 
@@ -192,7 +195,7 @@ describe('inlineRemoteCss', () => {
       expect.objectContaining({ message: 'response status 404' })
     );
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(1);
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 0, 'http://example.com');
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 0, 'http://example.com/style.css');
     consoleSpy.mockRestore();
   });
 
@@ -204,8 +207,8 @@ describe('inlineRemoteCss', () => {
     });
     inlineRemoteCss(mockNode, 456, 'http://example.com', mockNextID, mockAdoptedSSInsertRuleURLBased, mockAdoptedSSAddOwner);
     await flush();
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, '@layer theme, base;', 0, 'http://example.com');
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 1, 'http://example.com');
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, '@layer theme, base;', 0, 'http://example.com/style.css');
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, 'body { color: red; }', 1, 'http://example.com/style.css');
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(2);
   });
 
@@ -218,7 +221,7 @@ describe('inlineRemoteCss', () => {
     });
     inlineRemoteCss(mockNode, 456, 'http://example.com', mockNextID, mockAdoptedSSInsertRuleURLBased, mockAdoptedSSAddOwner);
     await flush();
-    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, imp, 0, 'http://example.com');
+    expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledWith(123, imp, 0, 'http://example.com/style.css');
     expect(mockAdoptedSSInsertRuleURLBased).toHaveBeenCalledTimes(2);
   });
 });

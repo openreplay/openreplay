@@ -482,9 +482,17 @@ export function throttleWithTrailing<K, Args extends any[]>(
   const lastCalls = new Map<K, number>();
   const timeouts = new Map<K, ReturnType<typeof setTimeout>>();
   const lastArgs = new Map<K, Args>();
+  let sweptAt = 0;
 
   const throttled = function (key: K, ...args: Args) {
     const now = Date.now();
+    // a leading call with no follow-up leaves an entry no trailing call removes
+    if (now - sweptAt >= interval) {
+      sweptAt = now;
+      for (const [k, t] of lastCalls) {
+        if (now - t >= interval) lastCalls.delete(k);
+      }
+    }
     const lastCall = lastCalls.get(key) ?? 0;
     const remaining = interval - (now - lastCall);
 

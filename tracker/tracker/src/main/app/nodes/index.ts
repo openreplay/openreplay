@@ -1,6 +1,6 @@
 import { createEventListener, deleteEventListener } from '../../utils.js'
 import Maintainer, { MaintainerOptions } from './maintainer.js'
-import { pack, MASK_NODE } from './idSeq.js'
+import { pack, MASK_NODE, CSS_TEXT_IDS } from './idSeq.js'
 
 type NodeCallback = (node: Node, isStart: boolean) => void
 type ElementListener = [string, EventListener, boolean]
@@ -41,7 +41,7 @@ export default class Nodes {
 
   crossdomainMode(level: number, frameOrder: number) {
     this.nextNodeId = this.createFrameId(level, frameOrder)
-    this.idLimit = this.nextNodeId + MASK_NODE
+    this.idLimit = this.nextNodeId + MASK_NODE - CSS_TEXT_IDS
     this.idSpaceExhausted = false
   }
 

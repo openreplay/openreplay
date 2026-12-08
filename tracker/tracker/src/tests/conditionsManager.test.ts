@@ -1,5 +1,6 @@
 // @ts-nocheck
 import ConditionsManager from '../main/modules/conditionsManager'
+import App from '../main/app/index.js'
 import { describe, expect, jest, afterEach, beforeEach, test } from '@jest/globals'
 
 const Type = {
@@ -36,9 +37,17 @@ describe('ConditionsManager', () => {
     stopCallbacks = []
     appMock = {
       start: jest.fn(),
-      debug: { error: jest.fn() },
+      debug: { error: jest.fn(), warn: jest.fn() },
       options: { ingestPoint: 'https://example.com' },
       attachStopCallback: jest.fn((cb) => stopCallbacks.push(cb)),
+      session: {
+        // what the doNotRecord start answered
+        userInfo: { userCountry: 'US', userOS: 'Mac OS X', userBrowser: 'Chrome' },
+        userID: undefined,
+        getInfo() {
+          return { userID: this.userID }
+        },
+      },
     }
     startOptionsMock = { forceNew: false }
     globalThis.fetch = respond([
@@ -174,6 +183,16 @@ describe('ConditionsManager', () => {
       )
       make([
         { type: 'click', operator: 'isNot', value: ['clickLabel', '#selector'], name: 'cl' },
+      ]).processMessage(click)
+      expect(appMock.start).not.toHaveBeenCalled()
+    })
+
+    test('a negated operator needs every field to pass', () => {
+      make([{ type: 'click', operator: 'isNot', value: ['clickLabel'], name: 'cl' }]).processMessage(
+        click,
+      )
+      make([
+        { type: 'click', operator: 'notContains', value: ['selector'], name: 'cl' },
       ]).processMessage(click)
       expect(appMock.start).not.toHaveBeenCalled()
     })
@@ -331,8 +350,8 @@ describe('ConditionsManager', () => {
       jest.useFakeTimers()
       let perfNow = 0
       jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
-      const m = make()
-      m.processDuration(5000, 'long')
+      const m = make([{ type: 'session_duration', value: [5000], name: 'long' }])
+      m.startDurations()
 
       perfNow = 4000
       jest.advanceTimersByTime(3000)
@@ -344,16 +363,285 @@ describe('ConditionsManager', () => {
       expect(m.durationInts).toEqual([])
     })
 
-    test('interval is cleared on stop', () => {
-      jest.useFakeTimers()
-      jest.spyOn(performance, 'now').mockImplementation(() => 0)
-      const m = make()
-      m.processDuration(5000, 'long')
-      m.processDuration(9000, 'longer')
-      expect(m.durationInts).toHaveLength(2)
-      stopCallbacks.forEach((cb) => cb())
-      expect(m.durationInts).toEqual([])
-      expect(jest.getTimerCount()).toBe(0)
+  })
+
+  // the shape /v1/web/conditions returns: filters re-marshalled by the backend's model.Filter
+  describe('current filter model', () => {
+    const f = (name: string, extra: any = {}) => ({
+      name,
+      operator: 'is',
+      value: [],
+      propertyOrder: 'and',
+      isEvent: true,
+      autoCaptured: true,
+      dataType: 'string',
+      filters: [],
+      isAction: false,
+      isSegment: false,
+      ...extra,
     })
+    const prop = (name: string, operator: string, value: string[], extra: any = {}) =>
+      f(name, { operator, value, isEvent: false, autoCaptured: false, ...extra })
+    const sets = [
+      { name: 'Buy click', filters: [f('CLICK', { filters: [prop('label', 'is', ['Buy'])] })] },
+      {
+        name: 'API errors',
+        filters: [
+          f('REQUEST', {
+            filters: [prop('status', '>=', ['500']), prop('urlPath', 'startsWith', ['/api/'])],
+          }),
+        ],
+      },
+      { name: 'Checkout page', filters: [f('LOCATION', { filters: [prop('urlPath', 'is', ['/checkout'])] })] },
+      { name: 'Type errors', filters: [f('ERROR', { filters: [prop('name', 'is', ['TypeError'])] })] },
+      {
+        name: 'Pro signup',
+        filters: [f('signup', { autoCaptured: false, filters: [prop('plan', 'is', ['pro'])] })],
+      },
+      { name: 'Long', filters: [f('duration', { isEvent: false, operator: '>=', value: ['60000'] })] },
+      { name: 'Slow API', filters: [f('REQUEST', { filters: [prop('duration', '=', ['1000', '5000'])] })] },
+      { name: 'Order page', filters: [f('LOCATION', { filters: [prop('urlPath', 'regex', ['^/orders/\\d+$'])] })] },
+      { name: 'Custom CLICK', filters: [f('CLICK', { autoCaptured: false })] },
+      {
+        name: 'January renewals',
+        filters: [
+          f('renew', {
+            autoCaptured: false,
+            filters: [
+              prop('renews_on', 'on', [String(Date.UTC(2027, 0, 1)), String(Date.UTC(2027, 0, 31))], {
+                dataType: 'date',
+              }),
+            ],
+          }),
+        ],
+      },
+      // could backtrack for minutes on the visitor's page
+      { name: 'Unsafe regex', filters: [f('LOCATION', { filters: [prop('url', 'regex', ['^(a|aa)+$'])] })] },
+      {
+        name: 'Chained optionals',
+        filters: [f('CLICK', { filters: [prop('label', 'regex', [`${'a?'.repeat(30)}b`])] })],
+      },
+      { name: 'Unsupported', filters: [f('CLICK'), f('INPUT')] },
+      { name: 'Unknown operator', filters: [f('CLICK', { filters: [prop('label', 'soundsLike', ['x'])] })] },
+      { name: 'Unreadable', filters: [f('ERROR', { filters: [prop('level', 'isNot', ['warn'])] })] },
+      { name: 'Unknown session', filters: [f('CLICK'), f('issue', { isEvent: false, value: ['crash'] })] },
+      {
+        name: 'Other country',
+        filters: [f('CLICK'), f('userCountry', { isEvent: false, value: ['DE'] })],
+      },
+      {
+        name: 'US syntax errors',
+        filters: [
+          f('ERROR', { filters: [prop('name', 'is', ['SyntaxError'])] }),
+          f('userCountry', { isEvent: false, value: ['US', 'CA'] }),
+          f('userBrowser', { isEvent: false, operator: 'isNot', value: ['Safari'] }),
+        ],
+      },
+    ].map((c) => ({ ...c, captureRate: 100 }))
+
+    const fetched = async () => {
+      globalThis.fetch = respond(sets)
+      const m = make()
+      await m.fetchConditions('1', 't')
+      return m
+    }
+
+    test('a set with a filter it cannot check, or that this session fails, is dropped whole', async () => {
+      const m = await fetched()
+      const names = m.conditions.map((c) => c.name)
+      for (const dropped of [
+        'Unsupported',
+        'Unknown operator',
+        'Unsafe regex',
+        'Chained optionals',
+        'Unreadable',
+        'Unknown session',
+        'Other country',
+      ]) {
+        expect(names).not.toContain(dropped)
+      }
+      expect(names).toContain('US syntax errors')
+      expect(appMock.debug.warn).toHaveBeenCalledWith(expect.stringContaining('"issue"'))
+    })
+
+    test('session values from the page and the user agent gate a set, the user id once it matches', async () => {
+      history.replaceState(null, '', '/?utm_source=newsletter')
+      jest.spyOn(document, 'referrer', 'get').mockReturnValue('https://www.google.com/')
+      const chrome =
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.109 Safari/537.36'
+      jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(chrome)
+      jest.spyOn(navigator, 'appVersion', 'get').mockReturnValue(chrome.slice(8))
+      const session = (name: string, value: string[], operator = 'is') =>
+        f(name, { isEvent: false, operator, value })
+      globalThis.fetch = respond([
+        { name: 'Newsletter clicks', captureRate: 100, filters: [f('CLICK'), session('utmSource', ['newsletter'])] },
+        { name: 'Spring campaign', captureRate: 100, filters: [f('CLICK'), session('utmCampaign', ['spring'])] },
+        // userOS 'Mac OS X' from the start answer
+        { name: 'Mobile clicks', captureRate: 100, filters: [f('CLICK'), session('userDeviceType', ['mobile'])] },
+        {
+          name: 'Chrome 120 on desktop',
+          captureRate: 100,
+          filters: [f('CLICK'), session('userDeviceType', ['desktop']), session('userBrowserVersion', ['120.0.6099'])],
+        },
+        {
+          name: 'VIP errors',
+          captureRate: 100,
+          filters: [f('ERROR'), session('referrer', ['google'], 'contains'), session('userId', ['vip'])],
+        },
+      ])
+      const m = make()
+      // the app drops the campaign params while the conditions load
+      history.replaceState(null, '', '/')
+      await m.fetchConditions('1', 't')
+      expect(m.conditions.map((c) => c.name)).toEqual(['Newsletter clicks', 'Chrome 120 on desktop', 'VIP errors'])
+
+      const error = [Type.JSException, 'Error', 'x', '[]', '{}']
+      m.processMessage(error)
+      expect(appMock.start).not.toHaveBeenCalled()
+      appMock.session.userID = 'vip'
+      m.processMessage(error)
+      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'VIP errors')
+    })
+
+    test('a set of session filters only records a matching session from the start', async () => {
+      jest.useFakeTimers()
+      globalThis.fetch = respond([
+        { name: 'From US', captureRate: 100, filters: [f('userCountry', { isEvent: false, value: ['US'] })] },
+      ])
+      const m = make()
+      await m.fetchConditions('1', 't')
+      // armed by coldStart once buffering starts
+      m.startDurations()
+      jest.advanceTimersByTime(1000)
+      expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, 'From US')
+    })
+
+    test.each([
+      ['Buy click', [Type.MouseClick, 1, 0, 'Buy', 'button.buy']],
+      [null, [Type.MouseClick, 1, 0, 'Cancel', 'Buy']],
+      ['API errors', netMsg('GET', 'https://x.io/api/users?q=1', 502)],
+      [null, netMsg('GET', 'https://x.io/static/app.js', 502)],
+      [null, netMsg('GET', 'https://x.io/api/users', 404)],
+      ['Checkout page', [Type.SetPageLocation, 'https://shop.io/checkout?step=2', '', 0]],
+      ['Type errors', [Type.JSException, 'TypeError', 'x is undefined', '[]', '{}']],
+      ['US syntax errors', [Type.JSException, 'SyntaxError', 'x', '[]', '{}']],
+      [null, [Type.JSException, 'RangeError', 'TypeError', '[]', '{}']],
+      ['Pro signup', [Type.CustomEvent, 'signup', '{"plan":"pro"}']],
+      ['Slow API', netMsg('GET', 'https://x.io/v2/report', 200, 2000)],
+      [null, netMsg('GET', 'https://x.io/v2/report', 200, 6000)],
+      ['Order page', [Type.SetPageLocation, 'https://shop.io/orders/42', '', 0]],
+      [null, [Type.SetPageLocation, 'https://shop.io/orders/new', '', 0]],
+      // too long to test safely, and a shortened one could match where the whole doesn't
+      [null, [Type.SetPageLocation, `https://shop.io/orders/${'1'.repeat(1200)}x`, '', 0]],
+      ['Custom CLICK', [Type.CustomEvent, 'CLICK', '{}']],
+      ['January renewals', [Type.CustomEvent, 'renew', '{"renews_on":"2027-01-15"}']],
+      [null, [Type.CustomEvent, 'renew', '{"renews_on":"2027-03-01"}']],
+      [null, [Type.CustomEvent, 'signup', '{"plan":"free"}']],
+      [null, [Type.CustomEvent, 'plan', '{"plan":"pro"}']],
+    ])('triggers %s', async (expected, message) => {
+      const m = await fetched()
+      m.processMessage(message)
+      if (expected) expect(appMock.start).toHaveBeenCalledWith(startOptionsMock, undefined, expected)
+      else expect(appMock.start).not.toHaveBeenCalled()
+      m.clearDurations()
+    })
+  })
+})
+
+describe('conditional cold start', () => {
+  let app: any
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    ;(global as any).IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    window.fetch = jest.fn(async (url: string) => ({
+      status: 200,
+      json: async () =>
+        url.includes('/v1/web/conditions/')
+          ? {
+              conditions: [
+                {
+                  name: 'Long',
+                  captureRate: 100,
+                  filters: [{ name: 'duration', isEvent: false, operator: '>=', value: ['45000'] }],
+                },
+              ],
+            }
+          : url.includes('/tags')
+            ? { tags: [] }
+            : { token: 'tok', projectID: '1' },
+      text: async () => '',
+    })) as any
+    app = new App(
+      'key',
+      undefined,
+      { ingestPoint: 'https://ingest.test', __debug_report_edp: null } as any,
+      () => {},
+      false,
+    ) as any
+    app.worker = { postMessage() {}, terminate() {} }
+    jest.spyOn(app.observer, 'observe').mockImplementation(() => {})
+    jest.spyOn(app.ticker, 'start').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    app.stop()
+    jest.clearAllTimers()
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  test('listeners and duration timers survive the 30s buffer cycle', async () => {
+    let perfNow = 0
+    jest.spyOn(performance, 'now').mockImplementation(() => perfNow)
+    const clicks = jest.fn()
+    app.attachEventListener(document, 'click', clicks, false)
+    const start = jest.spyOn(app, 'start').mockImplementation(async () => ({ success: true }))
+
+    await app.coldStart({}, true)
+    perfNow = 31000
+    await jest.advanceTimersByTimeAsync(31000)
+
+    document.dispatchEvent(new MouseEvent('click'))
+    expect(clicks).toHaveBeenCalledTimes(1)
+    // the backend sends the duration in ms
+    expect(start).not.toHaveBeenCalled()
+
+    perfNow = 46000
+    await jest.advanceTimersByTimeAsync(15000)
+    expect(start).toHaveBeenCalledWith({}, undefined, 'Long')
+  })
+
+  test('a condition starts recording only once buffering has, however long setup takes', async () => {
+    const answers: Record<string, unknown> = {
+      conditions: {
+        conditions: [
+          {
+            name: 'US',
+            captureRate: 100,
+            filters: [{ name: 'userCountry', isEvent: false, operator: 'is', value: ['US'] }],
+          },
+        ],
+      },
+      tags: { tags: [] },
+      start: { token: 'tok', projectID: '1', userCountry: 'US' },
+    }
+    window.fetch = jest.fn((url: string) => {
+      const key = url.includes('/v1/web/conditions/') ? 'conditions' : url.includes('/tags') ? 'tags' : 'start'
+      const json = async () => answers[key]
+      // a slow tags request keeps setup going
+      return new Promise((r) => setTimeout(() => r({ status: 200, json, text: async () => '' }), key === 'tags' ? 2000 : 0))
+    }) as any
+    const start = jest.spyOn(app, 'start').mockImplementation(async () => ({ success: true }))
+
+    void app.coldStart({}, true)
+    await jest.advanceTimersByTimeAsync(1500)
+    expect(start).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(2000)
+    expect(start).toHaveBeenCalledWith({}, undefined, 'US')
   })
 })

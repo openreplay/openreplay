@@ -35,7 +35,9 @@ import Message, {
 } from './messages.gen.js'
 import Nodes from './nodes/index.js'
 import NextNodes from './nodes/next_nodes.js'
-import { MASK_ORDER } from './nodes/idSeq.js'
+import { MASK_ORDER, pack } from './nodes/idSeq.js'
+import { setSheetIDBase } from '../modules/constructedStyleSheets.js'
+import { setFakeTextIDBase } from './observer/cssInliner.js'
 import type { Options as ObserverOptions } from './observer/top_observer.js'
 import Observer, { InlineCssMode } from './observer/top_observer.js'
 import NextObserver from './observer/next_observer.js'
@@ -944,7 +946,13 @@ export default class App {
         return
       }
     }
-    if (!this.active()) return
+    if (!this.active()) {
+      // stop() queued a kill for the children; they only get it in reply to a poll
+      if (data.line === proto.polling && this.pollingQueue[proto.killIframe]) {
+        this.sendNextCommand(event, data.context)
+      }
+      return
+    }
     if (data.line === proto.iframeDebug) {
       // A child posted its once-per-minute snapshot; surface it in our recorded console.
       this.send(ConsoleLog('info', `[OR_XDOMAIN_IFRAME_DEBUG] ${data.debug as string}`))
@@ -1073,50 +1081,54 @@ export default class App {
         this.reAdoptOrphanFrame(event, data.context)
         return
       }
-      if (!this.pollingQueue.order.length) {
-        return
+      this.sendNextCommand(event, data.context)
+    }
+  }
+
+  private sendNextCommand(event: MessageEvent, context: string) {
+    if (!this.pollingQueue.order.length) {
+      return
+    }
+    this.pruneStaleFrames()
+    const liveSet = new Set(this.trackedFrames)
+    while (this.pollingQueue.order.length > 0) {
+      const head = this.pollingQueue.order[0]
+      this.pollingQueue[head] = this.pollingQueue[head].filter((ctx: string) => liveSet.has(ctx))
+      if (this.pollingQueue[head].length === 0) {
+        delete this.pollingQueue[head]
+        this.pollingQueue.order.shift()
+      } else {
+        break
       }
-      this.pruneStaleFrames()
-      const liveSet = new Set(this.trackedFrames)
-      while (this.pollingQueue.order.length > 0) {
-        const head = this.pollingQueue.order[0]
-        this.pollingQueue[head] = this.pollingQueue[head].filter((ctx: string) => liveSet.has(ctx))
-        if (this.pollingQueue[head].length === 0) {
-          delete this.pollingQueue[head]
-          this.pollingQueue.order.shift()
-        } else {
-          break
-        }
-      }
-      if (!this.pollingQueue.order.length) {
-        return
-      }
-      const nextCommand = this.pollingQueue.order[0]
-      if (this.pollingQueue[nextCommand].includes(data.context)) {
-        this.pollingQueue[nextCommand] = this.pollingQueue[nextCommand].filter(
-          (c: string) => c !== data.context,
-        )
-        const message: Record<string, any> = { line: nextCommand }
-        if (nextCommand === proto.startIframe) {
-          message.token = this.session.getSessionToken(this.projectKey)
-          const targetFrame = this.frameOf(event.source)
-          if (targetFrame) {
-            const nodeId = this.nodes.getID(targetFrame)
-            if (nodeId !== undefined) {
-              message.id = nodeId
-              message.level = this.sanitizer.getLevel(nodeId)
-            }
+    }
+    if (!this.pollingQueue.order.length) {
+      return
+    }
+    const nextCommand = this.pollingQueue.order[0]
+    if (this.pollingQueue[nextCommand].includes(context)) {
+      this.pollingQueue[nextCommand] = this.pollingQueue[nextCommand].filter(
+        (c: string) => c !== context,
+      )
+      const message: Record<string, any> = { line: nextCommand }
+      if (nextCommand === proto.startIframe) {
+        message.token = this.session.getSessionToken(this.projectKey)
+        const targetFrame = this.frameOf(event.source)
+        if (targetFrame) {
+          const nodeId = this.nodes.getID(targetFrame)
+          if (nodeId !== undefined) {
+            message.id = nodeId
+            message.level = this.sanitizer.getLevel(nodeId)
           }
         }
-        if (message.level !== SanitizeLevel.Hidden) {
-          // @ts-ignore
-          event.source?.postMessage(message, replyTarget(event))
-          this.recordSentToFrame(data.context, nextCommand)
-        }
-        if (this.pollingQueue[nextCommand].length === 0) {
-          delete this.pollingQueue[nextCommand]
-          this.pollingQueue.order.shift()
-        }
+      }
+      if (message.level !== SanitizeLevel.Hidden) {
+        // @ts-ignore
+        event.source?.postMessage(message, replyTarget(event))
+        this.recordSentToFrame(context, nextCommand)
+      }
+      if (this.pollingQueue[nextCommand].length === 0) {
+        delete this.pollingQueue[nextCommand]
+        this.pollingQueue.order.shift()
       }
     }
   }
@@ -1130,6 +1142,17 @@ export default class App {
   }
   private readonly addCommand = (cmd: string) => {
     this.pruneStaleFrames()
+    // a child ends in the state of the parent's last start or stop: a command still queued
+    // from before (stop, start, stop, start between two polls) would undo the newer one
+    this.pollingQueue.order = this.pollingQueue.order.filter((queued: string) => {
+      if (queued === cmd) return true
+      this.pollingQueue[queued] = this.pollingQueue[queued].filter(
+        (ctx: string) => !this.trackedFrames.includes(ctx),
+      )
+      if (this.pollingQueue[queued].length) return true
+      delete this.pollingQueue[queued]
+      return false
+    })
     if (this.pollingQueue[cmd]) {
       this.pollingQueue[cmd] = Array.from(
         new Set([...this.pollingQueue[cmd], ...this.trackedFrames]),
@@ -1811,8 +1834,9 @@ export default class App {
     const second = 1000
     const isNewSession = this.checkSessionToken(startOpts.forceNew)
     let epoch = this.stopEpoch
+    let conditionalStartInfo: OnStartInfo | undefined
     if (conditional) {
-      await this.setupConditionalStart(startOpts)
+      conditionalStartInfo = await this.setupConditionalStart(startOpts)
       if (epoch !== this.stopEpoch) return
     }
     const cycle = () => {
@@ -1828,6 +1852,7 @@ export default class App {
         this.bufferedMessages2.push(Timestamp(this.timestamp()))
         this.bufferedMessages2.push(TabData(this.session.getTabId()))
       }
+      const stopsCallbacks = this.activityState !== ActivityState.NotActive
       this.stop(false)
       epoch = this.stopEpoch
       this.activityState = ActivityState.ColdStart
@@ -1846,6 +1871,10 @@ export default class App {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
         this.send(TabChange(this.session.getTabId()))
       }
+      // the stop above removed what the conditions listen to (clicks, errors, timers)
+      if (conditionalStartInfo && stopsCallbacks) {
+        this.startCallbacks.forEach((cb) => cb(conditionalStartInfo))
+      }
       this.observer.observe()
       this.ticker.start()
     }
@@ -1858,6 +1887,9 @@ export default class App {
     }, 30 * second)
     this.coldInterval = interval
     cycle()
+    // setup ran the start callbacks and the first cycle doesn't, so the duration timers start
+    // here, once there is a buffer for them to start recording from
+    if (conditional) this.conditionsManager?.startDurations()
   }
 
   /** `extra` goes after the common fields, keeping the body's key order */
@@ -1882,8 +1914,14 @@ export default class App {
     })
   }
 
-  private async setupConditionalStart(startOpts: StartOptions) {
+  private async setupConditionalStart(startOpts: StartOptions): Promise<OnStartInfo | undefined> {
     const epoch = this.stopEpoch
+    if (!this.conditionsManager) {
+      this.attachStartCallback(() => this.conditionsManager?.startDurations())
+      this.attachStopCallback(() => this.conditionsManager?.clearDurations())
+    }
+    // the callbacks above only reach the current manager
+    this.conditionsManager?.clearDurations()
     this.conditionsManager = new ConditionsManager(this, startOpts)
     const r = await this.fetchStart(now(), true, 0, undefined, {
       width: window.screen.width,
@@ -1915,6 +1953,7 @@ export default class App {
     this.startCallbacks.forEach((cb) => cb(onStartInfo))
     await this.conditionsManager?.fetchConditions(projectID as string, token as string)
     await this.tagWatcher.fetchTags(this.options.ingestPoint, token as string)
+    return onStartInfo
   }
 
   onSessionSent = () => {
@@ -2285,6 +2324,9 @@ export default class App {
         }
       }
       if (this.insideIframe && this.rootId) {
+        const idBlock = pack(this.frameLevel, this.frameOderNumber, 0)
+        setSheetIDBase(idBlock)
+        setFakeTextIDBase(idBlock)
         this.observer.crossdomainObserve(
           this.rootId,
           this.frameOderNumber,
@@ -2551,6 +2593,13 @@ export default class App {
         this.stopCallbacks.forEach((cb) => cb())
         this.tagWatcher.clear()
         if (this.worker && stopWorker) {
+          // what was sent since the last commit goes into the final batch; if that is what
+          // failed to post (onCommitError), it is dropped and the stop goes on
+          try {
+            this.postPendingNow()
+          } catch (e) {
+            this._debug('worker_commit', e)
+          }
           this.worker.postMessage('stop')
         }
         this.canvasRecorder?.clear()

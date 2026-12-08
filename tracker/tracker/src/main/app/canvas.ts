@@ -206,9 +206,14 @@ class CanvasRecorder {
     })
   }
 
+  private callbacksAttached = false
+
   startTracking() {
     setTimeout(() => {
       this.app.nodes.scanTree(this.captureCanvas)
+      // the recorder outlives restarts and these callbacks stay registered
+      if (this.callbacksAttached) return
+      this.callbacksAttached = true
       this.app.nodes.attachNodeCallback(this.captureCanvas)
       this.app.attachResanitizeCallback(this.resanitizeCanvas)
     }, 125)

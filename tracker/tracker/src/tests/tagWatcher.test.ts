@@ -118,6 +118,23 @@ describe('TagWatcher', () => {
     expect(el.__or_watcher_tagname).toBe(7)
   })
 
+  test('a selector the browser rejects is dropped without stopping the other tags', () => {
+    const watcher = makeWatcher()
+    watcher.setTags([
+      { id: 1, selector: 'div[' },
+      { id: 7, selector: '.cta' },
+    ])
+    const el: any = {}
+    querySelectorAll.mockImplementation((selector: string) => {
+      if (selector === 'div[') throw new SyntaxError('not a valid selector')
+      return [el]
+    })
+
+    expect(() => jest.advanceTimersByTime(1000)).not.toThrow()
+    expect(el.__or_watcher_tagname).toBe(7)
+    expect(querySelectorAll.mock.calls.filter(([s]) => s === 'div[')).toHaveLength(1)
+  })
+
   test('an intersecting tagged element reports its tag once and is unobserved', () => {
     const watcher = makeWatcher()
     watcher.setTags([{ id: 7, selector: '.cta' }])

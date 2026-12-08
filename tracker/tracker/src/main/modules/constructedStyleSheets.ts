@@ -26,9 +26,15 @@ function hasAdoptedSS(node: Node): node is StyleSheetOwner {
 
 // TODO: encapsulate to be init-ed on-start and join with cssrules.ts under one folder
 let _id = 0xf
+let idBase = 0
+
+/** a crossdomain child's sheets join the parent's recording, so it counts in its own id block */
+export function setSheetIDBase(base: number): void {
+  idBase = base
+}
 
 export function nextID(): number {
-  return _id++
+  return idBase + _id++
 }
 
 // weak: a strong map kept every sheet, and through ownerNode whole detached iframe documents
@@ -55,10 +61,8 @@ export default function (app: App | null) {
 
   const sendAdoptedStyleSheetsUpdate = (root: StyleSheetOwner) =>
     setTimeout(() => {
-      let nodeID = app.nodes.getID(root)
-      if (root === document) {
-        nodeID = 0 // main document doesn't have nodeID. ID count starts from the documentElement
-      }
+      // the top document has no id (ids start from <html>); a crossdomain child's document has one
+      const nodeID = app.nodes.getID(root) ?? (root === document ? 0 : undefined)
       if (nodeID === undefined) {
         return
       }

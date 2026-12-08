@@ -195,6 +195,16 @@ describe('input module', () => {
     expect(h2.sent(Type.SetInputValue)[0]).toEqual([Type.SetInputValue, 1, '', 10])
   })
 
+  test.each([
+    ['datetime-local', '2024-01-02T10:30'],
+    ['month', '2024-01'],
+    ['week', '2024-W02'],
+  ])('%s fields follow obscureInputDates', (type, value) => {
+    setupInput(h.app as any, { defaultInputMode: InputMode.Plain, obscureInputDates: true })
+    h.add(input(type, value))
+    expect(h.sent(Type.SetInputValue)[0].slice(2)).toEqual(['', value.length])
+  })
+
   test('default mode is obscured', () => {
     setupInput(h.app as any, {})
     const id = h.add(input('text', 'hello'))

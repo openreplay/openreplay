@@ -122,50 +122,33 @@ export default class People {
   }
 
   /**
-   * Add value to property (will turn string prop into array)
+   * @deprecated List properties are not supported: this overwrites the property with `value`,
+   * same as `setProperties(key, value)`. Will be removed in a future version.
    * */
   public appendValues = (key: string, value: string | number) => {
-    this.appendLocal(key, value)
-
-    const appendEvent = createEvent(categories.people, mutationTypes.appendProperty, undefined, {
-      properties: { [key]: value },
-      user_id: this.user_id,
-    })
-    this.batcher.addEvent(appendEvent)
+    this.setInsteadOf('appendValues', key, value)
   }
 
   /**
-   * Add unique values to property (will turn string prop into array)
+   * @deprecated List properties are not supported: this overwrites the property with `value`,
+   * same as `setProperties(key, value)`. Will be removed in a future version.
    * */
   public appendUniqueValues = (key: string, value: string | number) => {
-    const current = this.ownProperties[key]
-    const known = Array.isArray(current) ? current.includes(value) : current === value
-    if (!known) {
-      this.appendLocal(key, value)
-    }
-
-    const unionEvent = createEvent(
-      categories.people,
-      mutationTypes.appendUniqueProperty,
-      undefined,
-      {
-        properties: { [key]: value },
-        user_id: this.user_id,
-      },
-    )
-    this.batcher.addEvent(unionEvent)
+    this.setInsteadOf('appendUniqueValues', key, value)
   }
 
-  private appendLocal(key: string, value: string | number) {
-    const current = this.ownProperties[key]
-    if (this.constantProperties.defaultPropertyKeys.includes(key) || current === undefined) {
-      return
+  private warnedDeprecated = new Set<string>()
+
+  private setInsteadOf(method: string, key: string, value: string | number) {
+    if (!this.warnedDeprecated.has(method)) {
+      this.warnedDeprecated.add(method)
+      console.warn(
+        `OR SDK: people.${method}() is deprecated and will be removed in a future version. It now calls setProperties(key, value), which overwrites the property.`,
+      )
     }
-    if (Array.isArray(current)) {
-      current.push(value)
-    } else {
-      this.ownProperties[key] = [current, value]
-    }
+    // these never threw without a value; setProperties does
+    if (value === undefined) return
+    this.setProperties(key, value)
   }
 
   /**
@@ -194,9 +177,21 @@ export default class People {
   }
 
   /** mixpanel compatibility */
-  public union = this.appendUniqueValues
   public set = this.setProperties
   public set_once = this.setPropertiesOnce
-  public append = this.appendValues
   public incrementBy = this.increment
+  /**
+   * @deprecated List properties are not supported: this overwrites the property with `value`,
+   * same as `set(key, value)`. Will be removed in a future version.
+   * */
+  public union = (key: string, value: string | number) => {
+    this.setInsteadOf('union', key, value)
+  }
+  /**
+   * @deprecated List properties are not supported: this overwrites the property with `value`,
+   * same as `set(key, value)`. Will be removed in a future version.
+   * */
+  public append = (key: string, value: string | number) => {
+    this.setInsteadOf('append', key, value)
+  }
 }

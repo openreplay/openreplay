@@ -71,7 +71,7 @@ One file per feature, `export default function (app: App, options)`, wired in `i
 Product analytics, separate from replay messages. It POSTs batches to `<ingest>/v1/sdk/i`.
 
 - `events.ts`: `track` / `sendEvent`, super properties (`register`, `register_once`, `unregister`).
-- `people.ts`: `identify`, `set`, `set_once`, `append`, `union`, `increment`, `deleteUser`.
+- `people.ts`: `identify`, `set`, `set_once`, `increment`, `deleteUser`. `append` / `union` (and `appendValues` / `appendUniqueValues`) are deprecated aliases of `set`: the backend has no list properties.
 - `constantProperties.ts`: properties kept in local and session storage. `batcher.ts`: queue and send.
 - Inside the tracker: enabled by `analytics: { active: true }` and exposed as `tracker.analytics`. It uses the tracker's session token and timestamps, and `identify` and `setUserID` sync both ways. SaaS installs always send to `api.openreplay.com`.
 - Standalone: `import { Analytics } from '@openreplay/tracker'` keeps its own token (`__or_sdk_analytics_token`).

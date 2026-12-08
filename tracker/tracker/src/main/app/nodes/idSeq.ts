@@ -12,6 +12,9 @@ export const MASK_NODE  = (1 << BITS_NODE)  - 1
 export const MASK_ORDER = (1 << BITS_ORDER) - 1
 export const MASK_LEVEL = (1 << BITS_LEVEL) - 1
 
+/** top of a crossdomain child's block, kept for the text nodes of inlined CSS */
+export const CSS_TEXT_IDS = 1 << 20
+
 export function pack(level: number, order: number, nodeId: number): number {
   if (level < 0 || level > MASK_LEVEL) throw new RangeError('OR: nesting level overflow, max 4')
   if (order < 0 || order > MASK_ORDER) throw new RangeError('OR: frame order overflow, max 128')
