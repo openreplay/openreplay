@@ -88,6 +88,28 @@ const UNSAFE_PATH_RE =
 
 const SAAS_HOST = 'api.openreplay.com';
 
+/* Routing reads fixed segments, so a user id or name further down the path
+   (`/PROJECT_ID/users/kaitlyn`) never matches a service like /kai. */
+function routeOf(path: string): { noChalice: boolean; v2Section: boolean } {
+  const segs = path.split(/[?#]/, 1)[0].split('/').filter(Boolean);
+  // origin-root services outside chalice's /api (Smart Issues: Go api, /v2/smart-issues)
+  const service = segs[0] === 'v2' ? segs[1] : segs[0];
+  const noChalice =
+    service === 'kai' ||
+    service === 'smart-issues' ||
+    (service === 'spot' && !segs.includes('login'));
+  const [section, sub] =
+    segs[0] === 'PROJECT_ID' || /^\d+$/.test(segs[0] ?? '')
+      ? segs.slice(1)
+      : segs;
+  const v2Section =
+    section === 'cards' ||
+    section === 'dashboards' ||
+    (section === 'sessions' && sub === 'search') ||
+    (section === 'integration' && sub !== undefined);
+  return { noChalice, v2Section };
+}
+
 function toV2(url: string, isSaas: boolean): string {
   if (isSaas) {
     return url.replace('.com', '.com/v2');
@@ -281,25 +303,10 @@ export default class APIClient {
       delete init.credentials;
     }
 
-    const noChalice =
-      path.includes('/kai') ||
-      // Smart Issues live in the Go `api` service at /v2/smart-issues (migrated
-      // from the Python `kai` service) — routed at the origin root like /kai,
-      // not under the chalice /api prefix.
-      path.includes('/smart-issues') ||
-      (path.includes('/spot') && !path.includes('/login'));
-
-    // using product analytics api for cards and dashboards (excluding sessions)
-    // integrations moved to the Go `api` service: /v2/api/{projectId}/integration/*
+    const { noChalice, v2Section } = routeOf(path);
     const { base, isSaas, v2, noChalice: baseNoChalice } = endpoints();
     let edp = base;
-    if (
-      !base.includes('/v2') &&
-      (path.includes('/cards') ||
-        path.includes('/dashboards') ||
-        path.includes('/sessions/search') ||
-        path.includes('/integration/'))
-    ) {
+    if (!base.includes('/v2') && v2Section) {
       edp = v2;
     }
 

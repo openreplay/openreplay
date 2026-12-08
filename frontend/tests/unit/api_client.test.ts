@@ -213,6 +213,78 @@ describe('APIClient URL Replacer Logic', () => {
       path: '/PROJECT_ID/ingest-keys/7',
       expectedUrl: 'https://example.com/v2/api/2/ingest-keys/7',
     },
+    {
+      description: 'Spot list at the origin root',
+      edp: 'https://example.com/api',
+      path: '/spot/spots',
+      expectedUrl: 'https://example.com/spot/spots',
+    },
+    {
+      description: 'Spot comment with an access key',
+      edp: 'https://example.com/api',
+      path: '/spot/spots/12/comment?key=abc',
+      expectedUrl: 'https://example.com/spot/spots/12/comment?key=abc',
+    },
+    {
+      description: 'SaaS: spot list',
+      edp: 'https://api.openreplay.com',
+      path: '/spot/spots',
+      expectedUrl: 'https://api.openreplay.com/spot/spots',
+    },
+    {
+      description: 'Smart issues at the origin root',
+      edp: 'https://example.com/api',
+      path: '/v2/smart-issues/2/search',
+      expectedUrl: 'https://example.com/v2/smart-issues/2/search',
+    },
+    {
+      description: 'SaaS: smart issues',
+      edp: 'https://api.openreplay.com',
+      path: '/v2/smart-issues/2',
+      expectedUrl: 'https://api.openreplay.com/v2/smart-issues/2',
+    },
+    {
+      description: 'Kai at the origin root',
+      edp: 'https://example.com/api',
+      path: '/kai/2/chats',
+      expectedUrl: 'https://example.com/kai/2/chats',
+    },
+    {
+      description: 'Saved search under a project',
+      edp: 'https://example.com/api',
+      path: '/PROJECT_ID/sessions/search/saved/4',
+      expectedUrl: 'https://example.com/v2/api/2/sessions/search/saved/4',
+    },
+    {
+      description: 'Card chart under a project',
+      edp: 'https://example.com/api',
+      path: '/PROJECT_ID/cards/9/chart',
+      expectedUrl: 'https://example.com/v2/api/2/cards/9/chart',
+    },
+    {
+      description: 'Integration under an explicit project ID',
+      edp: 'https://example.com/api',
+      path: '/5/integration/jira',
+      expectedUrl: 'https://example.com/v2/api/5/integration/jira',
+    },
+    {
+      description: 'Person whose id starts with kai',
+      edp: 'https://example.com/api',
+      path: '/PROJECT_ID/users/kaitlyn%40example.com',
+      expectedUrl: 'https://example.com/v2/api/2/users/kaitlyn%40example.com',
+    },
+    {
+      description: 'Activity of a person whose id starts with spot',
+      edp: 'https://example.com/api',
+      path: '/PROJECT_ID/users/spotify-1/activity',
+      expectedUrl: 'https://example.com/v2/api/2/users/spotify-1/activity',
+    },
+    {
+      description: 'Person whose id starts with smart-issues',
+      edp: 'https://example.com/api',
+      path: '/PROJECT_ID/users/smart-issues-fan',
+      expectedUrl: 'https://example.com/v2/api/2/users/smart-issues-fan',
+    },
   ];
 
   describe.each(testCases)('URL Construction', (testCase) => {

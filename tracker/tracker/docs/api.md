@@ -68,7 +68,7 @@ Uploads the offline buffer as a session. Await it.
 ## User and session
 
 ### `setUserID(id: string): void` (alias `identify`)
-Attaches a user identifier (email, DB id) to the session; searchable in the dashboard. Also identifies the user in product analytics when enabled.
+Attaches a user identifier (email, DB id) to the session; searchable in the dashboard. Also identifies the user in product analytics when enabled. A `/` in the id is sent as `_` (here, in `start({ userID })` and in `analytics.identify()`).
 
 ### `setUserAnonymousID(id: string): void`
 Attaches an anonymous/device identifier before the user is known.

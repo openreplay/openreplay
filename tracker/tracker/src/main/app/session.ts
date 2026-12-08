@@ -1,5 +1,6 @@
 import type App from './index.js'
 import { generateRandomId } from '../utils.js'
+import { safeUserID } from '../modules/analytics/utils.js'
 
 interface UserInfo {
   userBrowser: string
@@ -60,6 +61,9 @@ export default class Session {
   }
 
   assign(newInfo: Partial<SessionInfo>): void {
+    if (typeof newInfo.userID === 'string') {
+      newInfo = { ...newInfo, userID: safeUserID(newInfo.userID) }
+    }
     if (newInfo.userID !== undefined) {
       // TODO clear nullable/undefinable types
       this.userID = newInfo.userID
@@ -84,7 +88,8 @@ export default class Session {
     this.handleUpdate({ metadata: { [key]: value } })
   }
 
-  setUserID(userID: string) {
+  setUserID(rawUserID: string) {
+    const userID = safeUserID(rawUserID)
     this.userID = userID
     this.handleUpdate({ userID })
   }

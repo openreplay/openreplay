@@ -156,8 +156,11 @@ export const otelMetrics = (): string => '/observability/metrics';
 export const otelTraces = (): string => '/observability/traces';
 export const dataManagement = {
   activity: () => '/data-management/activity',
-  userPage: (id = ':userId', hash?: string | number) =>
-    hashed(`/data-management/user/${id}`, hash),
+  userPage: (id?: string, hash?: string | number) =>
+    hashed(
+      `/data-management/user/${id === undefined ? ':userId' : encodeURIComponent(id)}`,
+      hash,
+    ),
   eventPage: (id = ':eventId', hash?: string | number) =>
     hashed(`/data-management/event/${id}`, hash),
   usersList: () => `/data-management/list/users`,
