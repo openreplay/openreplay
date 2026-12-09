@@ -217,7 +217,7 @@ class ScreenshotManager {
           platformViews: _options.maskPlatformViews
               ? _platformViewRects(boundary, ratio)
               : const [],
-          blurMode: true,
+          blurMode: _options.isBlur,
           debugOutlines: _options.debugImages,
         );
 
