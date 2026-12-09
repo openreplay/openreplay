@@ -35,7 +35,8 @@ class ORNetworkManager implements ORTransport {
   /// HTTP status of the last failed `/start`, null when the request threw.
   int? lastStartStatus;
 
-  /// Invoked when ingest answers 401; the tracker starts a fresh session.
+  /// Invoked when ingest or images answer 401; the tracker starts a fresh
+  /// session.
   void Function()? onUnauthorized;
 
   /// Built without `HttpOverrides` so tracker traffic is never self-recorded.
@@ -95,6 +96,18 @@ class ORNetworkManager implements ORTransport {
 
   bool get hasToken => _token != null;
 
+  /// Token expired: drop it so queued batches wait, and ask the tracker for a
+  /// fresh session (what the iOS SDK does in callAPI).
+  ///
+  /// [used] is the token the request carried. One sent before a restart can
+  /// get its 401 after it, and must not clear the new session's token.
+  void _unauthorized(String used, String endpoint) {
+    if (_token != used) return;
+    _token = null;
+    DebugUtils.error('$endpoint returned 401, token cleared');
+    onUnauthorized?.call();
+  }
+
   void reset() {
     _token = null;
     sessionId = null;
@@ -150,14 +163,7 @@ class ORNetworkManager implements ORTransport {
       if (status < 200 || status > 299) {
         DebugUtils.error('ingest $status: $body');
       }
-      if (status == 401) {
-        // Token expired: drop it so queued batches wait, and ask the tracker
-        // for a fresh session (what the iOS SDK does in callAPI).
-        _token = null;
-        DebugUtils.error('ingest returned 401, token cleared');
-        onUnauthorized?.call();
-        return false;
-      }
+      if (status == 401) _unauthorized(token, 'ingest');
       return status >= 200 && status <= 299;
     } on Object catch (e) {
       DebugUtils.error('ingest threw: $e');
@@ -234,6 +240,7 @@ class ORNetworkManager implements ORTransport {
       } else {
         DebugUtils.error('images $name rejected $status: $responseText');
       }
+      if (status == 401) _unauthorized(token, 'images');
       return ok;
     } on Object catch (e) {
       DebugUtils.error('images threw: $e');
