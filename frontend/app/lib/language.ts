@@ -10,6 +10,7 @@ export const LANGUAGES = [
   { value: 'zh', label: '简体中文' },
   { value: 'ko', label: '한국어' },
   { value: 'tr', label: 'Türkçe' },
+  { value: 'ja', label: '日本語' },
 ];
 
 /** Switches the interface language and remembers it once it has loaded;
