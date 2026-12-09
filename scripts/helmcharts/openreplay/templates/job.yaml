@@ -359,12 +359,11 @@ spec:
             }
             lowVersion=26.1
             highVersion=27
-            [[ "${CH_PASSWORD}" != "" ]] && {
-              CH_PASSWORD="--password $CH_PASSWORD"
-            }
+            # clickhouse-client reads CLICKHOUSE_PASSWORD, so the password is not in the log or the args
+            export CLICKHOUSE_PASSWORD="${CH_PASSWORD}"
             [[ "${CH_USE_TLS}" == "true" ]] && CH_TLS_FLAGS="--secure --accept-invalid-certificate" || CH_TLS_FLAGS=""
-            ch_client=`echo clickhouse-client -h ${CH_HOST} --user ${CH_USERNAME} ${CH_PASSWORD} --port ${CH_PORT} ${CH_TLS_FLAGS}`
-            echo "${ch_client/"$CH_PASSWORD"/--password ***}"
+            ch_client=`echo clickhouse-client -h ${CH_HOST} --user ${CH_USERNAME} --port ${CH_PORT} ${CH_TLS_FLAGS}`
+            echo $ch_client
             ch_version=`$ch_client -q "SELECT version()"` || {
               echo "[error] Cannot connect or authenticate to ClickHouse at ${CH_HOST}:${CH_PORT}. Check that the ClickHouse server password matches clickhouse.password in vars.yaml (or the existingSecret key)."
               exit 102

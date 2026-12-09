@@ -19,19 +19,27 @@ helm template openreplay $charts/openreplay -f $tmp/vars.yaml --show-only templa
     >$tmp/check.sh
 [[ -s $tmp/check.sh ]] || { ko "clickhouse-check script not found in job.yaml"; exit 1; }
 
-# Stub clickhouse-client: logs its args, answers SELECT version() with $STUB_VERSION
+# Stub clickhouse-client: logs its args and the CLICKHOUSE_PASSWORD env it
+# got, answers the migration marker queries, and SELECT version() with
+# $STUB_VERSION
 mkdir -p $tmp/bin
 cat >$tmp/bin/clickhouse-client <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
+echo "${CLICKHOUSE_PASSWORD-<unset>}" >>"$STUB_LOG.env"
 [[ -n ${STUB_FAIL:-} ]] && { echo "Code: 516. DB::Exception: default: Authentication failed. (AUTHENTICATION_FAILED)" >&2; exit 4; }
-echo "$STUB_VERSION"
+case "$*" in
+  *openreplay_version*) echo v0.0.0 ;;
+  *openreplay_migration_state*) echo -1 ;;
+  *) echo "$STUB_VERSION" ;;
+esac
 EOF
 chmod +x $tmp/bin/clickhouse-client
 
 # run_check <password> <server version>: sets rc, out
 run_check() {
   : >$tmp/calls
+  : >$tmp/calls.env
   out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_VERSION="$2" STUB_FAIL="${3:-}" \
     CH_HOST=ch CH_PORT=9000 CH_USERNAME=default CH_PASSWORD="$1" CH_USE_TLS=false \
     bash $tmp/check.sh 2>&1)
@@ -47,7 +55,10 @@ grep -qF "ClickHouse password is empty" <<<"$out" && ok "J1 empty password messa
 # J2: password set, supported version passes and uses the password
 run_check s3cret 26.2.1
 [[ $rc == 0 ]] && ok "J2 password set passes" || ko "J2 password set: rc=$rc (${out:0:200})"
-grep -qF -- "--password s3cret" $tmp/calls && ok "J2 password passed to client" || ko "J2 client args: $(cat $tmp/calls)"
+# The client reads the password from CLICKHOUSE_PASSWORD, so it never shows
+# in its args (ps) or in a shell trace
+[[ $(sort -u $tmp/calls.env) == s3cret ]] && ok "J2 password passed in CLICKHOUSE_PASSWORD" || ko "J2 client env: $(cat $tmp/calls.env)"
+grep -qF s3cret $tmp/calls && ko "J2 password in client args: $(cat $tmp/calls)" || ok "J2 password not in client args"
 # J4: the password never reaches the pod logs
 grep -qF s3cret <<<"$out" && ko "J4 password printed in logs: ${out:0:200}" || ok "J4 password not in logs"
 
@@ -61,6 +72,21 @@ run_check wrong 26.2.1 fail
 [[ $rc == 102 ]] && ok "J5 auth failure exits 102" || ko "J5 auth failure: rc=$rc, want 102 (${out:0:200})"
 grep -qF "Cannot connect or authenticate to ClickHouse" <<<"$out" && ok "J5 auth message" || ko "J5 message: ${out:0:300}"
 grep -qF "not within" <<<"$out" && ko "J5 printed version error" || ok "J5 no version error"
+
+# J6: the clickhouse migration container runs files/clickhouse.sh with
+# `set -ex`. The trace must not show the password, and the client must still
+# get it.
+: >$tmp/calls
+: >$tmp/calls.env
+out=$(env -i PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls STUB_VERSION=26.2.1 \
+  CH_HOST=ch CH_PORT=9000 CH_USERNAME=default CH_PASSWORD=s3cret CH_USE_TLS=false \
+  bash $charts/openreplay/files/clickhouse.sh migrate 1.28.0 2>&1)
+rc=$?
+[[ $rc == 0 ]] && ok "J6 clickhouse.sh migrate runs" || ko "J6 rc=$rc (${out:0:300})"
+[[ -s $tmp/calls ]] && ok "J6 clickhouse.sh called the client" || ko "J6 no client call (${out:0:300})"
+grep -qF s3cret <<<"$out" && ko "J6 password in clickhouse.sh trace: $(grep -F s3cret <<<"$out" | head -2)" || ok "J6 password not in clickhouse.sh trace"
+grep -qF s3cret $tmp/calls && ko "J6 password in client args" || ok "J6 password not in client args"
+[[ $(sort -u $tmp/calls.env) == s3cret ]] && ok "J6 client gets the password" || ko "J6 client env: $(sort -u $tmp/calls.env)"
 
 # N1: a fresh install gets a generated ClickHouse password from templater,
 # shared by the databases and openreplay charts
