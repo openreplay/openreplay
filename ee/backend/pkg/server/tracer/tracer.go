@@ -11,8 +11,11 @@ import (
 	"openreplay/backend/pkg/metrics/database"
 	"openreplay/backend/pkg/pool"
 	"openreplay/backend/pkg/server/api"
+	"openreplay/backend/pkg/server/tenant"
 	"openreplay/backend/pkg/server/user"
 )
+
+const apiKeyAuth = "apiKey"
 
 type Tracer interface {
 	Middleware(next http.Handler) http.Handler
@@ -56,9 +59,9 @@ func NewTracer(log logger.Logger, conn db.Pool, metrics database.Database, handl
 func (t *tracerImpl) initBulk() (err error) {
 	t.traces, err = postgres.NewBulk(t.conn, t.metrics,
 		"traces",
-		"(user_id, tenant_id, auth, action, method, path_format, endpoint, payload, parameters, status)",
-		"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
-		10, 50)
+		"(user_id, tenant_id, project_id, auth, action, method, path_format, endpoint, payload, parameters, status)",
+		"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
+		11, 50)
 	if err != nil {
 		return err
 	}
@@ -75,13 +78,14 @@ type Task struct {
 func (t *tracerImpl) sendTraces(payload interface{}) {
 	rec := payload.(*Task)
 	t.log.Debug(context.Background(), "Sending traces, %v", rec)
-	if err := t.traces.Append(rec.UserID, rec.TenantID, rec.Auth, rec.Data.Action, rec.Data.Method, rec.Data.PathFormat,
+	if err := t.traces.Append(rec.UserID, rec.TenantID, rec.Data.ProjectID, rec.Auth, rec.Data.Action, rec.Data.Method, rec.Data.PathFormat,
 		rec.Data.Endpoint, rec.Data.Payload, rec.Data.Parameters, rec.Data.Status); err != nil {
 		t.log.Error(context.Background(), "can't append trace: %s", err)
 	}
 }
 
 type RequestData struct {
+	ProjectID  *uint32
 	Action     string
 	Method     string
 	PathFormat string
@@ -105,6 +109,22 @@ func (t *tracerImpl) trace(user *user.User, data *RequestData) error {
 		Data:     data,
 	}
 	t.saver.Submit(trace)
+	return nil
+}
+
+func (t *tracerImpl) traceApiKey(tenant *tenant.Tenant, data *RequestData) error {
+	switch {
+	case tenant == nil:
+		return errors.New("tenant is required")
+	case data == nil:
+		return errors.New("request is required")
+	}
+	auth := apiKeyAuth
+	t.saver.Submit(&Task{
+		TenantID: uint64(tenant.TenantID),
+		Auth:     &auth,
+		Data:     data,
+	})
 	return nil
 }
 

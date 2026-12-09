@@ -69,6 +69,7 @@ def __hide_sensitive(value):
 class TraceSchema(BaseModel):
     user_id: Optional[int] = Field(None)
     tenant_id: int = Field(...)
+    project_id: Optional[int] = Field(None)
     auth: Optional[str] = Field(None)
     action: str = Field(...)
     method: str = Field(...)
@@ -98,16 +99,24 @@ async def write_traces_batch(traces: List[TraceSchema]):
         for key in data.keys():
             params[f"{key}_{i}"] = data[key]
         values.append(
-            f"(%(user_id_{i})s, %(tenant_id_{i})s, %(created_at_{i})s, %(auth_{i})s, %(action_{i})s, %(method_{i})s, %(path_format_{i})s, %(endpoint_{i})s, %(payload_{i})s::jsonb, %(parameters_{i})s::jsonb, %(status_{i})s)")
+            f"(%(user_id_{i})s, %(tenant_id_{i})s, %(project_id_{i})s, %(created_at_{i})s, %(auth_{i})s, %(action_{i})s, %(method_{i})s, %(path_format_{i})s, %(endpoint_{i})s, %(payload_{i})s::jsonb, %(parameters_{i})s::jsonb, %(status_{i})s)")
 
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
-                f"""INSERT INTO traces(user_id, tenant_id, created_at, auth, action, method, path_format, endpoint, payload, parameters, status)
+                f"""INSERT INTO traces(user_id, tenant_id, project_id, created_at, auth, action, method, path_format, endpoint, payload, parameters, status)
                     VALUES {" , ".join(values)}
                     ON CONFLICT DO NOTHING;""",
                 params)
         )
+
+
+def __get_project_id(request: Request) -> Optional[int]:
+    try:
+        project_id = int(request.path_params.get("projectId"))
+    except (TypeError, ValueError):
+        return None
+    return project_id if 0 < project_id <= 2147483647 else None
 
 
 async def process_trace(action: str, path_format: str, request: Request, response: Response):
@@ -123,6 +132,7 @@ async def process_trace(action: str, path_format: str, request: Request, respons
         if body:
             body = __hide_sensitive(body)
     current_trace = TraceSchema(tenant_id=current_context.tenant_id,
+                                project_id=__get_project_id(request),
                                 user_id=current_context.user_id if isinstance(current_context, CurrentContext) \
                                     else None,
                                 auth="jwt" if isinstance(current_context, CurrentContext) else "apiKey",
