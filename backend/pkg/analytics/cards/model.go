@@ -57,7 +57,7 @@ func ValidateCardFields(sl validator.StructLevel) {
 		if !slices.Contains(model.ViewTypeFeatures, in.ViewType) {
 			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(model.ViewTypeFeatures, ",")), "")
 		}
-		if model.InvalidFeaturesMetricValue(in.MetricValue) != "" {
+		if !model.ValidFeaturesMetricValue(in.MetricValue) {
 			sl.ReportError(in.MetricValue, "MetricValue", "metricValue", fmt.Sprintf("oneof:%s", strings.Join(model.MetricValueFeatures, ",")), "")
 		}
 	}

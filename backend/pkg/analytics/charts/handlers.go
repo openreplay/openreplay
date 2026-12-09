@@ -111,7 +111,7 @@ func (e *handlersImpl) getSavedCardChartData(w http.ResponseWriter, r *http.Requ
 	req := &model.MetricPayload{
 		MetricOf:       card.MetricOf,
 		MetricType:     model.MetricType(card.MetricType),
-		MetricValue:    card.MetricValue,
+		MetricValue:    model.CleanMetricValue(card.MetricValue),
 		MetricFormat:   card.MetricFormat,
 		ViewType:       card.ViewType,
 		Name:           card.Name,
@@ -179,6 +179,8 @@ func (e *handlersImpl) getCardChartData(w http.ResponseWriter, r *http.Request) 
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, err, startTime, r.URL.Path, bodySize)
 		return
 	}
+
+	req.MetricValue = model.CleanMetricValue(req.MetricValue)
 
 	if err = e.validator.Struct(req); err != nil {
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, err, startTime, r.URL.Path, bodySize)
