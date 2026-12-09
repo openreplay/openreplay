@@ -25,6 +25,11 @@
   so the app can call `start()` again.
 - Fixed: an expired token is now renewed when only screen uploads are being
   sent.
+- Fixed: a late 401 for a token that a new session has already replaced no
+  longer starts yet another session.
+- Fixed: a failed screen capture is no longer reported as an app crash.
+- The example app now resolves on every Flutter version the package supports
+  (3.41 and newer).
 
 ## 1.0.9
 
