@@ -25,6 +25,7 @@ import {
 } from 'App/constants/card';
 import { issueCategories } from 'App/constants/filterOptions';
 import { useStore } from 'App/mstore';
+import { FEATURE_KINDS, type FeatureKind } from 'App/mstore/types/featureUsage';
 import type { Filter } from 'App/mstore/types/filterConstants';
 import FilterItem from 'App/mstore/types/filterItem';
 import BreakdownFilter from 'Components/Dashboard/components/BreakdownFilter/BreakdownFilter';
@@ -81,8 +82,6 @@ const getExcludedCategories = (metricType: string): string[] => {
     case USER_PATH:
     case FUNNEL:
       return [FilterCategory.DEVTOOLS];
-    case FEATURE_USAGE:
-      return ['features'];
     default:
       return [];
   }
@@ -261,34 +260,24 @@ const FilterSection = observer(
   },
 );
 
-/** Which saved features are ranked; none picked ranks them all. */
+/** Which kinds are ranked: pages, clicks, custom events; never none. */
 const FeaturesGroup = observer(({ metric }: { metric: any }) => {
   const { t } = useTranslation();
-  const { filterStore } = useStore();
-  const options = filterStore
-    .getCurrentProjectFilters()
-    .filter((f: any) => f.category === 'features')
-    .map((f: any) => ({
-      value: String(f.id),
-      label: f.displayName || f.name,
-    }));
+  const labels: Record<FeatureKind, string> = {
+    location: t('Pages'),
+    click: t('Clicks'),
+    custom: t('Custom events'),
+  };
   return (
     <section className="m-defs__group" aria-label={t('Features')}>
       <h4 className="m-defs__head">{t('Features')}</h4>
-      <MultiSelect<string>
+      <MultiSelect<FeatureKind>
         className="m-jrny__fit w-auto max-w-full"
-        value={metric.featureTags}
-        onChange={(featureTags) => {
-          metric.update({ featureTags });
-          metric.updateKey('hasChanged', true);
-        }}
-        options={options}
-        placeholder={t('All features')}
+        value={metric.featureKinds}
+        onChange={(kinds) => metric.setFeatureKinds(kinds)}
+        options={FEATURE_KINDS.map((k) => ({ value: k, label: labels[k] }))}
+        allLabel={t('Pages, clicks and custom events')}
         ariaLabel={t('Which features are ranked')}
-        searchable={{
-          placeholder: t('Search features'),
-          empty: t('No saved features match'),
-        }}
       />
     </section>
   );
