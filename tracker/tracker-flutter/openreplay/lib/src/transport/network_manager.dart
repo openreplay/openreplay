@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -53,6 +54,45 @@ class ORNetworkManager implements ORTransport {
     );
   }
 
+  /// Limit from sending a request to having read its whole response.
+  ///
+  /// `connectionTimeout` only covers the connect. Without this, a server or
+  /// proxy that accepts a request and never answers would hold the caller
+  /// forever - and the collector shares one in-flight flush, so every later
+  /// batch would wait behind it. The iOS SDK caps a request at 60 s as well.
+  Duration responseTimeout = const Duration(seconds: 60);
+
+  /// Sends [req] and reads the response, within [responseTimeout].
+  ///
+  /// With [readBody] false the body is drained without being kept, for
+  /// callers that only need the status: buffering it would let whoever
+  /// answers grow the host app's heap for nothing.
+  Future<(int, String)> _send(
+    HttpClientRequest req, {
+    bool readBody = true,
+  }) async {
+    Future<(int, String)> exchange() async {
+      final res = await req.close();
+      if (!readBody) {
+        await res.drain<void>();
+        return (res.statusCode, '');
+      }
+      // Lenient: the body is only logged, and a status must not be lost to a
+      // response that is not valid UTF-8.
+      final body =
+          await res.transform(const Utf8Decoder(allowMalformed: true)).join();
+      return (res.statusCode, body);
+    }
+
+    try {
+      return await exchange().timeout(responseTimeout);
+    } on TimeoutException {
+      // Tear the socket down so it is not handed back to the pool.
+      req.abort();
+      rethrow;
+    }
+  }
+
   bool get hasToken => _token != null;
 
   void reset() {
@@ -65,12 +105,11 @@ class ORNetworkManager implements ORTransport {
       final req = await _client.postUrl(Uri.parse('$baseUrl$startUrl'));
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       req.add(utf8.encode(jsonEncode(params)));
-      final res = await req.close();
-      final bodyText = await res.transform(utf8.decoder).join();
+      final (status, bodyText) = await _send(req);
 
-      if (res.statusCode < 200 || res.statusCode > 299) {
-        lastStartStatus = res.statusCode;
-        DebugUtils.error('start failed ${res.statusCode}: $bodyText');
+      if (status < 200 || status > 299) {
+        lastStartStatus = status;
+        DebugUtils.error('start failed $status: $bodyText');
         return null;
       }
 
@@ -107,12 +146,11 @@ class ORNetworkManager implements ORTransport {
       final compressed = gzip.encode(content);
       DebugUtils.log('batch ${content.length} -> ${compressed.length} bytes');
       req.add(compressed);
-      final res = await req.close();
-      final body = await res.transform(utf8.decoder).join();
-      if (res.statusCode < 200 || res.statusCode > 299) {
-        DebugUtils.error('ingest ${res.statusCode}: $body');
+      final (status, body) = await _send(req);
+      if (status < 200 || status > 299) {
+        DebugUtils.error('ingest $status: $body');
       }
-      if (res.statusCode == 401) {
+      if (status == 401) {
         // Token expired: drop it so queued batches wait, and ask the tracker
         // for a fresh session (what the iOS SDK does in callAPI).
         _token = null;
@@ -120,7 +158,7 @@ class ORNetworkManager implements ORTransport {
         onUnauthorized?.call();
         return false;
       }
-      return res.statusCode >= 200 && res.statusCode <= 299;
+      return status >= 200 && status <= 299;
     } on Object catch (e) {
       DebugUtils.error('ingest threw: $e');
       return false;
@@ -139,9 +177,8 @@ class ORNetworkManager implements ORTransport {
       final req = await _client.postUrl(Uri.parse('$baseUrl$lateUrl'));
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.add(content);
-      final res = await req.close();
-      await res.drain<void>();
-      final ok = res.statusCode >= 200 && res.statusCode <= 299;
+      final (status, _) = await _send(req, readBody: false);
+      final ok = status >= 200 && status <= 299;
       if (ok) _previousToken = null;
       return ok;
     } on Object catch (e) {
@@ -190,14 +227,12 @@ class ORNetworkManager implements ORTransport {
         ..set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
       req.add(body.takeBytes());
-      final res = await req.close();
-      final responseText = await res.transform(utf8.decoder).join();
-      final ok = res.statusCode >= 200 && res.statusCode <= 299;
+      final (status, responseText) = await _send(req);
+      final ok = status >= 200 && status <= 299;
       if (ok) {
-        DebugUtils.log('images $name uploaded (${res.statusCode})');
+        DebugUtils.log('images $name uploaded ($status)');
       } else {
-        DebugUtils.error(
-            'images $name rejected ${res.statusCode}: $responseText');
+        DebugUtils.error('images $name rejected $status: $responseText');
       }
       return ok;
     } on Object catch (e) {
