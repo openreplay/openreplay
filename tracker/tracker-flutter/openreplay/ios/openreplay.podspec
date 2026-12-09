@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'openreplay'
-  s.version          = '1.0.9'
+  s.version          = '1.0.10'
   s.summary          = 'OpenReplay session replay for Flutter.'
   s.description      = 'Native support for the OpenReplay Flutter SDK: JPEG encoding, system metrics and secure token storage.'
   s.homepage         = 'https://github.com/openreplay/openreplay'

@@ -1,3 +1,22 @@
+## 1.0.10
+
+- New `OROptions.isBlur` (default `true`). Set it to `false` to cover
+  `ORSanitizedView` regions with a solid box instead of a blur, as in the iOS
+  SDK.
+- Fixed: release and profile builds on Flutter below 3.47 recorded no screen
+  and reported a crash every 10 seconds.
+- Fixed: when the UI went idle right after a change, the replay could keep
+  showing the previous screen for up to 10 seconds.
+- Fixed: text inside `ORSanitizedView` no longer appears as a tap or swipe
+  label.
+- Fixed: an upload that never gets a response now times out after 60 seconds
+  instead of holding back everything sent after it.
+- Fixed: if the session cannot be renewed after its token expires, the tracker
+  stops instead of recording data it cannot send. `sessionId` is then empty,
+  so the app can call `start()` again.
+- Fixed: an expired token is now renewed when only screen uploads are being
+  sent.
+
 ## 1.0.9
 
 Initial release.

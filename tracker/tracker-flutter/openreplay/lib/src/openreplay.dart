@@ -21,7 +21,7 @@ import 'transport/session.dart';
 ///
 /// Must stay in step with pubspec.yaml, and must not drop below 1.0.9 - the
 /// backend rejects anything lower with 426 Upgrade Required.
-const String kTrackerVersion = '1.0.9';
+const String kTrackerVersion = '1.0.10';
 
 /// Entry point of the SDK. Port of `Openreplay` in ORTracker.swift.
 ///

@@ -1,5 +1,5 @@
 group = "com.openreplay.flutter"
-version = "1.0.9"
+version = "1.0.10"
 
 buildscript {
     ext.kotlin_version = "2.1.0"
