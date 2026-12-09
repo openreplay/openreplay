@@ -71,7 +71,10 @@ run $tmp/empty.yaml s3cret databases-clickhouse
 [[ $(pw) == s3cret ]] && ok "C2 global.clickhouse.password written" || ko "C2 pw=$(pw)"
 [[ $(yq '.global.clickhouse | alias' $tmp/or/vars.yaml) == clickhouse ]] && ok "C2 anchor kept" || ko "C2 global.clickhouse alias lost"
 grep -E "^set env statefulset.apps/databases-clickhouse " $tmp/calls | grep -q -- "-n db" &&
-  grep -q "CLICKHOUSE_PASSWORD=s3cret" $tmp/calls && ok "C2 sts env patched" || ko "C2 calls: $(cat $tmp/calls)"
+  grep -qx "CLICKHOUSE_PASSWORD=s3cret" $tmp/calls.stdin && ok "C2 sts env patched" ||
+  ko "C2 calls: $(cat $tmp/calls) stdin: $(cat $tmp/calls.stdin)"
+# G3: the password goes to kubectl on stdin, never in its args (ps)
+grep -qF s3cret $tmp/calls && ko "C2 password in kubectl args: $(grep -F s3cret $tmp/calls)" || ok "C2 password not in kubectl args"
 grep -qE "^rollout status statefulset.apps/databases-clickhouse .*-n db" $tmp/calls && ok "C2 rollout awaited" || ko "C2 no rollout status: $(cat $tmp/calls)"
 grep -qF s3cret <<<"$out" && ko "C2 password printed: ${out:0:200}" || ok "C2 password not printed"
 
@@ -96,13 +99,20 @@ run $tmp/empty.yaml s3cret databases-clickhouse STUB_SETENV_FAIL=1
 [[ -z $(pw) ]] && ok "C8 vars.yaml untouched" || ko "C8 vars.yaml written: $(pw)"
 grep -q "^rollout status" $tmp/calls && ko "C8 waited for rollout: $(cat $tmp/calls)" || ok "C8 no rollout wait"
 run "" s3cret databases-clickhouse
-[[ $rc == 0 && $(pw) == s3cret ]] && grep -q "CLICKHOUSE_PASSWORD=s3cret" $tmp/calls &&
+[[ $rc == 0 && $(pw) == s3cret ]] && grep -qx "CLICKHOUSE_PASSWORD=s3cret" $tmp/calls.stdin &&
   ok "C8 rerun patches sts and saves pw" || ko "C8 rerun rc=$rc pw=$(pw) calls=$(cat $tmp/calls)"
 
 # C9: rollout fails -> stop, vars.yaml untouched, so a rerun patches again
 run $tmp/empty.yaml s3cret databases-clickhouse STUB_ROLLOUT_FAIL=1
 [[ $rc != 0 ]] && ok "C9 rollout failure stops" || ko "C9 rc=$rc, want non-zero (${out:0:200})"
 [[ -z $(pw) ]] && ok "C9 vars.yaml untouched" || ko "C9 vars.yaml written: $(pw)"
+
+# C10: `kubectl set env -e -` cuts the value at '#', so a password with '#'
+# stops before any change
+run $tmp/empty.yaml 'ab#cd' databases-clickhouse
+[[ $rc == 100 ]] && ok "C10 '#' in pw stops (exit 100)" || ko "C10 rc=$rc, want 100 (${out:0:200})"
+grep -qF "#" <<<"$out" && ok "C10 message names '#'" || ko "C10 message: ${out:0:200}"
+[[ -z $(pw) && ! -s $tmp/calls ]] && ok "C10 no change" || ko "C10 pw=$(pw) calls=$(cat $tmp/calls)"
 
 # C6: upgrade() runs the check on release upgrades, before clone_repo
 body=$(awk '/^function upgrade\(\)/,/^}/' $cli)

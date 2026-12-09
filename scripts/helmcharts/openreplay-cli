@@ -503,6 +503,8 @@ function check_clickhouse_password() {
     [[ -n "$(yq 'explode(.) | .global.clickhouse.password // ""' "$vars")" ]] && return
     [[ -n "${CH_PASSWORD:-}" ]] || log err "ClickHouse has no password. Set one and rerun the upgrade:
           ${BWHITE}CH_PASSWORD=\$(openssl rand -hex 20) RELEASE_UPGRADE=1 openreplay -u${RED}"
+    # kubectl set env -e - cuts the value at '#'
+    [[ $CH_PASSWORD == *"#"* ]] && log err "CH_PASSWORD must not contain '#'. Use for example ${BWHITE}\$(openssl rand -hex 20)${RED}"
 
     # Set the password on the server first, and save it in vars.yaml only
     # after that works. Else a rerun finds a password in vars.yaml and skips
@@ -511,7 +513,8 @@ function check_clickhouse_password() {
     [[ -z $sts ]] && log warn "No ClickHouse statefulset in ${DB_NS}. Set the same password on your ClickHouse server."
     for s in $sts; do
         log info "Setting ClickHouse password on ${s}"
-        kubectl set env "$s" -n "$DB_NS" CLICKHOUSE_PASSWORD="$CH_PASSWORD" >/dev/null ||
+        # stdin keeps the password out of the kubectl args (ps)
+        printf 'CLICKHOUSE_PASSWORD=%s\n' "$CH_PASSWORD" | kubectl set env "$s" -n "$DB_NS" -e - >/dev/null ||
             log err "Cannot set the ClickHouse password on ${s}. Fix the error and rerun the same command."
         kubectl rollout status "$s" -n "$DB_NS" --timeout=10m ||
             log err "ClickHouse did not come back after the password change. Check ${BWHITE}kubectl get pods -n ${DB_NS}${RED}, then rerun the same command."
