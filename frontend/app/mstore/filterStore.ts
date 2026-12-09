@@ -305,7 +305,7 @@ export default class FilterStore {
     customScope?: string[],
   ): Filter[] => {
     return filters.map((filter) => {
-      let dataType = filter.dataType
+      const dataType = filter.dataType
         ? normalizeDataType(filter.dataType)
         : 'string';
       const filterCategory = category ?? filter.category ?? 'custom';

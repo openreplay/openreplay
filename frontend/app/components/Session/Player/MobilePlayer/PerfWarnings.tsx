@@ -124,6 +124,7 @@ function PerfWarnings({ userDevice }: { userDevice: string }) {
       ) : null}
       {list.map((w) => (
         <div
+          key={w}
           className={cn(
             'transition-all flex items-center gap-1 bg-surface-default border rounded-sm px-2 py-1',
             activeWarnings.findIndex((a) => a === w) !== -1

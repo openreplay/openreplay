@@ -22,8 +22,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PlayingState } from 'App/player-ui';
-import { SKIP_INTERVALS } from 'App/player-ui/clock';
-import { formatClock } from 'App/player-ui/clock';
+import { SKIP_INTERVALS, formatClock } from 'App/player-ui/clock';
 import 'Components/Session/ReplayScreen/replay-timeline.css';
 
 import spotPlayerStore from '../spotPlayerStore';

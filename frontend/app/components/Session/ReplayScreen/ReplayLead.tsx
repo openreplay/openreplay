@@ -15,8 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { countries } from 'App/constants';
 import { IFRAME } from 'App/constants/storageKeys';
-import { formatTimeOrDate } from 'App/date';
-import { durationFormatted } from 'App/date';
+import { durationFormatted, formatTimeOrDate } from 'App/date';
 import { useStore } from 'App/mstore';
 import { sessions as sessionsRoute, withSiteId } from 'App/routes';
 import { useNavigate } from 'App/routing';

@@ -59,9 +59,9 @@ function RequestingWindow({ getWindowType }: Props) {
   const { t } = useTranslation();
   const { sessionStore } = useStore();
   const { userDisplayName } = sessionStore.current;
+  const { player } = React.useContext(PlayerContext);
   const windowType = getWindowType();
   if (!windowType) return;
-  const { player } = React.useContext(PlayerContext);
 
   const {
     // @ts-ignore is in assist

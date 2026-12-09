@@ -62,7 +62,6 @@ function useTween(target: number, ms = 220): number {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, ms]);
   return shown;
 }
@@ -99,7 +98,6 @@ export function LogHistogram({
       danger: cs.getPropertyValue('--m-mark-danger').trim() || theme.danger,
       warning: cs.getPropertyValue('--m-mark-warning').trim(),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
 
   const on = (l: LogLevel) => levels.length === 0 || levels.includes(l);
@@ -171,7 +169,6 @@ export function LogHistogram({
         data: buckets.map((b) => b.counts[l]),
       })),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buckets, theme, levels, withDate, zone, marks, secs]);
 
   useEffect(() => {
@@ -269,7 +266,6 @@ export function LogHistogram({
     if (l == null || r == null) return null;
     const w = halfBar();
     return { left: l - w, width: r - l + 2 * w };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brush, buckets, inst]);
 
   const focus = brush

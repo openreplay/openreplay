@@ -22,9 +22,9 @@ function extractRequestInit(resource: AnyResource): {
 
   const req = safeParse<any>(resource.request);
 
-  let method: string = (req?.method || fallbackMethod || 'GET').toUpperCase();
+  const method: string = (req?.method || fallbackMethod || 'GET').toUpperCase();
 
-  let headers: HeadersMap = {};
+  const headers: HeadersMap = {};
   const rawHeaders = req?.headers || req?.requestHeaders || undefined;
 
   if (rawHeaders) {

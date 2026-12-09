@@ -1,0 +1,464 @@
+{
+  "app/PrivateRoutes.tsx": {
+    "react-hooks/static-components": {
+      "count": 1
+    }
+  },
+  "app/PublicRoutes.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/Router.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/api_client.ts": {
+    "no-useless-assignment": {
+      "count": 2
+    }
+  },
+  "app/components/Assist/ChatControls/ChatControls.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Assist/components/AssistActions/AssistActions.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Assist/components/VideoContainer/VideoContainer.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/components/AssistStats/AssistStats.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Charts/SankeyChart.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Client/Integrations/BackendIntegrationDrawer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Client/Projects/ProjectTabTracking.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Client/SmartTests/components/drawers/EditableSteps.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 3
+    }
+  },
+  "app/components/Client/SmartTests/components/drawers/TestDrawer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/components/Dashboard/Widgets/CustomMetricsWidgets/SessionsBy.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/Alerts/NewAlert.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/ClickMapRagePicker/ClickMapRagePicker.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/DashboardView/CardPicker.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/components/Dashboard/components/FilterSeries/FilterSeries.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/WidgetChart/WidgetChart.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 3
+    },
+    "react-hooks/refs": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "app/components/Dashboard/components/WidgetDatatable/BreakdownDatatable.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/WidgetSessions/WidgetSessions.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/components/Dashboard/components/WidgetView/WidgetView.tsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    },
+    "react-hooks/static-components": {
+      "count": 1
+    }
+  },
+  "app/components/Dashboard/components/WidgetWrapper/WidgetWrapperNew.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/components/DataManagement/Segments/index.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "app/components/Funnels/FunnelWidget/FunnelTable.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Funnels/FunnelWidget/FunnelWidget.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Header/HealthStatus/HealthReport.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Header/HealthStatus/HealthStatus.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Login/Login.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Observability/LogDrawer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Observability/LogHistogram.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/components/Observability/LogsPage.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Onboarding/InstallGuide.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "app/components/Onboarding/Onboarding.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Onboarding/steps/DoneStep.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/components/Session/LivePlayer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session/LiveSession.jsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session/MobilePlayer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/components/Session/Player/LivePlayer/LiveControls.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session/Player/ReplayPlayer/AudioPlayer.tsx": {
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session/ReplayScreen/DevToolsFrame.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/components/Session/ReplayScreen/ReplayActions.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session/WebPlayer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "app/components/Session_/GraphQL/GraphQL.tsx": {
+    "no-useless-assignment": {
+      "count": 2
+    }
+  },
+  "app/components/Session_/OverviewPanel/OverviewPanel.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session_/Performance/Performance.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session_/Player/Controls/components/ZoomDragLayer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session_/ScreenRecorder/ScreenRecorder.tsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    }
+  },
+  "app/components/Session_/Storage/Storage.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Session_/UnitStepsModal/index.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Signup/Signup.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/SmartAlerts/segments/SegmentDrawer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/Spots/SpotsList/InstallCTA.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/ConditionSet/ConditionSet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/DevTools/ConsolePanel/MobileConsolePanel.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    }
+  },
+  "app/components/shared/DevTools/NetworkPanel/NetworkPanel.tsx": {
+    "no-useless-assignment": {
+      "count": 6
+    }
+  },
+  "app/components/shared/DevTools/TimeTable/TimeTable.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/FetchDetailsModal/RequestDetails.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "app/components/shared/FilterEditor/FilterBar.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/components/shared/FilterEditor/FilterPicker.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "app/components/shared/FilterEditor/data.ts": {
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "app/components/shared/FilterEditor/targets.ts": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/components/shared/FilterEditor/useFilterCollapse.ts": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/SaveSearchModal/SaveSearchModal.tsx": {
+    "react-hooks/refs": {
+      "count": 7
+    }
+  },
+  "app/components/shared/SessionItem/Counter.tsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    }
+  },
+  "app/components/shared/SessionItem/PlayLink/PlayLink.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/SessionsDock/SessionsDock.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/components/shared/SessionsTabOverview/SessionsTabOverview.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/components/shared/SharePopup/SharePopup.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/layout/Layout.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/layout/nav/SideNav.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/layout/nav/useNavCollapse.ts": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/lib/use-exit.ts": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/lib/use-last.ts": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/mstore/types/IconProvider.tsx": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "app/routing/v5-compat.tsx": {
+    "react-hooks/refs": {
+      "count": 3
+    }
+  },
+  "app/ui/data/RelativeTime.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "app/ui/data/chart.tsx": {
+    "react-hooks/refs": {
+      "count": 3
+    }
+  },
+  "app/ui/inputs/DateRange.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/ui/inputs/EditableTitle.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/ui/inputs/calendar.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    },
+    "react-hooks/use-memo": {
+      "count": 1
+    }
+  },
+  "app/ui/layout/PageCard.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/ui/layout/pagination.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/ui/layout/tabs.tsx": {
+    "react-hooks/refs": {
+      "count": 4
+    }
+  }
+}

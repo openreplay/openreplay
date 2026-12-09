@@ -1,4 +1,3 @@
-/* eslint-disable i18next/no-literal-string */
 import { Checkbox } from '@/ui/inputs/checkbox';
 import { DateTime } from 'luxon';
 import { observer } from 'mobx-react-lite';

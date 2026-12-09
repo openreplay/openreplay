@@ -110,7 +110,6 @@ function RecordingPlayer({ record }: { record: IRecord }) {
               hint={t('Its video is not available. Try again later.')}
             />
           ) : (
-            // eslint-disable-next-line jsx-a11y/media-has-caption
             <video className="m-recp__video" src={url} controls autoPlay />
           )}
         </section>

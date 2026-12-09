@@ -140,9 +140,9 @@ export default class UserService extends BaseService {
         const errorMessage = errorData.errors
           ? errorData.errors[0]
           : 'An unexpected error occurred.';
-        throw new Error(errorMessage);
+        throw new Error(errorMessage, { cause: error });
       }
-      throw new Error('An unexpected error occurred.');
+      throw new Error('An unexpected error occurred.', { cause: error });
     }
     // a refusal (wrong current password) is a 200 with `errors`; thrown out
     // here, past the catch above, so its message reaches the toast

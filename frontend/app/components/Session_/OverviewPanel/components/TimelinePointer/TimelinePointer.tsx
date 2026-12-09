@@ -40,9 +40,8 @@ interface Props {
 }
 const TimelinePointer = React.memo((props: Props) => {
   const { pointer, type, isGrouped, isSpot, jump } = props;
-  const { player } = isSpot
-    ? { player: { jump } }
-    : React.useContext(PlayerContext);
+  const playerContext = React.useContext(PlayerContext);
+  const { player } = isSpot ? { player: { jump } } : playerContext;
   const item = isGrouped ? pointer : pointer?.[0];
 
   const { showModal } = useModal();

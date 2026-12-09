@@ -68,6 +68,12 @@ jobs:
         working-directory: frontend
         run: bun run knip
 
+      # Old violations are listed in eslint-suppressions.json; after fixing some,
+      # run `bunx eslint app --prune-suppressions`.
+      - name: Lint
+        working-directory: frontend
+        run: bun run lint
+
       # Cobertura for diff-cover (lcov paths are relative to frontend/ and can't be
       # mapped back to the git diff); json-summary for the totals.
       - name: Run tests

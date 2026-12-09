@@ -84,13 +84,13 @@ export default class Event {
     this.description = event.description;
 
     const defaultVariableProps = Object.keys(event.$properties ?? {});
-    for (let key of defaultVariableProps) {
+    for (const key of defaultVariableProps) {
       if (!default_keys.includes(key)) {
         this.default_properties[key] = event.$properties[key];
       }
     }
 
-    for (let key of default_keys) {
+    for (const key of default_keys) {
       const normalizedKey = key.replace(/^\$/, '');
       if (event[key] !== undefined && event[key] !== '') {
         const isBoolean = typeof event[key] === 'boolean';

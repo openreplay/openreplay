@@ -7,7 +7,7 @@ export default class FilterService extends BaseService {
     projectId = 'PROJECT_ID',
   ) => {
     // en = eventName, ac = isAutoCapture
-    let path = `/${projectId}/properties/search?en=${eventName}&ac=${isAutoCapture}`;
+    const path = `/${projectId}/properties/search?en=${eventName}&ac=${isAutoCapture}`;
     const response = await this.client.get(path);
     return await response.json();
   };

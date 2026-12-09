@@ -192,7 +192,7 @@ function JsonNode({
   let tok: ReactNode;
   const text = <Highlight text={String(value)} query={query} />;
   if (typeof value === 'string')
-    tok = <span className="m-code__t-string">"{text}"</span>;
+    tok = <span className="m-code__t-string">&quot;{text}&quot;</span>;
   else if (typeof value === 'number')
     tok = <span className="m-code__t-number">{text}</span>;
   else tok = <span className="m-code__t-keyword">{text}</span>;
