@@ -12,6 +12,7 @@ const langs = [
   { code: 'zh', label: '简体中文' },
   { code: 'ko', label: '한국어' },
   { code: 'tr', label: 'Türkçe' },
+  { code: 'ja', label: '日本語' },
 ];
 const langLabels = {
   en: 'English',
@@ -22,6 +23,7 @@ const langLabels = {
   zh: '中國人',
   ko: '한국어',
   tr: 'Türkçe',
+  ja: '日本語',
 };
 
 function LanguageSwitcher() {
