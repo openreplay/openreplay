@@ -3302,13 +3302,8 @@
   "Cards you make show up here.": "Cards you make show up here.",
   "Average number of times a feature was used per person, among the people who used it.": "Average number of times a feature was used per person, among the people who used it.",
   "Average uses per person": "Average uses per person",
-  "All features": "All features",
-  "Search features": "Search features",
-  "No saved features match": "No saved features match",
   "Which features are ranked": "Which features are ranked",
-  "Popularity is the share of users who used a feature. Frequency is its share of the uses of every feature.": "Popularity is the share of users who used a feature. Frequency is its share of the uses of every feature.",
   "Rank the features people use the most.": "Rank the features people use the most.",
-  "{{name}}: {{users}}% of users, {{share}}% of feature uses": "{{name}}: {{users}}% of users, {{share}}% of feature uses",
   "Average uses per person of the top {{n}} features": "Average uses per person of the top {{n}} features",
   "Cohorts": "Cohorts",
   "Day {{n}}": "Day {{n}}",
@@ -3340,5 +3335,11 @@
   "Share of the unique users first seen from {{day}} who were back, by day after their first visit": "Share of the unique users first seen from {{day}} who were back, by day after their first visit",
   "The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.": "The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.",
   "from {{day}}, followed for {{n}} days": "from {{day}}, followed for {{n}} days",
-  "No sessions from {{day}}": "No sessions from {{day}}"
+  "No sessions from {{day}}": "No sessions from {{day}}",
+  "Custom events": "Custom events",
+  "Pages, clicks and custom events": "Pages, clicks and custom events",
+  "Feature types": "Feature types",
+  "{{name}}: {{users}}% of users, {{share}}% of interactions": "{{name}}: {{users}}% of users, {{share}}% of interactions",
+  "Popularity is the share of unique users who used a feature. Frequency is its share of all page views, clicks and custom events.": "Popularity is the share of unique users who used a feature. Frequency is its share of all page views, clicks and custom events.",
+  "Popularity is the share of unique users who used a feature. Frequency is its share of all interactions of the types shown.": "Popularity is the share of unique users who used a feature. Frequency is its share of all interactions of the types shown."
 }

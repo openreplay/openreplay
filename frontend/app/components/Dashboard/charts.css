@@ -1436,16 +1436,53 @@
 .m-fuse__plot {
   min-width: 0;
 }
+.m-fuse__legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--m-space-2);
+  font-size: var(--m-text-xs);
+  color: var(--m-content-secondary);
+}
+.m-fuse__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--m-space-2);
+  height: 24px;
+  padding: 0 var(--m-space-2);
+  border: 0;
+  border-radius: var(--m-radius-control, 6px);
+  background: transparent;
+  color: var(--m-content-secondary);
+  font: inherit;
+  white-space: nowrap;
+}
+button.m-fuse__kind {
+  cursor: pointer;
+}
+button.m-fuse__kind:hover {
+  background: var(--m-surface-hover);
+  color: var(--m-content-primary);
+}
+button.m-fuse__kind:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: -2px;
+}
+/* off: the shape goes hollow, so the legend still says what could be shown */
+.m-fuse__kind.is-off {
+  color: var(--m-content-placeholder);
+}
+.m-fuse__kind.is-off svg > * {
+  fill: transparent;
+  stroke: var(--m-content-placeholder);
+  stroke-width: 1.25;
+}
 .m-fuse__rank {
   fill: #fff;
   font-size: 11px;
   font-weight: 600;
   font-family: var(--m-font-num);
   pointer-events: none;
-}
-.m-fuse__dot,
-.m-fuse__bar {
-  fill: var(--m-chart-1);
 }
 .m-fuse__mark {
   cursor: pointer;
@@ -1463,12 +1500,8 @@
 .m-fuse__mark.is-selected .m-fuse__ring {
   stroke: var(--m-content-primary);
 }
-.m-fuse.is-inert .m-fuse__mark,
-.m-fuse__mark.is-inert {
+.m-fuse.is-inert .m-fuse__mark {
   cursor: default;
-}
-.m-fuse__mark.is-inert:hover .m-fuse__ring {
-  fill: transparent;
 }
 .m-fuse__key {
   list-style: none;

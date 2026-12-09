@@ -43,7 +43,7 @@ import {
 import { ErrorInfo } from '../types/error';
 import Funnel from '../types/funnel';
 import Issue from '../types/issue';
-import FeatureUsage from './featureUsage';
+import FeatureUsage, { FEATURE_KINDS, type FeatureKind } from './featureUsage';
 import Filter from './filter';
 import FilterItem from './filterItem';
 import FilterSeries from './filterSeries';
@@ -104,19 +104,6 @@ function excludeJson(f: FilterItem) {
     : json;
 }
 
-const TAG_TRIGGER = 'TAG_TRIGGER';
-const isFeaturePick = (f: any) =>
-  f.isEvent && f.name === TAG_TRIGGER && (f.operator || 'is') === 'is';
-const tagIdsOf = (f: any): string[] =>
-  [
-    ...(f.value ?? []),
-    ...(f.filters ?? [])
-      .filter((sub: any) => sub.name === 'tagId')
-      .flatMap((sub: any) => sub.value ?? []),
-  ]
-    .filter((v) => v !== '' && v != null)
-    .map(String);
-
 export default class Widget {
   public static get ID_KEY(): string {
     return 'metricId';
@@ -155,8 +142,8 @@ export default class Widget {
   firstSeen: number = defaultFirstSeen();
   /** retention: how many days the cohort is followed; not saved either */
   retentionDays: RetentionDays = 7;
-  /** feature usage: the saved tags ranked, none = all; sent as a TAG_TRIGGER filter */
-  featureTags: string[] = [];
+  /** feature usage: the kinds ranked, never none; all of them is sent as `[]` */
+  featureKinds: FeatureKind[] = [...FEATURE_KINDS];
 
   /** saved as the retired sunburst: its saved endpoint still answers with tree data */
   savedAsSunburst = false;
@@ -205,6 +192,13 @@ export default class Widget {
 
   updateKey(key: string, value: any) {
     this[key] = value;
+  }
+
+  /** feature usage: in the legend's order; none picked ranks them all */
+  setFeatureKinds(kinds: readonly FeatureKind[]) {
+    const next = FEATURE_KINDS.filter((k) => kinds.includes(k));
+    this.featureKinds = next.length ? next : [...FEATURE_KINDS];
+    this.hasChanged = true;
   }
 
   removeSeries(index: number) {
@@ -356,10 +350,11 @@ export default class Widget {
       if (this.metricType === FEATURE_USAGE) {
         this.viewType =
           json.viewType === 'barChart' ? 'barChart' : 'scatterPlot';
-        const filter = this.series[0].filter;
-        const picked = filter.filters.filter(isFeaturePick);
-        this.featureTags = [...new Set(picked.flatMap(tagIdsOf))];
-        filter.filters = filter.filters.filter((f) => !isFeaturePick(f));
+        const saved: unknown[] = Array.isArray(json.metricValue)
+          ? json.metricValue
+          : [];
+        const kinds = FEATURE_KINDS.filter((k) => saved.includes(k));
+        this.featureKinds = kinds.length ? kinds : [...FEATURE_KINDS];
       }
 
       if (this.metricType === WEBVITALS) {
@@ -443,35 +438,13 @@ export default class Widget {
 
     if (this.metricType === FEATURE_USAGE) {
       data.metricOf = 'userCount';
-      const picked = this.featureTags.length
-        ? [
-            {
-              name: TAG_TRIGGER,
-              isEvent: true,
-              operator: 'is',
-              value: this.featureTags,
-              dataType: 'string',
-              // the sessions search reads the tag from here
-              filters: [
-                {
-                  name: 'tagId',
-                  isEvent: false,
-                  operator: 'is',
-                  value: this.featureTags,
-                  dataType: 'string',
-                },
-              ],
-            },
-          ]
-        : [];
-      // each tag is counted on its own, never as a sequence
+      data.metricValue =
+        this.featureKinds.length === FEATURE_KINDS.length
+          ? []
+          : [...this.featureKinds];
       data.series = data.series.map((s: any) => ({
         ...s,
-        filter: {
-          ...s.filter,
-          eventsOrder: 'or',
-          filters: [...picked, ...s.filter.filters],
-        },
+        filter: { ...s.filter, eventsOrder: 'or' },
       }));
     }
     return data;

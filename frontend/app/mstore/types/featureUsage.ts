@@ -1,10 +1,27 @@
 export const TOP_FEATURES = 10;
 
+/** The kinds ranked, as the API names them, in the legend's order. */
+export const FEATURE_KINDS = ['location', 'click', 'custom'] as const;
+export type FeatureKind = (typeof FEATURE_KINDS)[number];
+
 const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 
-/** A saved tag, and how much the users used it. */
+const kindOf = (json: any): FeatureKind => {
+  if (json?.autoCaptured === false) return 'custom';
+  const name = String(json?.eventName ?? '').toUpperCase();
+  return name === 'LOCATION'
+    ? 'location'
+    : name === 'CLICK'
+      ? 'click'
+      : 'custom';
+};
+
+/** A page, a click or a custom event, and how much the users used it. */
 export class FeatureUsageItem {
-  tagId = 0;
+  kind: FeatureKind = 'custom';
+  /** the event: LOCATION, CLICK or the custom event's name */
+  event = '';
+  /** the page's path, the click's label or the custom event's name */
   name = '';
   /** unique users who used it */
   users = 0;
@@ -12,40 +29,46 @@ export class FeatureUsageItem {
   uses = 0;
   /** share of the window's users who used it, 0..100 */
   popularity = 0;
-  /** its share of the uses of every feature, 0..100 */
+  /** its share of the page views, clicks and custom events of the kinds asked for, 0..100 */
   frequency = 0;
   /** average uses per person, among the people who used it */
   perUser = 0;
 
-  fromJSON(json: any, totalUsers: number, totalUsage: number) {
-    this.tagId = Number(json?.tagId) || 0;
-    this.name = String(json?.tagName ?? '');
+  get key() {
+    return `${this.kind}:${this.name}`;
+  }
+
+  fromJSON(json: any, totalUsers: number, totalEvents: number) {
+    this.kind = kindOf(json);
+    this.event = String(json?.eventName ?? '');
+    this.name =
+      this.kind === 'custom' ? this.event : String(json?.value ?? this.event);
     this.users = Number(json?.usersCount) || 0;
-    this.uses = Number(json?.usageCount) || 0;
+    this.uses = Number(json?.eventsCount) || 0;
     this.popularity = pct(this.users, totalUsers);
-    this.frequency = pct(this.uses, totalUsage);
+    this.frequency = pct(this.uses, totalEvents);
     this.perUser = this.users ? this.uses / this.users : 0;
     return this;
   }
 }
 
 export default class FeatureUsage {
-  /** users in the window */
+  /** users in the window, whatever they used */
   users = 0;
-  /** uses of every feature in the window */
+  /** page views, clicks and custom events of the kinds asked for */
   uses = 0;
   /** the top features, most popular first */
   features: FeatureUsageItem[] = [];
 
-  /** `{ series: { [name]: { tags, totalUsers, totalUsage } } }`: the card's one series */
+  /** `{ series: { [name]: { events, totalUsers, totalEvents } } }`: the card's one series */
   fromJSON(json: any, series?: string) {
     const bySeries = json?.series ?? {};
     const found =
       (series ? bySeries[series] : undefined) ?? Object.values(bySeries)[0];
     this.users = Number(found?.totalUsers) || 0;
-    this.uses = Number(found?.totalUsage) || 0;
-    this.features = Array.isArray(found?.tags)
-      ? found.tags
+    this.uses = Number(found?.totalEvents) || 0;
+    this.features = Array.isArray(found?.events)
+      ? found.events
           .map((f: any) =>
             new FeatureUsageItem().fromJSON(f, this.users, this.uses),
           )

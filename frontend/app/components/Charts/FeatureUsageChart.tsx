@@ -2,55 +2,84 @@ import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import 'App/components/Dashboard/charts.css';
-import type { FeatureUsageItem } from 'App/mstore/types/featureUsage';
+import {
+  FEATURE_KINDS,
+  type FeatureKind,
+  type FeatureUsageItem,
+} from 'App/mstore/types/featureUsage';
 
+import {
+  KIND_COLOR,
+  KindRing,
+  KindShape,
+  type ShapeKind,
+  kindLabelDy,
+} from './KindShape';
 import { useWidth } from './useWidth';
 
 interface Props {
   features: FeatureUsageItem[];
   view: 'scatter' | 'intensity';
+  /** which kinds are ranked */
+  kinds: readonly FeatureKind[];
+  /** the legend's shapes are switches when this is given */
+  onKinds?: (kinds: FeatureKind[]) => void;
   inGrid?: boolean;
   onDrill?: (feature: FeatureUsageItem) => void;
-  /** a feature the sessions list cannot be narrowed to is not clickable */
-  canDrill?: (feature: FeatureUsageItem) => boolean;
-  /** the drilled feature's tag id */
+  /** the drilled feature's key */
   selected?: string | null;
 }
+
+const SHAPE: Record<FeatureKind, ShapeKind> = {
+  location: 'page',
+  click: 'click',
+  custom: 'event',
+};
 
 const niceMax = (v: number, step: number) =>
   Math.max(step, Math.ceil(v / step) * step);
 
-/** A numbered mark, and the halo shown on hover and when it is drilled. */
+/** A numbered shape, and the halo shown on hover and when it is drilled. */
 function Mark({
+  kind,
   cx,
   cy,
   r,
   n,
 }: {
+  kind: FeatureKind;
   cx: number;
   cy: number;
   r: number;
   n: number;
 }) {
+  const shape = SHAPE[kind];
   return (
     <>
-      <circle className="m-fuse__ring" cx={cx} cy={cy} r={r + 4} />
-      <circle className="m-fuse__dot" cx={cx} cy={cy} r={r} />
-      <text x={cx} y={cy + 4} textAnchor="middle" className="m-fuse__rank">
+      <KindRing kind={shape} cx={cx} cy={cy} r={r} />
+      <KindShape kind={shape} cx={cx} cy={cy} r={r} />
+      <text
+        x={cx}
+        y={cy + kindLabelDy(shape)}
+        textAnchor="middle"
+        className="m-fuse__rank"
+      >
         {n}
       </text>
     </>
   );
 }
 
-/** The top 10 features: popularity against frequency, or uses per person.
-    Each feature wears its rank, and the key beside the chart names it. */
+/** The top 10 pages, clicks and custom events: popularity against frequency,
+    or uses per person. A kind is a colour and a shape, each feature wears its
+    rank, and the key beside the chart names it. */
 function FeatureUsageChart({
   features,
   view,
+  kinds,
+  onKinds,
   inGrid,
   onDrill,
-  canDrill,
   selected,
 }: Props) {
   const { t } = useTranslation();
@@ -61,23 +90,33 @@ function FeatureUsageChart({
   // a narrow tile has room for the chart or the key: the chart stays
   const keyed = !inGrid || rootW === 0 || rootW >= 760;
   const H = inGrid ? 220 : 340;
-  const drillable = (f: FeatureUsageItem) =>
-    !!onDrill && (canDrill?.(f) ?? true);
+  const kindLabel: Record<FeatureKind, string> = {
+    location: t('Page'),
+    click: t('Click'),
+    custom: t('Custom event'),
+  };
+  const toggle = (k: FeatureKind) => {
+    const next = kinds.includes(k)
+      ? kinds.filter((x) => x !== k)
+      : FEATURE_KINDS.filter((x) => x === k || kinds.includes(x));
+    // the last kind on stays on
+    if (next.length) onKinds?.(next);
+  };
   const pick = (f: FeatureUsageItem): React.SVGProps<SVGGElement> =>
-    drillable(f)
+    onDrill
       ? {
-          className: `m-fuse__mark${selected === String(f.tagId) ? ' is-selected' : ''}`,
+          className: `m-fuse__mark${selected === f.key ? ' is-selected' : ''}`,
           role: 'button',
           tabIndex: 0,
-          onClick: () => onDrill?.(f),
+          onClick: () => onDrill(f),
           onKeyDown: (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              onDrill?.(f);
+              onDrill(f);
             }
           },
         }
-      : { className: 'm-fuse__mark is-inert' };
+      : { className: 'm-fuse__mark' };
 
   return (
     <div
@@ -88,6 +127,45 @@ function FeatureUsageChart({
         <div className="m-fuse__top">
           <span className="m-fuse__ytitle">
             {view === 'scatter' ? t('Frequency') : t('Average uses per person')}
+          </span>
+          <span
+            className="m-fuse__legend"
+            role={onKinds ? 'group' : undefined}
+            aria-label={onKinds ? t('Feature types') : undefined}
+          >
+            {FEATURE_KINDS.map((k) => {
+              const on = kinds.includes(k);
+              const body = (
+                <>
+                  <svg
+                    width={14}
+                    height={14}
+                    viewBox="0 0 14 14"
+                    aria-hidden="true"
+                  >
+                    <KindShape kind={SHAPE[k]} cx={7} cy={7} r={6.5} />
+                  </svg>
+                  {kindLabel[k]}
+                </>
+              );
+              if (onKinds)
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`m-fuse__kind${on ? '' : ' is-off'}`}
+                    aria-pressed={on}
+                    onClick={() => toggle(k)}
+                  >
+                    {body}
+                  </button>
+                );
+              return on ? (
+                <span key={k} className="m-fuse__kind">
+                  {body}
+                </span>
+              ) : null;
+            })}
           </span>
         </div>
         <div ref={box} className="m-fuse__plot">
@@ -103,13 +181,17 @@ function FeatureUsageChart({
         ) : null}
         {inGrid ? null : (
           <p className="m-fuse__note">
-            {view === 'scatter'
+            {view === 'intensity'
               ? t(
-                  'Popularity is the share of users who used a feature. Frequency is its share of the uses of every feature.',
-                )
-              : t(
                   'Average number of times a feature was used per person, among the people who used it.',
-                )}
+                )
+              : kinds.length === FEATURE_KINDS.length
+                ? t(
+                    'Popularity is the share of unique users who used a feature. Frequency is its share of all page views, clicks and custom events.',
+                  )
+                : t(
+                    'Popularity is the share of unique users who used a feature. Frequency is its share of all interactions of the types shown.',
+                  )}
           </p>
         )}
       </div>
@@ -128,6 +210,7 @@ function FeatureUsageChart({
             )}
           </li>
           {features.map((f, i) => {
+            const shape = SHAPE[f.kind];
             const body = (
               <>
                 <svg
@@ -136,10 +219,10 @@ function FeatureUsageChart({
                   viewBox="0 0 22 22"
                   aria-hidden="true"
                 >
-                  <circle className="m-fuse__dot" cx={11} cy={11} r={10} />
+                  <KindShape kind={shape} cx={11} cy={11} r={10} />
                   <text
                     x={11}
-                    y={14.5}
+                    y={11 + kindLabelDy(shape) - 0.5}
                     textAnchor="middle"
                     className="m-fuse__rank"
                   >
@@ -163,10 +246,10 @@ function FeatureUsageChart({
                 )}
               </>
             );
-            const cls = `m-fuse__row${selected === String(f.tagId) ? ' is-selected' : ''}`;
+            const cls = `m-fuse__row${selected === f.key ? ' is-selected' : ''}`;
             return (
-              <li key={f.tagId}>
-                {onDrill && drillable(f) ? (
+              <li key={f.key}>
+                {onDrill ? (
                   <button
                     type="button"
                     className={cls}
@@ -263,15 +346,21 @@ function Scatter({
         .map((f, i) => ({ f, i }))
         .reverse()
         .map(({ f, i }) => (
-          <g key={f.tagId} {...pick(f)}>
+          <g key={f.key} {...pick(f)}>
             <title>
-              {t('{{name}}: {{users}}% of users, {{share}}% of feature uses', {
+              {t('{{name}}: {{users}}% of users, {{share}}% of interactions', {
                 name: f.name,
                 users: f.popularity.toFixed(0),
                 share: f.frequency.toFixed(1),
               })}
             </title>
-            <Mark cx={x(f.popularity)} cy={y(f.frequency)} r={13} n={i + 1} />
+            <Mark
+              kind={f.kind}
+              cx={x(f.popularity)}
+              cy={y(f.frequency)}
+              r={13}
+              n={i + 1}
+            />
           </g>
         ))}
     </svg>
@@ -334,7 +423,7 @@ function Bars({
         const bx = L + i * bw + (bw - w) / 2;
         const cx = bx + w / 2;
         return (
-          <g key={f.tagId} {...pick(f)}>
+          <g key={f.key} {...pick(f)}>
             <title>
               {t('{{name}}: {{n}} uses per person', {
                 name: f.name,
@@ -354,7 +443,7 @@ function Bars({
               width={w}
               height={Math.max(1, y(0) - y(f.perUser))}
               rx={3}
-              className="m-fuse__bar"
+              fill={KIND_COLOR[SHAPE[f.kind]]}
             />
             <text
               x={cx}
@@ -364,7 +453,7 @@ function Bars({
             >
               {f.perUser.toFixed(1)}
             </text>
-            <Mark cx={cx} cy={H - B + 22} r={11} n={i + 1} />
+            <Mark kind={f.kind} cx={cx} cy={H - B + 22} r={11} n={i + 1} />
           </g>
         );
       })}

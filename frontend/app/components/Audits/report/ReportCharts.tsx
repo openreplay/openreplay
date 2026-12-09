@@ -1,54 +1,16 @@
+import {
+  KIND_COLOR,
+  KindShape,
+  kindLabelDy,
+} from 'App/components/Charts/KindShape';
+
 import type { Feature } from './slides';
 
-const KIND_COLOR: Record<Feature['kind'], string> = {
-  page: 'var(--m-chart-7)',
-  event: 'var(--m-chart-1)',
-  click: 'var(--m-chart-3)',
-};
 const KIND_LABEL: Record<Feature['kind'], string> = {
   page: 'Page',
   event: 'Custom event',
   click: 'Click',
 };
-
-/** Page a circle, click a square, custom event a triangle; `r` is the reach from the centre. */
-function KindShape({
-  kind,
-  cx,
-  cy,
-  r,
-}: {
-  kind: Feature['kind'];
-  cx: number;
-  cy: number;
-  r: number;
-}) {
-  const fill = KIND_COLOR[kind];
-  if (kind === 'page') return <circle cx={cx} cy={cy} r={r} fill={fill} />;
-  if (kind === 'click')
-    return (
-      <rect
-        x={cx - r * 0.88}
-        y={cy - r * 0.88}
-        width={r * 1.76}
-        height={r * 1.76}
-        rx={r * 0.22}
-        fill={fill}
-      />
-    );
-  const k = r - 1.25;
-  return (
-    <polygon
-      points={`${cx},${cy - k} ${cx + k},${cy + k * 0.8} ${cx - k},${cy + k * 0.8}`}
-      fill={fill}
-      stroke={fill}
-      strokeWidth={2.5}
-      strokeLinejoin="round"
-    />
-  );
-}
-// a triangle's body sits low, so its number does too
-const labelDy = (kind: Feature['kind']) => (kind === 'event' ? 6 : 4);
 
 function KindLabel({
   kind,
@@ -64,7 +26,7 @@ function KindLabel({
   return (
     <text
       x={cx}
-      y={cy + labelDy(kind)}
+      y={cy + kindLabelDy(kind)}
       textAnchor="middle"
       fontSize={11}
       fontWeight={600}

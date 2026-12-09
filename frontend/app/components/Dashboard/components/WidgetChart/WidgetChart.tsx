@@ -435,7 +435,7 @@ function WidgetChart(props: Props) {
     _metric.includeClickRage,
     _metric.firstSeen,
     _metric.retentionDays,
-    _metric.featureTags.join(),
+    _metric.featureKinds.join(),
     inView,
   ]);
   useEffect(loadPage, [_metric.page]);
@@ -471,21 +471,30 @@ function WidgetChart(props: Props) {
     props.onDatum?.();
   };
 
-  // a tag deleted since, or a catalogue not loaded yet, has no filter
-  const featureFilter = (f: FeatureUsageItem) =>
-    filterStore
-      .getCurrentProjectFilters()
-      .find(
-        (c: any) =>
-          c.category === 'features' && String(c.id) === String(f.tagId),
-      );
+  // sessions with that page, click or custom event in the drawn window
   const onFeatureDrill = (f: FeatureUsageItem) => {
-    const found = featureFilter(f);
-    if (!found) return;
-    const event = new FilterItem({ ...found, filters: [] });
-    filterStore.checkDefaultSubfilters(event);
-    event.filters = (event.filters ?? []).map((sf: any) => new FilterItem(sf));
-    dashboardStore.setDrillDatum({ key: String(f.tagId), label: f.name });
+    const event =
+      f.kind === 'custom'
+        ? filterStore.findEvent({
+            name: f.event,
+            isEvent: true,
+            autoCaptured: false,
+          })
+        : filterStore.findEvent({
+            name: f.kind === 'click' ? FilterKey.CLICK : FilterKey.LOCATION,
+            isEvent: true,
+            autoCaptured: true,
+          });
+    if (f.kind !== 'custom') {
+      event.filters = [
+        new FilterItem({
+          name: f.kind === 'click' ? 'label' : 'urlPath',
+          operator: 'is',
+          value: [f.name],
+        }),
+      ];
+    }
+    dashboardStore.setDrillDatum({ key: f.key, label: f.name });
     drillDownFilter.merge({ filters: [event], page: 1, ...drawnWindow() });
     metricStore.setDrillDown(true);
     props.onDatum?.();
@@ -803,9 +812,12 @@ function WidgetChart(props: Props) {
         <FeatureUsageChart
           features={data.featureUsage.features}
           view={viewType === 'barChart' ? 'intensity' : 'scatter'}
+          kinds={_metric.featureKinds}
+          onKinds={
+            props.isPreview ? (k) => _metric.setFeatureKinds(k) : undefined
+          }
           inGrid={!props.isPreview}
           onDrill={onFeatureDrill}
-          canDrill={(f) => !!featureFilter(f)}
           selected={dashboardStore.drillDatum?.key}
         />
       );

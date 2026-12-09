@@ -23,13 +23,7 @@ import React, {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  FEATURE_USAGE,
-  FUNNEL,
-  RETENTION,
-  TABLE,
-  USER_PATH,
-} from 'App/constants/card';
+import { FUNNEL, RETENTION, TABLE, USER_PATH } from 'App/constants/card';
 import { CUSTOM_RANGE } from 'App/dateRange';
 import { useStore } from 'App/mstore';
 import { dayName } from 'App/mstore/types/retention';
@@ -286,16 +280,6 @@ function WidgetSessions() {
       ];
     }
 
-    // the features picked live on the card: sessions that used any of them
-    if (
-      widget.metricType === FEATURE_USAGE &&
-      !hasDrilldown &&
-      seriesJson[0] &&
-      widget.featureTags.length
-    ) {
-      seriesJson[0].filter = widget.toJson().series[0].filter;
-    }
-
     const isFunnel = widget.metricType === FUNNEL;
 
     let finalFilters = filter.filters;
@@ -354,7 +338,6 @@ function WidgetSessions() {
     datum?.key,
     widget.firstSeen,
     widget.retentionDays,
-    widget.featureTags.join(),
   ]);
 
   useEffect(() => {
