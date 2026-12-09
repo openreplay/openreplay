@@ -214,8 +214,8 @@ func TestTagsValidation(t *testing.T) {
 	}
 	p = base
 	p.ViewType, p.MetricType = "scatterPlot", "timeseries"
-	if !rejected(p, "tags_only") {
-		t.Error("scatterPlot is only for tags")
+	if !rejected(p, "tags_or_features_only") {
+		t.Error("scatterPlot is only for tags and features")
 	}
 }
 
