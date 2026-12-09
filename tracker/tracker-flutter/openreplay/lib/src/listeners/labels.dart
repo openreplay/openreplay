@@ -1,5 +1,7 @@
 import 'package:flutter/rendering.dart';
 
+import '../capture/sanitized.dart';
+
 /// Longest label we send; matches nothing in the iOS SDK, which uses whole
 /// strings, but keeps message sizes sane for long paragraphs.
 const int _maxLabelLength = 80;
@@ -22,6 +24,9 @@ String labelForHitTest(Iterable<HitTestEntry> path) {
     final explicit = _explicitLabel(target);
     if (explicit != null) return explicit;
   }
+  // Text under an ORSanitizedView is hidden from the recording, so it must not
+  // leave the device as a touch label either.
+  if (targets.any((target) => target is RenderORSanitized)) return 'View';
   for (final target in targets) {
     final text = _findText(target, 0);
     if (text != null) return text;
@@ -39,6 +44,8 @@ String? _explicitLabel(RenderObject node) => annotatedLabels[node];
 /// whole subtree.
 String? _findText(RenderObject node, int depth) {
   if (depth > 6) return null;
+  // An ancestor's search must not descend into a sanitized sibling.
+  if (node is RenderORSanitized) return null;
   if (node is RenderParagraph) {
     final plain = node.text.toPlainText().trim();
     if (plain.isNotEmpty) return _truncate(plain);
