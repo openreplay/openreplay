@@ -1,6 +1,6 @@
 ARG ARCH=amd64
 
-FROM --platform=linux/$ARCH ubuntu:24.04
+FROM --platform=linux/$ARCH ubuntu:26.04
 LABEL Maintainer="Zavorotynskiy Alexander <zavorotynskiy@pm.me>"
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
