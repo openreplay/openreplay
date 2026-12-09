@@ -31,7 +31,7 @@ RUN mkdir -p /build/nix-minimal/store && \
   done
 
 # Final stage - use Alpine for smaller base
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
