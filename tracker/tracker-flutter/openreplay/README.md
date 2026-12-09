@@ -106,6 +106,10 @@ analytics.track('purchase', properties: {'sku': 'x1', 'price': 9.5});
 analytics.reset(); // on logout
 ```
 
+After `reset()` the running session keeps its user: the backend attributes
+events to it until `identify()` names another one. The next session starts
+anonymous. Profiles are deleted from the dashboard; the SDK cannot delete them.
+
 `email`, `name`, `first_name`, `last_name`, `phone` and `avatar` fill the
 profile's fields; other keys become custom properties. Profile changes need an
 identified user, so call `identify()` or `setUserID()` first.

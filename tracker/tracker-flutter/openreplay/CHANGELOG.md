@@ -3,8 +3,8 @@
 - New `OpenReplay.instance.analytics`, with the same API as the web tracker's
   `tracker.analytics`. `track()` sends custom events with super properties
   (`events.register()`, `registerOnce()`, `unregister()`); `identify()` and
-  `people.set()`, `setOnce()`, `increment()`, `deleteUser()` manage the user's
-  profile; `reset()` is for logout.
+  `people.set()`, `setOnce()`, `increment()` manage the user's profile;
+  `reset()` is for logout. Profiles are deleted from the dashboard.
 - `setUserID()` also identifies the analytics user.
 
 ## 1.0.10

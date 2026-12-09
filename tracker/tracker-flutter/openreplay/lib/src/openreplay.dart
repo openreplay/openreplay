@@ -136,6 +136,7 @@ class OpenReplay with WidgetsBindingObserver {
     DebugUtils.enabled = options.debugLogs;
     bufferingMode = true;
     if (serverUrl != null) this.serverUrl = serverUrl;
+    orAnalytics.hold();
 
     final session = await ORSessionRequest.create(
       projectKey: projectKey,

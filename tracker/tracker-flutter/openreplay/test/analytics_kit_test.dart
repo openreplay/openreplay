@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,9 +14,12 @@ void main() {
 
   // Plain preferences behind the plugin channel.
   final prefs = <String, String>{};
+  // Holds the secure-storage write that follows a session start.
+  Completer<void>? secureGate;
 
   setUp(() {
     prefs.clear();
+    secureGate = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('openreplay'),
             (call) async {
@@ -26,6 +30,8 @@ void main() {
         case 'prefsSet':
           final map = args as Map;
           prefs[map['key'] as String] = map['value'] as String;
+        case 'secureSet':
+          await secureGate?.future;
       }
       return null;
     });
@@ -134,13 +140,39 @@ void main() {
       expect(sent, hasLength(1));
     });
 
-    test('splits a large queue into several requests', () async {
-      final b = batcher();
-      for (var i = 0; i < 450; i++) {
+    test('splits the queue by body size, keeping order', () async {
+      final bodies = <int>[];
+      final b = ORAnalyticsBatcher(
+        maxBodyBytes: 200,
+        send: (body) async {
+          bodies.add(body.length);
+          sent.add((jsonDecode(utf8.decode(body)) as Map)['data']
+              as Map<String, Object?>);
+          return 200;
+        },
+      );
+      for (var i = 0; i < 60; i++) {
         b.addEvent({'name': 'e$i'});
       }
       await b.flush();
-      expect(sent.map((d) => (d['events']! as List).length), [200, 200, 50]);
+      expect(sent.length, greaterThan(1));
+      expect(bodies.every((n) => n <= 200 + 40), isTrue, reason: '$bodies');
+      expect(sent.expand(names), [for (var i = 0; i < 60; i++) 'e$i']);
+    });
+
+    test('a 413 halves the request size instead of dropping', () async {
+      final b = ORAnalyticsBatcher(send: (body) async {
+        if (body.length > 2000) return 413;
+        sent.add((jsonDecode(utf8.decode(body)) as Map)['data']
+            as Map<String, Object?>);
+        return 200;
+      });
+      for (var i = 0; i < 300; i++) {
+        b.addEvent({'name': 'e$i'});
+      }
+      await b.flush();
+      expect(sent.length, greaterThan(1));
+      expect(sent.expand(names), [for (var i = 0; i < 300; i++) 'e$i']);
     });
   });
 
@@ -191,6 +223,27 @@ void main() {
       expect(analytics.events.superProperties, {'b': 2, 'c': 3, 'd': 4});
       expect(jsonDecode(prefs['analyticsSuperProperties']!),
           {'b': 2, 'c': 3, 'd': 4});
+      await analytics.stop();
+    });
+
+    test('events tracked before the load get the saved properties', () async {
+      prefs['analyticsSuperProperties'] = jsonEncode({'app': 'demo'});
+      analytics
+        ..track('early')
+        ..events.register({'x': 1})
+        ..track('early2', properties: {'app': 'own'});
+      await analytics.start(holding: false);
+      final events = (await flushed())['events']! as List;
+      expect(events.map((e) => [(e as Map)['name'], e['payload']]), [
+        [
+          'early',
+          {'app': 'demo'}
+        ],
+        [
+          'early2',
+          {'app': 'own', 'x': 1}
+        ],
+      ]);
       await analytics.stop();
     });
 
@@ -299,6 +352,45 @@ void main() {
       expect(all.map((e) => e['name'] ?? e['type']),
           containsAll(['app_open', 'identity', 'purchase']));
       expect(OpenReplay.instance.analytics.people.userId, 'bob');
+    });
+
+    test('a cold start sends nothing until recording is triggered', () async {
+      final options = const OROptions(
+        logs: false,
+        crashes: false,
+        performances: false,
+        analytics: false,
+        screen: false,
+      );
+      // As after an earlier session: loaded and not holding.
+      await orAnalytics.start(holding: false);
+      await orAnalytics.stop();
+
+      // The cold session's token is installed before its secure-storage
+      // write; an event sent right then would go out under it.
+      secureGate = Completer<void>();
+      final cold = OpenReplay.instance.coldStart(
+        projectKey: 'key',
+        serverUrl: 'http://127.0.0.1:${server.port}',
+        options: options,
+      );
+      while (!ORNetworkManager.shared.hasToken) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      OpenReplay.instance.analytics.track('during', sendImmediately: true);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      secureGate!.complete();
+      await cold;
+      OpenReplay.instance.analytics.track('after', sendImmediately: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(batches, isEmpty);
+
+      await OpenReplay.instance.triggerRecording();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final names = batches
+          .expand((b) => ((b.$2['data']! as Map)['events']! as List))
+          .map((e) => (e as Map)['name']);
+      expect(names, ['during', 'after']);
     });
   });
 }

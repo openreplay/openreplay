@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -15,14 +16,19 @@ typedef ORAnalyticsSend = Future<int?> Function(Uint8List body);
 /// Queues events and user actions and sends them to `/v1/sdk/i`. Port of
 /// batcher.ts in the web tracker's analytics module.
 class ORAnalyticsBatcher {
-  ORAnalyticsBatcher({ORAnalyticsSend? send})
-      : _send = send ?? ORNetworkManager.shared.sendAnalytics;
+  ORAnalyticsBatcher({
+    ORAnalyticsSend? send,
+    @visibleForTesting int maxBodyBytes = 900 * 1024,
+  })  : _send = send ?? ORNetworkManager.shared.sendAnalytics,
+        _maxBodyBytes = maxBodyBytes;
 
   static const autosendInterval = Duration(seconds: 5);
   static const _maxQueued = 1000;
+  static const _minBodyBytes = 1024;
 
-  /// Ingest caps a request body at about 1 MB.
-  static const _maxEventsPerRequest = 200;
+  /// Ingest rejects a body over `BEACON_SIZE_LIMIT` (1 MB by default, counted
+  /// after gzip is undone). Halved on a 413 from a server set lower.
+  int _maxBodyBytes;
 
   final ORAnalyticsSend _send;
   final List<ORAnalyticsItem> _userActions = [];
@@ -69,27 +75,74 @@ class ORAnalyticsBatcher {
 
   Future<void> _sendQueued() async {
     while (_userActions.isNotEmpty || _events.isNotEmpty) {
-      final actions = squashUserActions(_userActions);
-      final eventCount = _events.length.clamp(0, _maxEventsPerRequest);
-      final events = _events.sublist(0, eventCount);
-      _userActions.clear();
-      _events.removeRange(0, eventCount);
+      final squashed = squashUserActions(_userActions);
+      _userActions
+        ..clear()
+        ..addAll(squashed);
 
-      final body = utf8.encode(jsonEncode({
-        'data': {'user_actions': actions, 'events': events},
-      }));
-      final status = await _send(body);
+      // Items from the front while the body stays under the limit, and at
+      // least one, so an oversized item cannot block the queue.
+      var size = 0;
+      List<Uint8List> take(List<ORAnalyticsItem> queue) {
+        final out = <Uint8List>[];
+        for (final item in queue) {
+          final bytes = utf8.encode(jsonEncode(item));
+          if (size > 0 && size + bytes.length > _maxBodyBytes) break;
+          size += bytes.length + 1;
+          out.add(bytes);
+        }
+        return out;
+      }
+
+      final actionBytes = take(_userActions);
+      // Events wait until every user action before them has gone out.
+      final eventBytes = actionBytes.length == _userActions.length
+          ? take(_events)
+          : const <Uint8List>[];
+      final actions = _userActions.sublist(0, actionBytes.length);
+      final events = _events.sublist(0, eventBytes.length);
+      _userActions.removeRange(0, actions.length);
+      _events.removeRange(0, events.length);
+
+      final status = await _send(_body(actionBytes, eventBytes));
       if (status != null && status >= 200 && status <= 299) continue;
+      final items = actions.length + events.length;
+      if (status == 413 && items > 1 && _maxBodyBytes > _minBodyBytes) {
+        _maxBodyBytes ~/= 2;
+        _requeue(actions, events);
+        continue;
+      }
       if (status != null && !_retryable(status)) {
         DebugUtils.error('analytics batch rejected ($status), dropped');
         continue;
       }
-      _userActions.insertAll(0, actions);
-      _events.insertAll(0, events);
-      _trim(_userActions);
-      _trim(_events);
+      _requeue(actions, events);
       return;
     }
+  }
+
+  void _requeue(List<ORAnalyticsItem> actions, List<ORAnalyticsItem> events) {
+    _userActions.insertAll(0, actions);
+    _events.insertAll(0, events);
+    _trim(_userActions);
+    _trim(_events);
+  }
+
+  static Uint8List _body(List<Uint8List> actions, List<Uint8List> events) {
+    final b = BytesBuilder(copy: false);
+    void list(List<Uint8List> items) {
+      for (var i = 0; i < items.length; i++) {
+        if (i > 0) b.addByte(0x2c); // ,
+        b.add(items[i]);
+      }
+    }
+
+    b.add(utf8.encode('{"data":{"user_actions":['));
+    list(actions);
+    b.add(utf8.encode('],"events":['));
+    list(events);
+    b.add(utf8.encode(']}}'));
+    return b.takeBytes();
   }
 
   /// 401 is retried: the tracker opens a new session and the batch goes out

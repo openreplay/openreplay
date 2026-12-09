@@ -49,6 +49,10 @@ class ORAnalytics {
 
   /// Logout: forgets the user and the super properties and starts a new
   /// device id for the next session. Queued events are sent first.
+  ///
+  /// The backend attributes events to the session's user, so events sent
+  /// later in the running session still count for the logged-out user,
+  /// unless [identify] names another one. The next session starts anonymous.
   void reset() {
     unawaited(_batcher.flush());
     people.reset(hard: true);
@@ -59,12 +63,15 @@ class ORAnalytics {
 /// Tracker-side hooks. Not exported, so they stay out of the public API.
 extension ORAnalyticsLifecycle on ORAnalytics {
   Future<void> start({required bool holding}) async {
+    _batcher.holding = holding;
     await events._load();
-    _batcher
-      ..holding = holding
-      ..start();
+    _batcher.start();
     unawaited(_batcher.flush());
   }
+
+  /// Before a cold start asks for its session: the token it installs must
+  /// not carry anything.
+  void hold() => _batcher.holding = true;
 
   /// A cold start was promoted to a recorded session.
   void release() {
@@ -90,8 +97,12 @@ class ORAnalyticsEvents {
   final ORAnalyticsBatcher _batcher;
   Map<String, Object?> _superProperties = {};
 
-  /// Changes made before the stored properties were read, replayed on them.
-  final List<void Function(Map<String, Object?>)> _beforeLoad = [];
+  /// Changes and events from before the stored properties were read,
+  /// replayed on them in order.
+  final List<({bool event, void Function(Map<String, Object?>) apply})>
+      _beforeLoad = [];
+  int _earlyEvents = 0;
+  static const _maxEarlyEvents = 1000;
   Future<void>? _loading;
   bool _loaded = false;
 
@@ -112,12 +123,24 @@ class ORAnalyticsEvents {
       DebugUtils.error('analytics: track() needs an event name');
       return;
     }
-    _batcher.addEvent({
-      'name': name,
-      'payload': {..._superProperties, ..._clean(properties)},
-      'timestamp': _now(),
-    });
-    if (sendImmediately) unawaited(_batcher.flush());
+    final own = _clean(properties);
+    final timestamp = _now();
+    void enqueue(Map<String, Object?> superProperties) => _batcher.addEvent({
+          'name': name,
+          'payload': {...superProperties, ...own},
+          'timestamp': timestamp,
+        });
+    if (_loaded) {
+      enqueue(_superProperties);
+      if (sendImmediately) unawaited(_batcher.flush());
+      return;
+    }
+    // Built once the super properties saved by an earlier launch are known.
+    _beforeLoad.add((event: true, apply: enqueue));
+    if (++_earlyEvents > _maxEarlyEvents) {
+      _beforeLoad.removeAt(_beforeLoad.indexWhere((op) => op.event));
+      _earlyEvents--;
+    }
   }
 
   /// Adds super properties, overwriting existing ones. They are kept across
@@ -150,7 +173,7 @@ class ORAnalyticsEvents {
     if (_loaded) {
       _save();
     } else {
-      _beforeLoad.add(change);
+      _beforeLoad.add((event: false, apply: change));
     }
   }
 
@@ -165,12 +188,13 @@ class ORAnalyticsEvents {
             DebugUtils.error('analytics: stored super properties: $e');
           }
         }
-        for (final change in _beforeLoad) {
-          change(stored);
-        }
-        final changed = _beforeLoad.isNotEmpty;
-        _beforeLoad.clear();
         _superProperties = stored;
+        for (final op in _beforeLoad) {
+          op.apply(stored);
+        }
+        final changed = _beforeLoad.any((op) => !op.event);
+        _beforeLoad.clear();
+        _earlyEvents = 0;
         _loaded = true;
         if (changed) _save();
       }();
@@ -223,15 +247,6 @@ class ORAnalyticsPeople {
   /// Adds [by] (negative to subtract) to an integer profile property.
   void increment(String key, [int by = 1]) =>
       _action('increment_property', _clean({key: by}));
-
-  /// Queues a deletion of the identified user's profile, then [reset]s.
-  void deleteUser() {
-    final userId = _userId;
-    if (userId == null) return;
-    _batcher.addUserAction(
-        {'type': 'delete_user', 'user_id': userId, 'timestamp': _now()});
-    reset();
-  }
 
   /// Forgets the identified user. [hard] also starts a new device id, used
   /// from the next session on.
