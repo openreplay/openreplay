@@ -116,14 +116,21 @@ class OpenReplay with WidgetsBindingObserver {
     // Synchronous with reset(): later events are held for the new session.
     final sent = orAnalytics.sendQueuedAndHold();
     _loggingOut = true;
+    // A 401 meanwhile needs no restart of its own: this makes a new session.
+    _restarting = true;
     try {
       await ScreenshotManager.shared.sendFrames();
       await sent;
-      // The app stopped or restarted the tracker meanwhile.
-      if (_session != session) return;
+      if (_session != session) {
+        // The app stopped or started the tracker meanwhile; a start already
+        // released the queue, and a stopped tracker sends nothing anyway.
+        orAnalytics.release();
+        return;
+      }
       await stop();
       await start(projectKey: key, options: options);
     } finally {
+      _restarting = false;
       _loggingOut = false;
       final userId = _userIdAfterLogout;
       _userIdAfterLogout = null;
@@ -344,9 +351,13 @@ class OpenReplay with WidgetsBindingObserver {
       .sendMessage(ORMobileMetadata(key: key, value: value));
 
   /// Sets the session's user ID and identifies the analytics user.
+  ///
+  /// `/` is replaced with `_`, as in the web tracker, so the session and the
+  /// analytics profile get the same id.
   void setUserID(String userId) {
-    _sendUserID(userId);
-    orAnalytics.identifyFromTracker(userId);
+    final id = safeUserID(userId);
+    _sendUserID(id);
+    orAnalytics.identifyFromTracker(id);
   }
 
   void _sendUserID(String userId) {

@@ -298,6 +298,27 @@ void main() {
       await analytics.stop();
     });
 
+    test('profile keys go out as given; event keys follow the web filters',
+        () async {
+      await analytics.start(holding: false);
+      analytics
+        ..identify('alice')
+        ..track('e', properties: {'platform': 'x', 'timestamp': 1, 'a': 1});
+      analytics.people.set({'platform': 'partner', 'timestamp': 1});
+      analytics.events
+        ..registerOnce({'timestamp': 1, 'b': 2})
+        ..unregister(['timestamp']);
+      final data = await flushed();
+      final set = (data['user_actions']! as List)
+          .cast<Map<Object?, Object?>>()
+          .firstWhere((a) => a['type'] == 'set_property');
+      expect(set['payload'], {'platform': 'partner', 'timestamp': 1});
+      expect(((data['events']! as List).single as Map)['payload'],
+          {'timestamp': 1, 'a': 1});
+      expect(analytics.events.superProperties, {'b': 2});
+      await analytics.stop();
+    });
+
     test('reset forgets the user and the super properties', () async {
       await analytics.start(holding: false);
       analytics
@@ -316,10 +337,13 @@ void main() {
     // Replay message batches as text, by token.
     final ingest = <(String?, String)>[];
     var starts = 0;
+    // Tokens whose analytics batches are answered with 401.
+    final expired = <String>{};
 
     setUp(() async {
       batches.clear();
       ingest.clear();
+      expired.clear();
       starts = 0;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
@@ -335,6 +359,12 @@ void main() {
           }));
         } else if (request.uri.path.endsWith(analyticsUrl)) {
           expect(request.headers.value('content-encoding'), 'gzip');
+          final auth = request.headers.value('authorization') ?? '';
+          if (expired.any((t) => auth == 'Bearer $t')) {
+            request.response.statusCode = 401;
+            await request.response.close();
+            return;
+          }
           batches.add((
             request.headers.value('authorization'),
             jsonDecode(utf8.decode(gzip.decode(body))) as Map<String, Object?>,
@@ -469,6 +499,51 @@ void main() {
           .any((i) => i.$2.contains('bob'));
       expect(hasBob('token-1'), isFalse);
       expect(hasBob('token-2'), isTrue);
+    });
+
+    Future<void> startTracker() => OpenReplay.instance.start(
+          projectKey: 'key',
+          serverUrl: 'http://127.0.0.1:${server.port}',
+          options: const OROptions(
+            logs: false,
+            crashes: false,
+            performances: false,
+            analytics: false,
+            screen: false,
+          ),
+        );
+
+    test('a 401 during the logout switch does not leave analytics held',
+        () async {
+      await startTracker();
+      expired.add('token-1');
+      OpenReplay.instance.analytics
+        ..track('before')
+        ..reset()
+        ..track('after');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(starts, 2, reason: 'one new session, not a second restart');
+      expect(OpenReplay.instance.sessionId, 'session-2');
+      final delivered = batches
+          .where((b) => b.$1 == 'Bearer token-2')
+          .expand((b) => ((b.$2['data']! as Map)['events']! as List))
+          .map((e) => (e as Map)['name']);
+      expect(delivered, containsAll(['before', 'after']));
+    });
+
+    test('setUserID sends one id to the session and to analytics', () async {
+      await startTracker();
+      OpenReplay.instance.setUserID('team/alice');
+      await MessageCollector.shared.flush();
+      await orAnalytics.flush();
+
+      expect(ingest.any((i) => i.$2.contains('team_alice')), isTrue);
+      expect(ingest.any((i) => i.$2.contains('team/alice')), isFalse);
+      final ids = batches
+          .expand((b) => ((b.$2['data']! as Map)['user_actions']! as List))
+          .map((a) => (a as Map)['user_id']);
+      expect(ids, ['team_alice']);
     });
   });
 }

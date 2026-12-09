@@ -10,6 +10,10 @@ import '../storage.dart';
 import '../transport/message_collector.dart';
 import 'batcher.dart';
 
+/// `/` would break the profile URL. Same as `safeUserID` in the web tracker,
+/// which applies it to `setUserID()` and `identify()` alike.
+String safeUserID(String id) => id.replaceAll('/', '_');
+
 /// The instance behind `OpenReplay.instance.analytics`.
 final ORAnalytics orAnalytics = ORAnalytics._(ORAnalyticsBatcher());
 
@@ -142,7 +146,7 @@ class ORAnalyticsEvents {
       DebugUtils.error('analytics: track() needs an event name');
       return;
     }
-    final own = _clean(properties);
+    final own = _clean(properties, drop: _defaultKeys);
     final timestamp = _now();
     void enqueue(Map<String, Object?> superProperties) => _batcher.addEvent({
           'name': name,
@@ -165,21 +169,21 @@ class ORAnalyticsEvents {
   /// Adds super properties, overwriting existing ones. They are kept across
   /// app launches.
   void register(Map<String, Object?> properties) {
-    final clean = _clean(properties);
+    final clean = _clean(properties, drop: _defaultKeys);
     if (clean.isEmpty) return;
     _change((props) => props.addAll(clean));
   }
 
   /// Adds the super properties that are not set yet.
   void registerOnce(Map<String, Object?> properties) {
-    final clean = _clean(properties);
+    final clean = _clean(properties, drop: {..._defaultKeys, ..._reservedKeys});
     if (clean.isEmpty) return;
     _change((props) => clean.forEach((k, v) => props.putIfAbsent(k, () => v)));
   }
 
   /// Removes super properties.
   void unregister(Iterable<String> keys) {
-    final list = keys.toList();
+    final list = keys.where((k) => !_reservedKeys.contains(k)).toList();
     if (list.isEmpty) return;
     _change((props) => list.forEach(props.remove));
   }
@@ -241,8 +245,7 @@ class ORAnalyticsPeople {
   void identify(String userId) => _identify(userId, fromTracker: false);
 
   void _identify(String rawUserId, {required bool fromTracker}) {
-    // Same as the web SDK: '/' would break the profile URL.
-    final userId = rawUserId.replaceAll('/', '_');
+    final userId = safeUserID(rawUserId);
     if (userId.trim().isEmpty) {
       DebugUtils.error('analytics: identify() needs a user id');
       return;
@@ -273,6 +276,9 @@ class ORAnalyticsPeople {
   void increment(String key, [int by = 1]) =>
       _action('increment_property', _clean({key: by}));
 
+  // Profile keys are not filtered: the web SDK sends them all, and the
+  // backend keeps any key as a custom property.
+
   /// Forgets the identified user. [hard] also starts a new device id, used
   /// from the next session on.
   void reset({bool hard = false}) {
@@ -297,8 +303,8 @@ class ORAnalyticsPeople {
   }
 }
 
-/// Keys the web SDK fills in itself, plus its reserved ones. Values passed
-/// for them are dropped on both platforms, so they keep one meaning.
+/// Keys the web SDK fills in itself. Event and super property values for
+/// them are dropped on both platforms, so they keep one meaning.
 const _defaultKeys = {
   'os',
   'os_version',
@@ -317,16 +323,20 @@ const _defaultKeys = {
   'sdk_version',
   'timezone',
   'search_engine',
-  'properties',
-  'token',
-  'timestamp',
 };
 
-Map<String, Object?> _clean(Map<String, Object?>? properties) {
+/// Never set once or removed as super properties (web `reservedProps`).
+const _reservedKeys = {'properties', 'token', 'timestamp'};
+
+/// JSON-safe copy without empty keys and the keys in [drop].
+Map<String, Object?> _clean(
+  Map<String, Object?>? properties, {
+  Set<String> drop = const {},
+}) {
   if (properties == null) return const {};
   return {
     for (final MapEntry(:key, :value) in properties.entries)
-      if (key.isNotEmpty && !_defaultKeys.contains(key)) key: _jsonSafe(value),
+      if (key.isNotEmpty && !drop.contains(key)) key: _jsonSafe(value),
   };
 }
 
