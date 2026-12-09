@@ -82,7 +82,8 @@ class ScreenshotManager {
     _running = true;
     _lastTs = startTs;
     _scheduleNextCapture();
-    _heartbeatTimer = Timer.periodic(_heartbeat, (_) => unawaited(_capture()));
+    _heartbeatTimer =
+        Timer.periodic(_heartbeat, (_) => unawaited(_timerCapture()));
     _flushTimer =
         Timer.periodic(_flushInterval, (_) => unawaited(sendFrames()));
   }
@@ -112,7 +113,8 @@ class ScreenshotManager {
     _lastTs = _lastTs == 0 ? startTs : _lastTs;
     _running = true;
     _scheduleNextCapture();
-    _heartbeatTimer = Timer.periodic(_heartbeat, (_) => unawaited(_capture()));
+    _heartbeatTimer =
+        Timer.periodic(_heartbeat, (_) => unawaited(_timerCapture()));
     _flushTimer =
         Timer.periodic(_flushInterval, (_) => unawaited(sendFrames()));
     // pause() cancels the rolling-buffer timer; a cold start that is still
@@ -163,14 +165,20 @@ class ScreenshotManager {
   /// goes idle no post-frame callback comes back for it: the recording would
   /// keep showing the screen from before the change until the heartbeat.
   void _scheduleTrailingCapture(int delayMs) {
-    _trailingTimer ??= Timer(Duration(milliseconds: delayMs), () async {
+    _trailingTimer ??= Timer(Duration(milliseconds: delayMs), () {
       _trailingTimer = null;
-      try {
-        await _capture();
-      } on Object catch (e) {
-        DebugUtils.error('trailing capture failed: $e');
-      }
+      unawaited(_timerCapture());
     });
+  }
+
+  /// An error escaping a timer callback is uncaught, and the crash listener
+  /// would report it as an app crash.
+  Future<void> _timerCapture() async {
+    try {
+      await _capture();
+    } on Object catch (e) {
+      DebugUtils.error('capture failed: $e');
+    }
   }
 
   Future<void> _capture() async {
