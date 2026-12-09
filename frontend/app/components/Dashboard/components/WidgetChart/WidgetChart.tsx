@@ -489,6 +489,7 @@ function WidgetChart(props: Props) {
       event.filters = [
         new FilterItem({
           name: f.kind === 'click' ? 'label' : 'urlPath',
+          autoCaptured: true,
           operator: 'is',
           value: [f.name],
         }),
