@@ -7,6 +7,7 @@ import (
 
 	ctxStore "github.com/docker/distribution/context"
 
+	"openreplay/backend/pkg/projects"
 	"openreplay/backend/pkg/server/api"
 	"openreplay/backend/pkg/server/tenant"
 	user2 "openreplay/backend/pkg/server/user"
@@ -25,10 +26,11 @@ func (a *authImpl) Middleware(next http.Handler) http.Handler {
 			projectKey, _ := api.GetParam(r, "project")
 			var (
 				dbTenant *tenant.Tenant
+				project  *projects.Project
 				authErr  error
 			)
 			if projectKey != "" {
-				dbTenant, authErr = a.isAuthorizedApiKey(tokenString, projectKey)
+				dbTenant, project, authErr = a.isAuthorizedApiKey(tokenString, projectKey)
 			} else {
 				dbTenant, authErr = a.isAuthorizedApiKeyOnly(tokenString)
 			}
@@ -38,7 +40,11 @@ func (a *authImpl) Middleware(next http.Handler) http.Handler {
 				return
 			}
 
-			r = r.WithContext(ctxStore.WithValues(r.Context(), map[string]interface{}{"tenantData": dbTenant}))
+			values := map[string]interface{}{"tenantData": dbTenant}
+			if project != nil {
+				values["apiKeyProjectID"] = project.ProjectID
+			}
+			r = r.WithContext(ctxStore.WithValues(r.Context(), values))
 			next.ServeHTTP(w, r)
 			return
 		}

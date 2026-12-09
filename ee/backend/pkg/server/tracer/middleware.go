@@ -100,6 +100,8 @@ func (t *tracerImpl) logRequest(r *http.Request, bodyBytes []byte, statusCode in
 	}
 	if projectID, err := api.GetProject(r); err == nil {
 		requestData.ProjectID = &projectID
+	} else if projectID, ok := r.Context().Value("apiKeyProjectID").(uint32); ok {
+		requestData.ProjectID = &projectID
 	}
 	if userData, ok := r.Context().Value("userData").(*user.User); ok && userData != nil {
 		t.trace(userData, requestData)

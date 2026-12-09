@@ -4,29 +4,30 @@ import (
 	"fmt"
 	"net/http"
 
+	"openreplay/backend/pkg/projects"
 	"openreplay/backend/pkg/server/tenant"
 	"openreplay/backend/pkg/server/user"
 )
 
-func (a *authImpl) isAuthorizedApiKey(apiKey string, projectKey string) (*tenant.Tenant, error) {
+func (a *authImpl) isAuthorizedApiKey(apiKey string, projectKey string) (*tenant.Tenant, *projects.Project, error) {
 	if a.tenants == nil {
-		return nil, fmt.Errorf("tenants service is not configured")
+		return nil, nil, fmt.Errorf("tenants service is not configured")
 	}
 	if a.projects == nil {
-		return nil, fmt.Errorf("projects service is not configured")
+		return nil, nil, fmt.Errorf("projects service is not configured")
 	}
 
 	dbTenant, err := a.tenants.GetTenantByApiKey(apiKey)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	_, err = a.projects.GetProjectByKeyAndTenant(projectKey, dbTenant.TenantID)
+	project, err := a.projects.GetProjectByKeyAndTenant(projectKey, dbTenant.TenantID)
 	if err != nil {
-		return nil, fmt.Errorf("project not found or does not belong to this tenant")
+		return nil, nil, fmt.Errorf("project not found or does not belong to this tenant")
 	}
 
-	return dbTenant, nil
+	return dbTenant, project, nil
 }
 
 func (a *authImpl) isAuthorizedApiKeyOnly(apiKey string) (*tenant.Tenant, error) {

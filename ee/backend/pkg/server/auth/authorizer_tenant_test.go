@@ -251,3 +251,43 @@ func TestApiKeyProjectOutsideTenantIsUnauthorized(t *testing.T) {
 		})
 	}
 }
+
+func TestApiKeyRequestCarriesProject(t *testing.T) {
+	a := &authImpl{
+		log:      logger.New(),
+		tenants:  staticTenants{&tenant.Tenant{TenantID: 1}},
+		projects: &fakeProjects{byKey: map[string]*projects.Project{"own-project": {ProjectID: 5, TenantID: 1}}},
+		publicEndpoints: map[string]struct{}{
+			"/public/{project}/trails": {},
+			"/public/trails":           {},
+		},
+	}
+	cases := []struct {
+		name   string
+		target string
+		want   any
+	}{
+		{"project key route", "/public/own-project/trails", uint32(5)},
+		{"tenant route", "/public/trails", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got any
+			reached := false
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				got = r.Context().Value("apiKeyProjectID")
+			}
+			router := mux.NewRouter()
+			router.Use(a.Middleware)
+			router.HandleFunc("/public/{project}/trails", handler)
+			router.HandleFunc("/public/trails", handler)
+			req := httptest.NewRequest(http.MethodGet, c.target, nil)
+			req.Header.Set("Authorization", "Bearer good-key")
+			router.ServeHTTP(httptest.NewRecorder(), req)
+			if !reached || got != c.want {
+				t.Fatalf("got reached=%v project=%v, want project %v", reached, got, c.want)
+			}
+		})
+	}
+}
