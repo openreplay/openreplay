@@ -15,6 +15,7 @@ const lazyLocales = {
   zh: () => import('./locales/zh.json'),
   uk: () => import('./locales/uk.json'),
   tr: () => import('./locales/tr.json'),
+  ja: () => import('./locales/ja.json'),
 };
 
 export const i18nReady = i18n
