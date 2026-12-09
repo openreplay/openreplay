@@ -37,11 +37,6 @@
       "count": 2
     }
   },
-  "app/components/AssistStats/AssistStats.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "app/components/Charts/SankeyChart.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1

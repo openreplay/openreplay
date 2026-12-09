@@ -137,7 +137,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, fmt.Errorf("failed to create view service: %s", err)
 	}
 
-	assistService, err := assist.NewAssist(log, cfg, pgconn, redisClient, projects, assistMetric)
+	assistService, err := assist.NewAssist(log, cfg, redisClient, projects, assistMetric)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create assist service: %s", err)
 	}

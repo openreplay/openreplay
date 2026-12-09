@@ -28,7 +28,6 @@ import Period, { LAST_7_DAYS } from 'Types/app/period';
 import { FilterKey } from 'Types/filter/filterType';
 import type Session from 'Types/session';
 import {
-  ChartColumn,
   Globe,
   Headset,
   MoreHorizontal,
@@ -41,7 +40,6 @@ import { observer } from 'mobx-react-lite';
 import React, { type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useModal } from 'App/components/Modal';
 import { useStore } from 'App/mstore';
 import { liveSession, withSiteId } from 'App/routes';
 import { useHistory } from 'App/routing';
@@ -67,9 +65,6 @@ import { StartPath } from 'Shared/StartPath/StartPath';
 import RecordingDialogs from './RecordingDialogs';
 import RecordingPlayer from './RecordingPlayer';
 import './cobrowse-page.css';
-
-// jspdf, html2canvas and echarts: only when the stats drawer opens
-const AssistStats = React.lazy(() => import('Components/AssistStats'));
 
 const AUTOREFRESH_INTERVAL = 2 * 60 * 1000;
 /* The picker drawer is narrower than the page: the person, when and how long. */
@@ -107,7 +102,6 @@ function CoBrowsePage() {
   const { t } = useTranslation();
   const phone = useViewport() === 'phone';
   const { userStore, recordingsStore } = useStore();
-  const { showModal } = useModal();
   const [section, setSection] = React.useState<Section>('live');
   // the call player is the page's own state: leaving CoBrowse closes it
   React.useEffect(() => () => recordingsStore.openRecording(null), []);
@@ -115,11 +109,6 @@ function CoBrowsePage() {
   const { isEnterprise } = userStore;
   const hasRecordings =
     isEnterprise && !modules.includes(MODULES.OFFLINE_RECORDINGS);
-  const hasReports =
-    isEnterprise &&
-    userStore.isAdmin &&
-    !modules.includes(MODULES.ASSIST_STATS) &&
-    !modules.includes(MODULES.ASSIST);
 
   if (recordingsStore.openRecord)
     return <RecordingPlayer record={recordingsStore.openRecord} />;
@@ -146,23 +135,6 @@ function CoBrowsePage() {
               <TabsTrigger value="recordings">{t('Recordings')}</TabsTrigger>
             </TabsList>
           </Tabs>
-        ) : undefined
-      }
-      actions={
-        hasReports ? (
-          <Button
-            onClick={() =>
-              showModal(
-                <React.Suspense fallback={null}>
-                  <AssistStats />
-                </React.Suspense>,
-                { right: true, width: 960 },
-              )
-            }
-          >
-            <ChartColumn size={13} />
-            {t('Co-browsing reports')}
-          </Button>
         ) : undefined
       }
       split

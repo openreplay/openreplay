@@ -29,7 +29,6 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
-    "@codewonders/html2canvas": "^1.0.2",
     "@dicebear/core": "10.7.0",
     "@medv/finder": "^4.0.2",
     "@neodrag/react": "^2.3.1",

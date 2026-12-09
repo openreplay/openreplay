@@ -92,8 +92,6 @@ export const bookmarks = (params?: Record<string, any>): string =>
   queried('/bookmarks', params);
 export const assist = (params?: Record<string, any>): string =>
   queried('/assist', params);
-export const assistStats = (params?: Record<string, any>): string =>
-  queried('/assist-stats', params);
 export const recordings = (params?: Record<string, any>): string =>
   queried('/recordings', params);
 export const multiviewIndex = (params?: Record<string, any>): string =>
@@ -186,7 +184,6 @@ const REQUIRED_SITE_ID_ROUTES = [
   recordings(),
   multiview(),
   multiviewIndex(),
-  assistStats(),
 
   metrics(),
   metricDetails(''),
