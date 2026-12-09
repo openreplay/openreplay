@@ -1,3 +1,12 @@
+## 1.1.0
+
+- New `OpenReplay.instance.analytics`, with the same API as the web tracker's
+  `tracker.analytics`. `track()` sends custom events with super properties
+  (`events.register()`, `registerOnce()`, `unregister()`); `identify()` and
+  `people.set()`, `setOnce()`, `increment()`, `deleteUser()` manage the user's
+  profile; `reset()` is for logout.
+- `setUserID()` also identifies the analytics user.
+
 ## 1.0.10
 
 - New `OROptions.isBlur` (default `true`). Set it to `false` to cover

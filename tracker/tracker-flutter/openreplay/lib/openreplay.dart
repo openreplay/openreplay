@@ -12,6 +12,8 @@
 /// ```
 library;
 
+export 'src/analytics/product_analytics.dart'
+    show ORAnalytics, ORAnalyticsEvents, ORAnalyticsPeople;
 export 'src/capture/sanitized.dart' show ORSanitizedView;
 export 'src/listeners/analytics.dart' show ORNavigatorObserver, ORTrackedView;
 export 'src/listeners/network_options.dart'

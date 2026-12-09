@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import 'analytics/product_analytics.dart';
 import 'capture/screenshot_manager.dart';
 import 'debug.dart';
 import 'listeners/analytics.dart';
@@ -21,7 +22,7 @@ import 'transport/session.dart';
 ///
 /// Must stay in step with pubspec.yaml, and must not drop below 1.0.9 - the
 /// backend rejects anything lower with 426 Upgrade Required.
-const String kTrackerVersion = '1.0.10';
+const String kTrackerVersion = '1.1.0';
 
 /// Entry point of the SDK. Port of `Openreplay` in ORTracker.swift.
 ///
@@ -56,6 +57,10 @@ class OpenReplay with WidgetsBindingObserver {
 
   String get sessionId => _session?.sessionId ?? '';
 
+  /// Product analytics: events with super properties, and user profiles.
+  /// Same API as the web tracker's `tracker.analytics`.
+  ORAnalytics get analytics => orAnalytics;
+
   /// Starts recording. Safe to call before the first frame; capture only
   /// begins once [OpenReplayWidget] has laid out.
   Future<void> start({
@@ -87,6 +92,7 @@ class OpenReplay with WidgetsBindingObserver {
     _applySettings(session);
     await MessageCollector.shared.start();
     _startListeners();
+    await orAnalytics.start(holding: false);
   }
 
   /// Ingest answered 401: the token is gone, so open a new session and point
@@ -148,6 +154,7 @@ class OpenReplay with WidgetsBindingObserver {
     ScreenshotManager.shared.bufferingMode = true;
     ScreenshotManager.shared.cycleBuffer();
     _startListeners();
+    await orAnalytics.start(holding: true);
   }
 
   /// Promotes a cold-started session into a real one and flushes the buffers.
@@ -167,6 +174,7 @@ class OpenReplay with WidgetsBindingObserver {
     await MessageCollector.shared.syncBuffers();
     await ScreenshotManager.shared.syncBuffers();
     await MessageCollector.shared.start();
+    orAnalytics.release();
   }
 
   Future<void> stop() async {
@@ -176,6 +184,7 @@ class OpenReplay with WidgetsBindingObserver {
     Analytics.shared.stop();
     LogsListener.shared.stop();
     await MessageCollector.shared.stop();
+    await orAnalytics.stop();
     if (_observing) {
       WidgetsBinding.instance.removeObserver(this);
       _observing = false;
@@ -267,6 +276,7 @@ class OpenReplay with WidgetsBindingObserver {
     LogsListener.shared.stop();
     await ScreenshotManager.shared.pause();
     await MessageCollector.shared.flush();
+    await orAnalytics.flush();
   }
 
   Future<void> _resume() async {
@@ -296,8 +306,11 @@ class OpenReplay with WidgetsBindingObserver {
   void setMetadata(String key, String value) => MessageCollector.shared
       .sendMessage(ORMobileMetadata(key: key, value: value));
 
-  void setUserID(String userId) =>
-      MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
+  /// Sets the session's user ID and identifies the analytics user.
+  void setUserID(String userId) {
+    MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
+    orAnalytics.identifyFromTracker(userId);
+  }
 
   void userAnonymousID(String userId) =>
       MessageCollector.shared.sendMessage(ORMobileUserAnonymousID(id: userId));

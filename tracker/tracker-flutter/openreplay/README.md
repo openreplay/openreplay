@@ -7,7 +7,7 @@ navigation, logs, crashes, performance and network calls.
 
 ```yaml
 dependencies:
-  openreplay: ^1.0.10
+  openreplay: ^1.1.0
 ```
 
 Requires Flutter 3.41 or newer, and an OpenReplay backend of v1.26.0 or newer.
@@ -83,6 +83,34 @@ This installs an `HttpOverrides`, chaining to any already present, and covers
 `dart:io` `HttpClient` — so `package:http`'s `IOClient` and Dio's default
 adapter. A custom Dio adapter needs its own interceptor calling
 `OpenReplay.instance.networkRequest(...)`.
+
+## Product analytics
+
+`OpenReplay.instance.analytics` has the same API as the web tracker's
+`tracker.analytics`: custom events with super properties, and user profiles.
+They are sent to `/v1/sdk/i` under the current session's token. Calls made
+before `start()` are queued until the session is running.
+
+```dart
+final analytics = OpenReplay.instance.analytics;
+
+analytics.identify('user-42'); // also sets the session's user ID
+analytics.people.set({'email': 'ada@example.com', 'plan': 'pro'});
+analytics.people.setOnce({'signup_source': 'ad'});
+analytics.people.increment('logins');
+
+// Added to every event and kept across app launches.
+analytics.events.register({'app_flavor': 'beta'});
+analytics.track('purchase', properties: {'sku': 'x1', 'price': 9.5});
+
+analytics.reset(); // on logout
+```
+
+`email`, `name`, `first_name`, `last_name`, `phone` and `avatar` fill the
+profile's fields; other keys become custom properties. Profile changes need an
+identified user, so call `identify()` or `setUserID()` first.
+`OpenReplay.instance.event()` stays a replay event; use `track()` for product
+analytics.
 
 ## Other API
 
