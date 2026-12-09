@@ -41,7 +41,7 @@ func TestFeaturesQueries(t *testing.T) {
 		"FROM experimental.sessions AS s",
 		"s.project_id = @projectId",
 		// the sessions may have started up to 2 hours before the period
-		"s.datetime >= toDateTime(@sessionsStartTimestamp/1000)",
+		"(s.datetime >= toDateTime(@sessionsStartTimestamp/1000) OR s.datetime >= toDateTime((@sessionsStartTimestamp-s.duration)/1000)) AND",
 		"s.datetime <= toDateTime(@endTimestamp/1000)",
 	)
 	mustNotContain(t, q, "product_analytics.events", "s.datetime >= toDateTime(@startTimestamp/1000)")
@@ -155,12 +155,14 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	// a session-only filter: the events are narrowed to the matching sessions,
 	// the ones that started up to 2 hours before the period included
 	usersQ, eventsQ = build(duration)
-	mustContain(t, usersQ, "s.duration >= ", "s.datetime >= toDateTime(@sessionsStartTimestamp/1000)")
+	mustContain(t, usersQ, "s.duration >= ", featuresUsersStartCondition)
 	mustContain(t, eventsQ,
 		"main.session_id IN (SELECT session_id FROM (",
 		"s.duration >= ",
 		"s.datetime >= toDateTime(@sessionsStartTimestamp/1000)",
 	)
+	// the wider bound is only for the users
+	mustNotContain(t, eventsQ, "s.duration)/1000")
 
 	// an event filter: both queries are narrowed to the sessions with that event
 	usersQ, eventsQ = build(click)

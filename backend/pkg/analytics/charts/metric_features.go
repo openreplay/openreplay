@@ -12,6 +12,11 @@ import (
 	"openreplay/backend/pkg/logger"
 )
 
+// featuresUsersStartCondition is the lower time bound of the sessions of the
+// users query: the sessions that started up to 2 hours before the period,
+// or that were still running by then (their start + their duration, in ms).
+const featuresUsersStartCondition = "(s.datetime >= toDateTime(@sessionsStartTimestamp/1000) OR s.datetime >= toDateTime((@sessionsStartTimestamp-s.duration)/1000))"
+
 // MaxFeaturesEvents is the number of events returned by the features metric:
 // the ones with the highest count.
 const MaxFeaturesEvents = 10
@@ -140,7 +145,7 @@ func (f *FeaturesQueryBuilder) scanEvents(ctx context.Context, conn driver.Conn,
 
 // buildUsersQuery counts the unique users of the sessions of the period that
 // match the filters of the series; the sessions that started up to 2 hours
-// before the period are included.
+// before the period, or still running by then, are included.
 func (f *FeaturesQueryBuilder) buildUsersQuery(p *Payload, s model.Series) (string, map[string]any, error) {
 	qp := newTagsParams(p)
 	source, series := filtersSource(p, s, s.Filter.Filters)
@@ -149,7 +154,7 @@ func (f *FeaturesQueryBuilder) buildUsersQuery(p *Payload, s model.Series) (stri
 	if err != nil {
 		return "", nil, fmt.Errorf("buildSubQuery: %w", err)
 	}
-	sub = withSessionsLookback(sub, p, qp)
+	sub = withSessionsLookback(sub, p, qp, featuresUsersStartCondition)
 	// user_id when it is not NULL, whatever its value, or user_uuid
 	// (the distinct_id of the events of a session without a user_id)
 	q := fmt.Sprintf(`
