@@ -74,15 +74,33 @@ var MetricOfFeatures []string = []string{"userCount", "eventCount"}
 // events. An empty metricValue means all of them.
 var MetricValueFeatures []string = []string{"click", "location", "custom"}
 
-// InvalidFeaturesMetricValue returns the first value of metricValue that is
-// not a kind of events of the features metric, "" when they are all valid.
-func InvalidFeaturesMetricValue(metricValue []string) string {
+// CleanMetricValue removes the empty values ("" or spaces only) of a
+// metricValue. It is applied to the chart payloads and to the cards when they
+// are created or updated, so an empty value is never stored nor validated.
+func CleanMetricValue(metricValue []string) []string {
+	if metricValue == nil {
+		return nil
+	}
+	cleaned := make([]string, 0, len(metricValue))
 	for _, v := range metricValue {
-		if !slices.Contains(MetricValueFeatures, strings.ToLower(strings.TrimSpace(v))) {
-			return v
+		if strings.TrimSpace(v) != "" {
+			cleaned = append(cleaned, v)
 		}
 	}
-	return ""
+	return cleaned
+}
+
+// ValidFeaturesMetricValue reports whether all the values of metricValue are
+// kinds of events of the features metric. The empty values are ignored, they
+// are removed from the payload (CleanMetricValue); an empty metricValue is
+// valid.
+func ValidFeaturesMetricValue(metricValue []string) bool {
+	for _, v := range CleanMetricValue(metricValue) {
+		if !slices.Contains(MetricValueFeatures, strings.ToLower(strings.TrimSpace(v))) {
+			return false
+		}
+	}
+	return true
 }
 
 // ViewTypeTags are the views of a tags metric, ViewTypeFeatures the ones of a
@@ -221,7 +239,7 @@ func ValidateMetricFields(sl validator.StructLevel) {
 		if !slices.Contains(ViewTypeFeatures, in.ViewType) {
 			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(ViewTypeFeatures, ",")), "")
 		}
-		if InvalidFeaturesMetricValue(in.MetricValue) != "" {
+		if !ValidFeaturesMetricValue(in.MetricValue) {
 			sl.ReportError(in.MetricValue, "MetricValue", "metricValue", fmt.Sprintf("oneof:%s", strings.Join(MetricValueFeatures, ",")), "")
 		}
 	default:

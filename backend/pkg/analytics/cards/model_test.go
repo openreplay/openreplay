@@ -115,6 +115,22 @@ func TestValidateCardFieldsTags(t *testing.T) {
 		{"timeseries scatterPlot", card("timeseries", "userCount", "scatterPlot"), false},
 		{"timeseries barChart", card("timeseries", "userCount", "barChart"), true},
 	}
+	withValues := func(c CardBase, metricValue ...string) CardBase {
+		c.MetricValue = metricValue
+		return c
+	}
+	features := card("features", "userCount", "barChart")
+	cases = append(cases, []struct {
+		name string
+		card CardBase
+		ok   bool
+	}{
+		{"features kinds", withValues(features, "click", "location", "custom"), true},
+		{"features unknown kind", withValues(features, "input"), false},
+		{"features empty kind is ignored", withValues(features, "", "click"), true},
+		{"features empty kind then unknown", withValues(features, "", "input"), false},
+		{"timeseries keeps any metricValue", withValues(card("timeseries", "userCount", "barChart"), "", "input"), true},
+	}...)
 	for _, c := range cases {
 		// the creation and the update embed the same CardBase
 		if err := v.Struct(CardCreateRequest{CardBase: c.card}); (err == nil) != c.ok {

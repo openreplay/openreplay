@@ -2,6 +2,7 @@ package charts
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/go-playground/validator/v10"
@@ -39,9 +40,14 @@ func TestFeaturesQueries(t *testing.T) {
 		"uniqExact(coalesce(user_id, toString(user_uuid))) AS total_users",
 		"FROM experimental.sessions AS s",
 		"s.project_id = @projectId",
-		"s.datetime >= toDateTime(@startTimestamp/1000)",
+		// the sessions may have started up to 2 hours before the period
+		"s.datetime >= toDateTime(@sessionsStartTimestamp/1000)",
+		"s.datetime <= toDateTime(@endTimestamp/1000)",
 	)
-	mustNotContain(t, q, "product_analytics.events")
+	mustNotContain(t, q, "product_analytics.events", "s.datetime >= toDateTime(@startTimestamp/1000)")
+	if got := params["sessionsStartTimestamp"]; got != uint64(1700000000000-2*60*60*1000) {
+		t.Errorf("sessionsStartTimestamp: %v", got)
+	}
 
 	q, params, err = f.buildEventsQuery(p, p.Series[0])
 	if err != nil {
@@ -149,7 +155,7 @@ func TestFeaturesQueriesWithFilters(t *testing.T) {
 	// a session-only filter: the events are narrowed to the matching sessions,
 	// the ones that started up to 2 hours before the period included
 	usersQ, eventsQ = build(duration)
-	mustContain(t, usersQ, "s.duration >= ", "s.datetime >= toDateTime(@startTimestamp/1000)")
+	mustContain(t, usersQ, "s.duration >= ", "s.datetime >= toDateTime(@sessionsStartTimestamp/1000)")
 	mustContain(t, eventsQ,
 		"main.session_id IN (SELECT session_id FROM (",
 		"s.duration >= ",
@@ -198,11 +204,20 @@ func TestFeaturesMetricValueValidation(t *testing.T) {
 	}{
 		{nil, true}, {[]string{}, true}, {[]string{"click", "location", "custom"}, true}, {[]string{"Click"}, true},
 		{[]string{"input"}, false}, {[]string{"click", "title"}, false},
+		// the empty values are ignored (they are removed from the payload),
+		// and don't hide the next ones
+		{[]string{""}, true}, {[]string{"", "input"}, false}, {[]string{"", "click"}, true}, {[]string{"click", " "}, true},
 	} {
 		p := base
 		p.MetricValue = c.metricValue
 		if err := v.Struct(p); (err == nil) != c.ok {
-			t.Errorf("metricValue %v: %v", c.metricValue, err)
+			t.Errorf("metricValue %q: %v", c.metricValue, err)
+		}
+		// the query builder agrees with the validation
+		fp := featuresPayload()
+		fp.MetricValue = c.metricValue
+		if _, _, err := (&FeaturesQueryBuilder{Logger: logger.New()}).buildEventsQuery(fp, fp.Series[0]); (err == nil) != c.ok {
+			t.Errorf("buildEventsQuery metricValue %q: %v", c.metricValue, err)
 		}
 	}
 	// the other metrics keep their own values
@@ -211,6 +226,32 @@ func TestFeaturesMetricValueValidation(t *testing.T) {
 	if err := v.Struct(p); err != nil {
 		t.Errorf("pathAnalysis: %v", err)
 	}
+}
+
+func TestCleanMetricValue(t *testing.T) {
+	if got := model.CleanMetricValue(nil); got != nil {
+		t.Errorf("nil: %v", got)
+	}
+	for _, c := range []struct{ in, want []string }{
+		{[]string{}, []string{}},
+		{[]string{""}, []string{}},
+		{[]string{"", "click", " ", "Custom"}, []string{"click", "Custom"}},
+		{[]string{"location"}, []string{"location"}},
+	} {
+		got := model.CleanMetricValue(c.in)
+		if got == nil || fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%q: got %q, want %q", c.in, got, c.want)
+		}
+	}
+
+	// only the empty values: all the kinds of events, as without metricValue
+	p := featuresPayload()
+	p.MetricValue = []string{"", " "}
+	q, _, err := (&FeaturesQueryBuilder{Logger: logger.New()}).buildEventsQuery(p, p.Series[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, q, `'CLICK'`, `= 'LOCATION')`, `OR NOT main."$auto_captured")`)
 }
 
 func TestFeaturesJSON(t *testing.T) {

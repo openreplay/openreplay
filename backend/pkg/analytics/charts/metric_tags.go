@@ -265,15 +265,22 @@ func eventsNarrowing(log logger.Logger, p *Payload, s model.Series, filters []mo
 	if err != nil {
 		return nil, fmt.Errorf("buildSubQuery: %w", err)
 	}
-	if strings.Contains(sub, sessionsStartCondition) {
-		sub = strings.ReplaceAll(sub, sessionsStartCondition, tagsSessionsStartCondition)
-		sessionsStart := uint64(0)
-		if p.StartTimestamp > tagsSessionsLookbackMs {
-			sessionsStart = p.StartTimestamp - tagsSessionsLookbackMs
-		}
-		qp.Set("sessionsStartTimestamp", sessionsStart)
-	}
+	sub = withSessionsLookback(sub, p, qp)
 	return []string{fmt.Sprintf("main.session_id IN (SELECT session_id FROM (%s) AS fs)", sub)}, nil
+}
+
+// withSessionsLookback makes a sessions sub-query keep the sessions that
+// started up to 2 hours before the period (tagsSessionsLookbackMs).
+func withSessionsLookback(sub string, p *Payload, qp *Params) string {
+	if !strings.Contains(sub, sessionsStartCondition) {
+		return sub
+	}
+	sessionsStart := uint64(0)
+	if p.StartTimestamp > tagsSessionsLookbackMs {
+		sessionsStart = p.StartTimestamp - tagsSessionsLookbackMs
+	}
+	qp.Set("sessionsStartTimestamp", sessionsStart)
+	return strings.ReplaceAll(sub, sessionsStartCondition, tagsSessionsStartCondition)
 }
 
 func newTagsParams(p *Payload) *Params {

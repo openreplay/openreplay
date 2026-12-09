@@ -30,7 +30,7 @@ var featuresEventKinds = map[string]string{
 // the kinds when it is empty.
 func featuresEventsCondition(metricValue []string) (string, error) {
 	selected := map[string]bool{}
-	for _, v := range metricValue {
+	for _, v := range model.CleanMetricValue(metricValue) {
 		kind := strings.ToLower(strings.TrimSpace(v))
 		if _, ok := featuresEventKinds[kind]; !ok {
 			return "", fmt.Errorf("unsupported metricValue '%s' for features, supported values: %s", v, strings.Join(model.MetricValueFeatures, ", "))
@@ -139,7 +139,8 @@ func (f *FeaturesQueryBuilder) scanEvents(ctx context.Context, conn driver.Conn,
 }
 
 // buildUsersQuery counts the unique users of the sessions of the period that
-// match the filters of the series.
+// match the filters of the series; the sessions that started up to 2 hours
+// before the period are included.
 func (f *FeaturesQueryBuilder) buildUsersQuery(p *Payload, s model.Series) (string, map[string]any, error) {
 	qp := newTagsParams(p)
 	source, series := filtersSource(p, s, s.Filter.Filters)
@@ -148,6 +149,7 @@ func (f *FeaturesQueryBuilder) buildUsersQuery(p *Payload, s model.Series) (stri
 	if err != nil {
 		return "", nil, fmt.Errorf("buildSubQuery: %w", err)
 	}
+	sub = withSessionsLookback(sub, p, qp)
 	// user_id when it is not NULL, whatever its value, or user_uuid
 	// (the distinct_id of the events of a session without a user_id)
 	q := fmt.Sprintf(`
