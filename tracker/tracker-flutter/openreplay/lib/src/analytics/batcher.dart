@@ -70,13 +70,39 @@ class ORAnalyticsBatcher {
     if (holding || (_userActions.isEmpty && _events.isEmpty)) {
       return Future<void>.value();
     }
-    return _inFlight = _sendQueued().whenComplete(() => _inFlight = null);
+    return _inFlight =
+        _sendFrom(_userActions, _events).whenComplete(() => _inFlight = null);
   }
 
-  Future<void> _sendQueued() async {
-    while (_userActions.isNotEmpty || _events.isNotEmpty) {
-      final squashed = squashUserActions(_userActions);
-      _userActions
+  /// Logout: what is queued now goes out under the current session, and
+  /// what is queued from here on waits for `holding` to be lifted. The cut is
+  /// made before the first await, so it falls where this is called.
+  Future<void> sendQueuedAndHold() async {
+    final actions = List.of(_userActions);
+    final events = List.of(_events);
+    _userActions.clear();
+    _events.clear();
+    holding = true;
+    await _inFlight;
+    final send = _sendFrom(actions, events, whileHolding: true);
+    _inFlight = send;
+    await send.whenComplete(() => _inFlight = null);
+    // Not delivered: better under the next session than not at all.
+    _userActions.insertAll(0, actions);
+    _events.insertAll(0, events);
+    _trim(_userActions);
+    _trim(_events);
+  }
+
+  Future<void> _sendFrom(
+    List<ORAnalyticsItem> userActions,
+    List<ORAnalyticsItem> events, {
+    bool whileHolding = false,
+  }) async {
+    while ((whileHolding || !holding) &&
+        (userActions.isNotEmpty || events.isNotEmpty)) {
+      final squashed = squashUserActions(userActions);
+      userActions
         ..clear()
         ..addAll(squashed);
 
@@ -94,38 +120,38 @@ class ORAnalyticsBatcher {
         return out;
       }
 
-      final actionBytes = take(_userActions);
+      final actionBytes = take(userActions);
       // Events wait until every user action before them has gone out.
-      final eventBytes = actionBytes.length == _userActions.length
-          ? take(_events)
+      final eventBytes = actionBytes.length == userActions.length
+          ? take(events)
           : const <Uint8List>[];
-      final actions = _userActions.sublist(0, actionBytes.length);
-      final events = _events.sublist(0, eventBytes.length);
-      _userActions.removeRange(0, actions.length);
-      _events.removeRange(0, events.length);
+      final sentActions = userActions.sublist(0, actionBytes.length);
+      final sentEvents = events.sublist(0, eventBytes.length);
+      userActions.removeRange(0, sentActions.length);
+      events.removeRange(0, sentEvents.length);
+
+      void requeue() {
+        userActions.insertAll(0, sentActions);
+        events.insertAll(0, sentEvents);
+        _trim(userActions);
+        _trim(events);
+      }
 
       final status = await _send(_body(actionBytes, eventBytes));
       if (status != null && status >= 200 && status <= 299) continue;
-      final items = actions.length + events.length;
+      final items = sentActions.length + sentEvents.length;
       if (status == 413 && items > 1 && _maxBodyBytes > _minBodyBytes) {
         _maxBodyBytes ~/= 2;
-        _requeue(actions, events);
+        requeue();
         continue;
       }
       if (status != null && !_retryable(status)) {
         DebugUtils.error('analytics batch rejected ($status), dropped');
         continue;
       }
-      _requeue(actions, events);
+      requeue();
       return;
     }
-  }
-
-  void _requeue(List<ORAnalyticsItem> actions, List<ORAnalyticsItem> events) {
-    _userActions.insertAll(0, actions);
-    _events.insertAll(0, events);
-    _trim(_userActions);
-    _trim(_events);
   }
 
   static Uint8List _body(List<Uint8List> actions, List<Uint8List> events) {

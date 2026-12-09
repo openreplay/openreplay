@@ -25,7 +25,9 @@ ORAnalytics createAnalytics(ORAnalyticsBatcher batcher) =>
 class ORAnalytics {
   ORAnalytics._(this._batcher)
       : events = ORAnalyticsEvents._(_batcher),
-        people = ORAnalyticsPeople._(_batcher);
+        people = ORAnalyticsPeople._(_batcher) {
+    people._owner = this;
+  }
 
   final ORAnalyticsBatcher _batcher;
 
@@ -47,17 +49,23 @@ class ORAnalytics {
   /// Shortcut for [ORAnalyticsPeople.identify].
   void identify(String userId) => people.identify(userId);
 
-  /// Logout: forgets the user and the super properties and starts a new
-  /// device id for the next session. Queued events are sent first.
+  /// Logout: forgets the user and the super properties, and starts a new
+  /// device id.
   ///
-  /// The backend attributes events to the session's user, so events sent
-  /// later in the running session still count for the logged-out user,
-  /// unless [identify] names another one. The next session starts anonymous.
+  /// The backend attributes events to the session's user, so a running
+  /// session is ended: what was queued so far goes out with it, and the rest
+  /// of the run is recorded as a new, anonymous session.
   void reset() {
-    unawaited(_batcher.flush());
     people.reset(hard: true);
     events.reset();
+    final onReset = _onReset;
+    unawaited(onReset != null ? onReset() : _batcher.flush());
   }
+
+  Future<void> Function()? _onReset;
+
+  /// Sends the session's user ID message; set by the tracker.
+  void Function(String userId)? _sendUserID;
 }
 
 /// Tracker-side hooks. Not exported, so they stay out of the public API.
@@ -72,6 +80,17 @@ extension ORAnalyticsLifecycle on ORAnalytics {
   /// Before a cold start asks for its session: the token it installs must
   /// not carry anything.
   void hold() => _batcher.holding = true;
+
+  /// The tracker's part of [ORAnalytics.reset]: switching sessions.
+  set onReset(Future<void> Function()? callback) => _onReset = callback;
+
+  /// How [ORAnalytics.identify] sets the session's user ID.
+  set sendUserID(void Function(String userId)? callback) =>
+      _sendUserID = callback;
+
+  /// See [ORAnalyticsBatcher.sendQueuedAndHold]. Must be called before the
+  /// caller's first await.
+  Future<void> sendQueuedAndHold() => _batcher.sendQueuedAndHold();
 
   /// A cold start was promoted to a recorded session.
   void release() {
@@ -211,6 +230,7 @@ class ORAnalyticsPeople {
   ORAnalyticsPeople._(this._batcher);
 
   final ORAnalyticsBatcher _batcher;
+  late final ORAnalytics _owner;
   String? _userId;
 
   /// The identified user, or null.
@@ -230,7 +250,12 @@ class ORAnalyticsPeople {
     if (_userId != null && _userId != userId) reset();
     _userId = userId;
     if (!fromTracker) {
-      MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
+      final send = _owner._sendUserID;
+      if (send != null) {
+        send(userId);
+      } else {
+        MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
+      }
     }
     _batcher.addUserAction(
         {'type': 'identity', 'user_id': userId, 'timestamp': _now()});

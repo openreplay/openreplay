@@ -86,7 +86,9 @@ published package on their presence.
 - The analytics kit follows the **web** tracker, not the iOS SDK (which has
   none): same method semantics, JSON payload and reserved keys. It sends
   under the session token and holds its queue during a cold start, whose
-  session the backend does not keep.
+  session the backend does not keep. Two divergences: no `deleteUser` (the
+  backend ignores it), and `analytics.reset()` starts a new session, since
+  the backend attributes events to the session's user.
 
 ## Commands
 

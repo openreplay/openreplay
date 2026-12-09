@@ -4,7 +4,8 @@
   `tracker.analytics`. `track()` sends custom events with super properties
   (`events.register()`, `registerOnce()`, `unregister()`); `identify()` and
   `people.set()`, `setOnce()`, `increment()` manage the user's profile;
-  `reset()` is for logout. Profiles are deleted from the dashboard.
+  `reset()` is for logout: it ends the running session and records the rest
+  of the run as a new, anonymous one. Profiles are deleted from the dashboard.
 - `setUserID()` also identifies the analytics user.
 
 ## 1.0.10

@@ -36,7 +36,11 @@ const String kTrackerVersion = '1.1.0';
 /// await OpenReplay.instance.start(projectKey: 'key');
 /// ```
 class OpenReplay with WidgetsBindingObserver {
-  OpenReplay._();
+  OpenReplay._() {
+    orAnalytics
+      ..onReset = _newSessionAfterLogout
+      ..sendUserID = _sendUserID;
+  }
 
   /// The shared tracker.
   static final OpenReplay instance = OpenReplay._();
@@ -50,6 +54,11 @@ class OpenReplay with WidgetsBindingObserver {
   bool _observing = false;
   bool _inBackground = false;
   bool _restarting = false;
+
+  /// Set while a logout moves recording to a new session; a user ID set
+  /// meanwhile belongs to the new one.
+  bool _loggingOut = false;
+  String? _userIdAfterLogout;
 
   /// Ingest base URL. Defaults to OpenReplay cloud.
   String get serverUrl => ORNetworkManager.shared.baseUrl;
@@ -93,6 +102,33 @@ class OpenReplay with WidgetsBindingObserver {
     await MessageCollector.shared.start();
     _startListeners();
     await orAnalytics.start(holding: false);
+  }
+
+  /// `analytics.reset()` is a logout, and the backend attributes events to
+  /// the session's user. What was queued so far goes out with this session;
+  /// the rest of the run is recorded as a new, anonymous one.
+  Future<void> _newSessionAfterLogout() async {
+    final key = projectKey;
+    final session = _session;
+    if (session == null || key == null || bufferingMode || _restarting) {
+      return orAnalytics.flush();
+    }
+    // Synchronous with reset(): later events are held for the new session.
+    final sent = orAnalytics.sendQueuedAndHold();
+    _loggingOut = true;
+    try {
+      await ScreenshotManager.shared.sendFrames();
+      await sent;
+      // The app stopped or restarted the tracker meanwhile.
+      if (_session != session) return;
+      await stop();
+      await start(projectKey: key, options: options);
+    } finally {
+      _loggingOut = false;
+      final userId = _userIdAfterLogout;
+      _userIdAfterLogout = null;
+      if (userId != null) _sendUserID(userId);
+    }
   }
 
   /// Ingest answered 401: the token is gone, so open a new session and point
@@ -309,8 +345,16 @@ class OpenReplay with WidgetsBindingObserver {
 
   /// Sets the session's user ID and identifies the analytics user.
   void setUserID(String userId) {
-    MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
+    _sendUserID(userId);
     orAnalytics.identifyFromTracker(userId);
+  }
+
+  void _sendUserID(String userId) {
+    if (_loggingOut) {
+      _userIdAfterLogout = userId;
+      return;
+    }
+    MessageCollector.shared.sendMessage(ORMobileUserID(id: userId));
   }
 
   void userAnonymousID(String userId) =>

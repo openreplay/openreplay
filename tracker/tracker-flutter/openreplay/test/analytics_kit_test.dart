@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openreplay/openreplay.dart';
 import 'package:openreplay/src/analytics/batcher.dart';
 import 'package:openreplay/src/analytics/product_analytics.dart';
+import 'package:openreplay/src/transport/message_collector.dart';
 import 'package:openreplay/src/transport/network_manager.dart';
 
 void main() {
@@ -126,6 +127,26 @@ void main() {
       expect(sent.map(names), [
         ['a'],
         ['a'],
+      ]);
+    });
+
+    test('a logout cut sends what was queued before it and holds the rest',
+        () async {
+      final b = batcher()
+        ..addEvent({'name': 'a'})
+        ..addEvent({'name': 'b'});
+      final cut = b.sendQueuedAndHold();
+      b.addEvent({'name': 'c'});
+      await cut;
+      await b.flush();
+      expect(sent.map(names), [
+        ['a', 'b'],
+      ]);
+      b.holding = false;
+      await b.flush();
+      expect(sent.map(names), [
+        ['a', 'b'],
+        ['c'],
       ]);
     });
 
@@ -292,16 +313,22 @@ void main() {
   group('with a running tracker', () {
     late HttpServer server;
     final batches = <(String?, Map<String, Object?>)>[];
+    // Replay message batches as text, by token.
+    final ingest = <(String?, String)>[];
+    var starts = 0;
 
     setUp(() async {
       batches.clear();
+      ingest.clear();
+      starts = 0;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         final body = await request.fold<List<int>>([], (a, b) => a..addAll(b));
         if (request.uri.path.endsWith(startUrl)) {
+          starts++;
           request.response.write(jsonEncode({
-            'token': 'token-1',
-            'sessionID': 'session-1',
+            'token': 'token-$starts',
+            'sessionID': 'session-$starts',
             'fps': 1,
             'quality': 'low',
             'framesSupport': true,
@@ -311,6 +338,11 @@ void main() {
           batches.add((
             request.headers.value('authorization'),
             jsonDecode(utf8.decode(gzip.decode(body))) as Map<String, Object?>,
+          ));
+        } else if (request.uri.path.endsWith(ingestUrl)) {
+          ingest.add((
+            request.headers.value('authorization'),
+            utf8.decode(gzip.decode(body), allowMalformed: true),
           ));
         }
         await request.response.close();
@@ -391,6 +423,52 @@ void main() {
           .expand((b) => ((b.$2['data']! as Map)['events']! as List))
           .map((e) => (e as Map)['name']);
       expect(names, ['during', 'after']);
+    });
+
+    test('reset() ends the session: later events go to a new, anonymous one',
+        () async {
+      await OpenReplay.instance.start(
+        projectKey: 'key',
+        serverUrl: 'http://127.0.0.1:${server.port}',
+        options: const OROptions(
+          logs: false,
+          crashes: false,
+          performances: false,
+          analytics: false,
+          screen: false,
+        ),
+      );
+      final analytics = OpenReplay.instance.analytics;
+      OpenReplay.instance.setUserID('alice');
+      analytics
+        ..track('before')
+        ..reset()
+        ..identify('bob')
+        ..track('after');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(OpenReplay.instance.sessionId, 'session-2');
+      List<Object?> sentWith(String token) => batches
+          .where((b) => b.$1 == 'Bearer $token')
+          .expand((b) {
+            final data = b.$2['data']! as Map;
+            return [
+              ...(data['user_actions']! as List),
+              ...(data['events']! as List),
+            ];
+          })
+          .map((e) => (e as Map)['name'] ?? '${e['type']}:${e['user_id']}')
+          .toList();
+      expect(sentWith('token-1'), ['identity:alice', 'before']);
+      expect(sentWith('token-2'), ['identity:bob', 'after']);
+
+      // bob's user ID message reaches the new session, not the old one.
+      await MessageCollector.shared.flush();
+      bool hasBob(String token) => ingest
+          .where((i) => i.$1 == 'Bearer $token')
+          .any((i) => i.$2.contains('bob'));
+      expect(hasBob('token-1'), isFalse);
+      expect(hasBob('token-2'), isTrue);
     });
   });
 }
