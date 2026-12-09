@@ -12,6 +12,7 @@ const startUrl = '/v1/mobile/start';
 const ingestUrl = '/v1/mobile/i';
 const lateUrl = '/v1/mobile/late';
 const imagesUrl = '/v1/mobile/images';
+const analyticsUrl = '/v1/sdk/i';
 
 /// Port of NetworkManager.swift.
 ///
@@ -35,8 +36,8 @@ class ORNetworkManager implements ORTransport {
   /// HTTP status of the last failed `/start`, null when the request threw.
   int? lastStartStatus;
 
-  /// Invoked when ingest or images answer 401; the tracker starts a fresh
-  /// session.
+  /// Invoked when ingest, images or analytics answer 401; the tracker starts
+  /// a fresh session.
   void Function()? onUnauthorized;
 
   /// Built without `HttpOverrides` so tracker traffic is never self-recorded.
@@ -245,6 +246,30 @@ class ORNetworkManager implements ORTransport {
     } on Object catch (e) {
       DebugUtils.error('images threw: $e');
       return false;
+    }
+  }
+
+  /// Sends a product analytics batch (JSON). Returns the HTTP status, or null
+  /// when there is no session yet or no response, so the batch is kept.
+  Future<int?> sendAnalytics(Uint8List body) async {
+    final token = _token;
+    if (token == null) return null;
+    try {
+      final req = await _client.postUrl(Uri.parse('$baseUrl$analyticsUrl'));
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set(HttpHeaders.contentTypeHeader, 'application/json')
+        ..set(HttpHeaders.contentEncodingHeader, 'gzip');
+      req.add(gzip.encode(body));
+      final (status, responseText) = await _send(req);
+      if (status < 200 || status > 299) {
+        DebugUtils.error('analytics $status: $responseText');
+      }
+      if (status == 401) _unauthorized(token, 'analytics');
+      return status;
+    } on Object catch (e) {
+      DebugUtils.error('analytics threw: $e');
+      return null;
     }
   }
 }

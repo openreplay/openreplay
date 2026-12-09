@@ -32,6 +32,13 @@ class ORUserDefaults {
     return fresh;
   }
 
+  /// A new UUID for the sessions that follow; the running one keeps its own.
+  Future<void> resetUserUUID() async {
+    final fresh = randomUuidV4();
+    _uuid = Future.value(fresh);
+    await ORNative.shared.prefsSet(_userUuidKey, fresh);
+  }
+
   Future<String?> lastToken() => ORNative.shared.secureGet(_lastTokenKey);
 
   Future<void> setLastToken(String? token) =>

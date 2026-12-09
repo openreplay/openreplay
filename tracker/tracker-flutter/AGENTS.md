@@ -20,6 +20,8 @@ openreplay/                           the pub package - name must match this dir
   lib/src/transport/                  session start, ingest, frames, collector
   lib/src/capture/                    frame capture, masking
   lib/src/listeners/                  touches, nav, logs, crashes, perf, network
+  lib/src/analytics/                  product analytics kit (/v1/sdk/i), port of
+                                      tracker/src/main/modules/analytics
   ios/openreplay/Sources/             Swift: JPEG encode, metrics, Keychain
   ios/openreplay/Package.swift        SPM manifest (needs FlutterFramework dep)
   android/src/main/kotlin/            Kotlin: same, Keystore-backed storage
@@ -81,6 +83,12 @@ published package on their presence.
   captured by our own network listener.
 - Frames are never persisted to disk; only the final message batch is
   (`lateMessages.dat`), matching the iOS SDK.
+- The analytics kit follows the **web** tracker, not the iOS SDK (which has
+  none): same method semantics, JSON payload and reserved keys. It sends
+  under the session token and holds its queue during a cold start, whose
+  session the backend does not keep. Two divergences: no `deleteUser` (the
+  backend ignores it), and `analytics.reset()` starts a new session, since
+  the backend attributes events to the session's user.
 
 ## Commands
 
