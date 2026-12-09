@@ -4,13 +4,17 @@ set -ex
 
 clickhousedir=/opt/openreplay/openreplay/scripts/schema/db/init_dbs/clickhouse
 
-[[ "${CH_PASSWORD}" == "" ]] || {
-  CH_PASSWORD="--password $CH_PASSWORD"
-}
+# clickhouse-client reads CLICKHOUSE_PASSWORD. Passing it this way keeps the
+# password out of the trace and out of the client args.
+{ set +x; } 2>/dev/null
+if [[ -n "${CH_PASSWORD}" ]]; then
+  export CLICKHOUSE_PASSWORD="${CH_PASSWORD}"
+fi
+set -x
 
 [[ "${CH_USE_TLS}" == "true" ]] && CH_TLS_FLAGS="--secure --accept-invalid-certificate" || CH_TLS_FLAGS=""
 
-ch_client="clickhouse-client -h ${CH_HOST} --port ${CH_PORT} --user ${CH_USERNAME} ${CH_PASSWORD} ${CH_TLS_FLAGS}"
+ch_client="clickhouse-client -h ${CH_HOST} --port ${CH_PORT} --user ${CH_USERNAME} ${CH_TLS_FLAGS}"
 
 function run_numbered_migration() {
     local version=$1
