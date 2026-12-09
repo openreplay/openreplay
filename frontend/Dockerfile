@@ -1,4 +1,4 @@
-from node:24-slim AS builder
+from node:26-slim AS builder
 workdir /work/frontend
 # Build context is the repo root (built with `-f frontend/Dockerfile`) so that the
 # sibling player/ package is available — frontend depends on it via `portal:../player`.
