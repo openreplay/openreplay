@@ -67,12 +67,32 @@ var MetricOfPathAnalysis []string = []string{"sessionCount"}
 var MetricOfWebVital []string = []string{"webVitalUrl"}
 var MetricOfRetention []string = []string{"userCount"}
 var MetricOfTags []string = []string{"userCount"}
+var MetricOfFeatures []string = []string{"userCount", "eventCount"}
 
-// ViewTypeTags are the views of a tags metric; ViewTypeScatterPlot is
-// only for that metric.
+// MetricValueFeatures are the kinds of events of a features metric, the
+// values of its metricValue: the clicks, the page visits and the custom
+// events. An empty metricValue means all of them.
+var MetricValueFeatures []string = []string{"click", "location", "custom"}
+
+// InvalidFeaturesMetricValue returns the first value of metricValue that is
+// not a kind of events of the features metric, "" when they are all valid.
+func InvalidFeaturesMetricValue(metricValue []string) string {
+	for _, v := range metricValue {
+		if !slices.Contains(MetricValueFeatures, strings.ToLower(strings.TrimSpace(v))) {
+			return v
+		}
+	}
+	return ""
+}
+
+// ViewTypeTags are the views of a tags metric, ViewTypeFeatures the ones of a
+// features metric; ViewTypeScatterPlot is only for these two metrics
+// (MetricTypesScatterPlot).
 const ViewTypeScatterPlot = "scatterPlot"
 
 var ViewTypeTags []string = []string{ViewTypeScatterPlot, "barChart"}
+var ViewTypeFeatures []string = []string{ViewTypeScatterPlot, "barChart"}
+var MetricTypesScatterPlot []string = []string{"tags", "features"}
 
 // MaxRetentionRangeMs is the longest time range a retention metric accepts.
 // ViewTypeCohort is the default view of a retention metric: a cohort table,
@@ -194,11 +214,21 @@ func ValidateMetricFields(sl validator.StructLevel) {
 		if !slices.Contains(ViewTypeTags, in.ViewType) {
 			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(ViewTypeTags, ",")), "")
 		}
+	case "features":
+		if !slices.Contains(MetricOfFeatures, in.MetricOf) {
+			sl.ReportError(in.MetricOf, "MetricOf", "metricOf", fmt.Sprintf("oneof:%s", strings.Join(MetricOfFeatures, ",")), "")
+		}
+		if !slices.Contains(ViewTypeFeatures, in.ViewType) {
+			sl.ReportError(in.ViewType, "ViewType", "viewType", fmt.Sprintf("oneof:%s", strings.Join(ViewTypeFeatures, ",")), "")
+		}
+		if InvalidFeaturesMetricValue(in.MetricValue) != "" {
+			sl.ReportError(in.MetricValue, "MetricValue", "metricValue", fmt.Sprintf("oneof:%s", strings.Join(MetricValueFeatures, ",")), "")
+		}
 	default:
 		sl.ReportError(in.MetricType, "MetricType", "metricType", "unsupported", "")
 	}
-	if in.ViewType == ViewTypeScatterPlot && in.MetricType != "tags" {
-		sl.ReportError(in.ViewType, "ViewType", "viewType", "tags_only", "")
+	if in.ViewType == ViewTypeScatterPlot && !slices.Contains(MetricTypesScatterPlot, string(in.MetricType)) {
+		sl.ReportError(in.ViewType, "ViewType", "viewType", "tags_or_features_only", "")
 	}
 	if in.ViewType == ViewTypeCohort && in.MetricType != "retention" {
 		sl.ReportError(in.ViewType, "ViewType", "viewType", "retention_only", "")

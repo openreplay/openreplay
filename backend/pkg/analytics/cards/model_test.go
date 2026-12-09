@@ -108,6 +108,10 @@ func TestValidateCardFieldsTags(t *testing.T) {
 		{"tags barChart", card("tags", "userCount", "barChart"), true},
 		{"tags lineChart", card("tags", "userCount", "lineChart"), false},
 		{"tags of sessions", card("tags", "sessionCount", "barChart"), false},
+		{"features scatterPlot", card("features", "eventCount", "scatterPlot"), true},
+		{"features barChart", card("features", "userCount", "barChart"), true},
+		{"features lineChart", card("features", "userCount", "lineChart"), false},
+		{"features of sessions", card("features", "sessionCount", "barChart"), false},
 		{"timeseries scatterPlot", card("timeseries", "userCount", "scatterPlot"), false},
 		{"timeseries barChart", card("timeseries", "userCount", "barChart"), true},
 	}

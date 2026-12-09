@@ -236,15 +236,44 @@ func selectTags(tagFilters []model.Filter, stored []tagAdmin.TagsForFiltersItem)
 	return res, all
 }
 
-// source returns the payload and the series used to find the sessions
-// matching the filters that are not tags; breakdowns don't apply here.
-func (f *TagsQueryBuilder) source(p *Payload, s model.Series, others []model.Filter) (*Payload, model.Series) {
+// filtersSource returns the payload and the series used to find the sessions
+// matching the given filters of a series; breakdowns don't apply here.
+func filtersSource(p *Payload, s model.Series, filters []model.Filter) (*Payload, model.Series) {
 	metricPayload := *p.MetricPayload
 	metricPayload.Breakdowns = nil
 	source := *p
 	source.MetricPayload = &metricPayload
-	s.Filter.Filters = others
+	s.Filter.Filters = filters
 	return &source, s
+}
+
+// eventsNarrowing returns the conditions that keep the events (alias main) of
+// the sessions matching the filters of a series.
+// The session filters that exist on the events table run on the events
+// themselves; anything else needs the matching sessions, the ones that
+// started up to 2 hours before the period included (tagsSessionsLookbackMs).
+func eventsNarrowing(log logger.Logger, p *Payload, s model.Series, filters []model.Filter, qp *Params) ([]string, error) {
+	if len(filters) == 0 {
+		return nil, nil
+	}
+	if onEvents, onlyOnEvents := sessionFiltersOnEvents(filters); onlyOnEvents {
+		return BuildSessionConditionsOnEvents(onEvents, "main", qp), nil
+	}
+	source, series := filtersSource(p, s, filters)
+	ts := &TimeSeriesQueryBuilder{Logger: log}
+	sub, err := ts.buildSubQuery(source, series, MetricSessionCount, qp)
+	if err != nil {
+		return nil, fmt.Errorf("buildSubQuery: %w", err)
+	}
+	if strings.Contains(sub, sessionsStartCondition) {
+		sub = strings.ReplaceAll(sub, sessionsStartCondition, tagsSessionsStartCondition)
+		sessionsStart := uint64(0)
+		if p.StartTimestamp > tagsSessionsLookbackMs {
+			sessionsStart = p.StartTimestamp - tagsSessionsLookbackMs
+		}
+		qp.Set("sessionsStartTimestamp", sessionsStart)
+	}
+	return []string{fmt.Sprintf("main.session_id IN (SELECT session_id FROM (%s) AS fs)", sub)}, nil
 }
 
 func newTagsParams(p *Payload) *Params {
@@ -273,30 +302,11 @@ func (f *TagsQueryBuilder) buildTagsQuery(p *Payload, s model.Series, others []m
 		fmt.Sprintf("%s IN (%s)", tagIdExpr, strings.Join(ids, ", ")),
 	}
 
-	if len(others) > 0 {
-		// The session filters that exist on the events table run on the tag
-		// events themselves; anything else needs the matching sessions.
-		onEvents, onlyOnEvents := sessionFiltersOnEvents(others)
-		if onlyOnEvents {
-			where = append(where, BuildSessionConditionsOnEvents(onEvents, "main", qp)...)
-		} else {
-			source, series := f.source(p, s, others)
-			ts := &TimeSeriesQueryBuilder{Logger: f.Logger}
-			sub, err := ts.buildSubQuery(source, series, MetricSessionCount, qp)
-			if err != nil {
-				return "", nil, fmt.Errorf("buildSubQuery: %w", err)
-			}
-			if strings.Contains(sub, sessionsStartCondition) {
-				sub = strings.ReplaceAll(sub, sessionsStartCondition, tagsSessionsStartCondition)
-				sessionsStart := uint64(0)
-				if p.StartTimestamp > tagsSessionsLookbackMs {
-					sessionsStart = p.StartTimestamp - tagsSessionsLookbackMs
-				}
-				qp.Set("sessionsStartTimestamp", sessionsStart)
-			}
-			where = append(where, fmt.Sprintf("main.session_id IN (SELECT session_id FROM (%s) AS fs)", sub))
-		}
+	narrowing, err := eventsNarrowing(f.Logger, p, s, others, qp)
+	if err != nil {
+		return "", nil, err
 	}
+	where = append(where, narrowing...)
 
 	// The events table (ReplacingMergeTree) may hold several versions of a
 	// row until its parts are merged: the inner query keeps the most recent

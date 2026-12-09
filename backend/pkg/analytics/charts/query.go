@@ -95,6 +95,8 @@ func NewQueryBuilder(logger logger.Logger, p *Payload, sessionConn chdb.SessionF
 		return WebVitalsQueryBuilder{Logger: logger}, nil
 	case MetricTypeRetention:
 		return &RetentionQueryBuilder{Logger: logger}, nil
+	case MetricTypeFeatures:
+		return &FeaturesQueryBuilder{Logger: logger}, nil
 	case MetricTypeTags:
 		return &TagsQueryBuilder{Logger: logger}, nil
 	default:

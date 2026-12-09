@@ -12,6 +12,7 @@ const (
 	MetricWebVitals      model.MetricType = "webVital"
 	MetricTypeRetention  model.MetricType = "retention"
 	MetricTypeTags       model.MetricType = "tags"
+	MetricTypeFeatures   model.MetricType = "features"
 )
 
 // MetricOfScrollMap turns a heatmap card into a scroll map.
