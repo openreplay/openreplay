@@ -209,4 +209,28 @@ void main() {
     expect(frame(0.1, 0.4), grey);
     expect(frame(0.1, 0.6), white);
   });
+
+  testWidgets('an ORSanitizedView inside a WidgetSpan is masked',
+      (tester) async {
+    final frame = await captureOnce(
+      tester,
+      const OROptions(dedupeFrames: false, isBlur: false),
+      const Text.rich(
+        WidgetSpan(
+          child: SizedBox(
+            width: 400,
+            height: 200,
+            child: ORSanitizedView(
+              child: ColoredBox(color: Color(0xFF00FF00)),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(frame(0.1, 0.1), [
+      (kSolidMaskFill.r * 255).round(),
+      (kSolidMaskFill.g * 255).round(),
+      (kSolidMaskFill.b * 255).round(),
+    ]);
+  });
 }

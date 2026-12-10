@@ -324,9 +324,10 @@ class ScreenshotManager {
           if (findPlatformViews) add(platformViews, node, clip);
           return;
         }
-        if (node is RenderParagraph || node is RenderEditable) {
-          if (findText) add(text, node, clip);
-          return;
+        // No return: WidgetSpan children hang off the paragraph, and an
+        // ORSanitizedView or platform view can be among them.
+        if (findText && (node is RenderParagraph || node is RenderEditable)) {
+          add(text, node, clip);
         }
       }
       _visitPaintedChildren(node, (child) {
