@@ -43,6 +43,8 @@ interface Props {
 
 const INSIDE_MIN = 12;
 const fmt = (n: number) => (n ?? 0).toLocaleString();
+/** where a stage was chosen: its bar, its next step's skipped part, or the compared period's */
+type Door = 'bar' | 'skip' | 'prev';
 // stage shares are rounded to whole percents; a change in points needs the counts
 const shareOf = (count: number, first: number) =>
   first ? (count / first) * 100 : 0;
@@ -139,8 +141,11 @@ function FunnelWidget({
   // and comes with a drill applied from outside (a dashboard's stage)
   const drilledStages = stepCount(dashboardStore.drillDownFilter.filters);
   const focusedFilter = drilledStages > 0 ? drilledStages - 1 : null;
-  // the stage chosen through the next step's skipped part, not its own bar
-  const [viaSkip, setViaSkip] = React.useState<number | null>(null);
+  // kept in the drill's datum, so it comes along with a carried drill too
+  const datumKey = dashboardStore.drillDatum?.key ?? '';
+  const door: Door = datumKey.startsWith('funnel:')
+    ? ((datumKey.split(':')[2] as Door) ?? 'bar')
+    : 'bar';
   // a skipped figure and its part of the bar are lit as one
   const [hot, setHot] = React.useState<number | null>(null);
   const cool = React.useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -165,16 +170,22 @@ function FunnelWidget({
     [],
   );
 
-  const applyDrillDown = (index: number) => {
-    const ts = (drillPeriod ?? drillDownPeriod).toTimestamps();
+  const applyDrillDown = (index: number, via: Door = 'bar') => {
+    const period =
+      via === 'prev' && comparisonPeriod
+        ? comparisonPeriod
+        : (drillPeriod ?? drillDownPeriod);
+    const ts = period.toTimestamps?.() ?? period;
     const next =
       index >= 0 && steps[index + 1] ? excludeStep(steps[index + 1]) : null;
     dashboardStore.setDrillDatum(
       index < 0
         ? null
         : {
-            key: `funnel:${index}`,
-            label: funnelDrillLabel(index, steps.length, !!next, t),
+            key: `funnel:${index}:${via}`,
+            label:
+              funnelDrillLabel(index, steps.length, !!next, t) +
+              (via === 'prev' ? ` · ${compLabel}` : ''),
           },
     );
     drillDownFilter.merge({
@@ -191,11 +202,10 @@ function FunnelWidget({
     });
   };
 
-  // a skipped part drills as its previous step's bar does; the same one again clears
-  const focusStage = (index: number, skip = false) => {
-    const clearing = focusedFilter === index && (viaSkip === index) === skip;
-    setViaSkip(skip && !clearing ? index : null);
-    applyDrillDown(clearing ? -1 : index);
+  // a skipped part drills as its previous step's bar does; the same door again clears
+  const focusStage = (index: number, via: Door = 'bar') => {
+    const clearing = focusedFilter === index && door === via;
+    applyDrillDown(clearing ? -1 : index, via);
     if (!clearing) onDrill?.();
   };
 
@@ -250,7 +260,7 @@ function FunnelWidget({
       )
     : 0;
   const ptsUnit = ` ${t('pts')}`;
-  const skipChosen = focusedFilter != null && viaSkip === focusedFilter;
+  const skipChosen = focusedFilter != null && door !== 'bar';
   // two boxes with the row between them: the hover outlasts the pointer a moment
   const skipHover = (index: number) =>
     inert
@@ -291,9 +301,8 @@ function FunnelWidget({
             c && index > 0
               ? pts(shareOf(s.count, first), shareOf(c.count, compFirst))
               : 0;
-          const chooseSkip = inert
-            ? undefined
-            : () => focusStage(index - 1, true);
+          const chooseSkip = (via: Door) =>
+            inert ? undefined : () => focusStage(index - 1, via);
           const skipTitle = t(
             '{{n}} {{unit}} did not reach this step · {{pct}}%',
             {
@@ -382,7 +391,7 @@ function FunnelWidget({
                           className="m-fn__drop"
                           title={skipTitle}
                           aria-pressed={skippedHere}
-                          onClick={chooseSkip}
+                          onClick={chooseSkip('skip')}
                           {...skipHover(index)}
                         >
                           {skipped}
@@ -404,7 +413,7 @@ function FunnelWidget({
                           style={reach(
                             stages[index - 1].completedPercentageTotal,
                           )}
-                          onClick={chooseSkip}
+                          onClick={chooseSkip('skip')}
                           {...skipHover(index)}
                         >
                           {compared ? <span>{fmt(s.droppedCount)}</span> : null}
@@ -439,7 +448,7 @@ function FunnelWidget({
                             style={reach(
                               compStages![index - 1].completedPercentageTotal,
                             )}
-                            onClick={chooseSkip}
+                            onClick={chooseSkip('prev')}
                             {...skipHover(index)}
                           >
                             <span>{fmt(c.droppedCount)}</span>
