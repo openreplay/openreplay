@@ -6,6 +6,7 @@ import { Segmented } from '@/ui/inputs/toggle-group';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { FilterCategory, FilterKey } from 'Types/filter/filterType';
 import { eventKeys } from 'Types/filter/newFilter';
+import type { TFunction } from 'i18next';
 import { ChevronsDownUp, ChevronsUpDown, Plus } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React, { useMemo } from 'react';
@@ -43,6 +44,16 @@ import {
 
 export const supportsBreakdown = (metric: { metricType: string }) =>
   [TIMESERIES, FUNNEL, TABLE].includes(metric.metricType);
+
+/** The empty definition's first move, in the card's own words. */
+export const seriesLead = (t: TFunction, metricType: string) =>
+  metricType === FUNNEL
+    ? t('Add the first step')
+    : metricType === HEATMAP || metricType === WEBVITALS
+      ? t('Add the page')
+      : metricType === RETENTION || metricType === FEATURE_USAGE
+        ? t('Add filter')
+        : t('Add an event or filter');
 
 export function checkIsSingleSeries(metric: { metricType: string }) {
   const isTable = metric.metricType === TABLE;
@@ -87,7 +98,14 @@ const getExcludedCategories = (metricType: string): string[] => {
   }
 };
 
-function WidgetFormNew({ layout }: { layout: string }) {
+function WidgetFormNew({
+  layout,
+  autoOpen,
+}: {
+  layout: string;
+  /** the first series opens its picker as it mounts */
+  autoOpen?: boolean;
+}) {
   const { metricStore } = useStore();
   const metric: any = metricStore.instance;
   const excludeFilterKeys = getExcludedKeys(metric.metricType);
@@ -107,6 +125,7 @@ function WidgetFormNew({ layout }: { layout: string }) {
           metric={metric}
           excludeCategory={excludeCategory}
           excludeFilterKeys={excludeFilterKeys}
+          autoOpen={autoOpen}
         />
       )}
     </div>
@@ -116,7 +135,7 @@ function WidgetFormNew({ layout }: { layout: string }) {
 export default observer(WidgetFormNew);
 
 const FilterSection = observer(
-  ({ layout, metric, excludeFilterKeys, excludeCategory }: any) => {
+  ({ layout, metric, excludeFilterKeys, excludeCategory, autoOpen }: any) => {
     const isTable = metric.metricType === TABLE;
     const isHeatMap = metric.metricType === HEATMAP;
     const isFunnel = metric.metricType === FUNNEL;
@@ -136,7 +155,7 @@ const FilterSection = observer(
     const [collapsed, setCollapsed] = React.useState<ReadonlySet<object>>(
       () =>
         new Set(
-          !allOpen && metric.exists() && metric.series.length > 1
+          !allOpen && !autoOpen && metric.exists() && metric.series.length > 1
             ? metric.series
             : [],
         ),
@@ -152,13 +171,7 @@ const FilterSection = observer(
 
     const allCollapsed = metric.series.every((s: object) => collapsed.has(s));
     const many = !isSingleSeries && metric.series.length > 1;
-    const lead = isFunnel
-      ? t('Add the first step')
-      : isHeatMap || isWebVitals
-        ? t('Add the page')
-        : isPeople
-          ? t('Filter the users')
-          : t('Add an event or filter');
+    const lead = seriesLead(t, metric.metricType);
     const heading = isFunnel
       ? t('Steps')
       : isHeatMap || isWebVitals
@@ -201,6 +214,7 @@ const FilterSection = observer(
                   collapseState={collapsed.has(series)}
                   onToggleCollapse={() => toggle(series)}
                   lead={lead}
+                  autoOpen={autoOpen && index === 0}
                 />
               ))}
             {isSingleSeries ? null : (
@@ -239,6 +253,7 @@ const FilterSection = observer(
                         : t('Collapse all series')
                     }
                     variant="ghost"
+                    size="xs"
                     onClick={allCollapsed ? expandAll : collapseAll}
                   />
                 ) : null}
@@ -247,7 +262,18 @@ const FilterSection = observer(
           </section>
           {breakdown ? (
             <section className="m-defs__group" aria-label={t('Breakdown')}>
-              <h4 className="m-defs__head">{t('Breakdown')}</h4>
+              <div className="m-defs__headrow">
+                <h4 className="m-defs__head">{t('Breakdown')}</h4>
+                {metric.breakdowns.length > 0 ? (
+                  <Button
+                    variant="subtle"
+                    className="m-defs__clear"
+                    onClick={() => metric.clearBreakdowns()}
+                  >
+                    {t('Clear')}
+                  </Button>
+                ) : null}
+              </div>
               <BreakdownFilter
                 metric={metric}
                 observeChanges={() => metric.updateKey('hasChanged', true)}
@@ -266,7 +292,7 @@ const FeaturesGroup = observer(({ metric }: { metric: any }) => {
   const labels: Record<FeatureKind, string> = {
     location: t('Pages'),
     click: t('Clicks'),
-    custom: t('Custom events'),
+    custom: t('Events'),
   };
   return (
     <section className="m-defs__group" aria-label={t('Features')}>
@@ -276,7 +302,7 @@ const FeaturesGroup = observer(({ metric }: { metric: any }) => {
         value={metric.featureKinds}
         onChange={(kinds) => metric.setFeatureKinds(kinds)}
         options={FEATURE_KINDS.map((k) => ({ value: k, label: labels[k] }))}
-        allLabel={t('Pages, clicks and custom events')}
+        allLabel={t('Pages, clicks and events')}
         ariaLabel={t('Which features are ranked')}
       />
     </section>

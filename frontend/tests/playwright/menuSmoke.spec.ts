@@ -62,7 +62,7 @@ const DESTINATIONS: Destination[] = [
     path: '/data-management/list/properties',
   },
   {
-    label: 'Features',
+    label: 'Tags',
     parent: 'Data Management',
     path: '/data-management/list/tags',
   },

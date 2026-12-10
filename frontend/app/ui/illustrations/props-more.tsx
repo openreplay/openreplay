@@ -637,7 +637,7 @@ export const MORE_PROPS = {
   },
   cursor: {
     label: 'Cursor',
-    use: 'A click, a feature',
+    use: 'A click, a tag',
     slot: 'side',
     move: 'bob',
     draw: () => {

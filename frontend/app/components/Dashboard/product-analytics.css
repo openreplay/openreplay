@@ -226,6 +226,73 @@
 .m-cardp--top {
   grid-template-columns: 1fr;
 }
+.m-cardp__fold {
+  display: flex;
+  align-items: baseline;
+  gap: var(--m-space-3);
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--m-radius-control);
+}
+/* folded, the fold's ::after spans the whole head; the row's buttons sit above it */
+.m-panel__head:has(> .m-cardp__fold[aria-expanded='false']) {
+  cursor: pointer;
+}
+.m-panel__head:has(> .m-cardp__fold[aria-expanded='false']):hover {
+  background: var(--m-surface-hover);
+}
+.m-cardp__fold[aria-expanded='false']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.m-panel__head > .m-cardp__fold-add {
+  position: relative;
+  z-index: 1;
+}
+.m-cardp__fold:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: 2px;
+}
+.m-cardp__fold-sum {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-cardp__fold.is-ask {
+  flex: 0 1 auto;
+}
+.m-cardp__fold--rest {
+  justify-content: flex-end;
+  align-self: stretch;
+  align-items: center;
+}
+.m-cardp__fold-add,
+.m-cardp__fold--rest.is-end {
+  flex: none;
+}
+.m-cardp__fold-chev {
+  align-self: center;
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--m-content-muted);
+  transition: transform var(--m-duration-fast) var(--m-ease-out);
+}
+.m-cardp__fold-chev.is-open {
+  transform: rotate(180deg);
+}
+.m-cardp__head-end {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
 .m-panel:has(> .m-cardp__definition) > .m-panel__head {
   border-bottom: 0;
 }
@@ -584,6 +651,18 @@
 .m-defs__group > :is(.m-rulechips, .m-cardp__series, .m-brk) {
   align-self: stretch;
 }
+/* a group's heading with its verb at the row's end, hung in the gap */
+.m-defs__headrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--m-space-3);
+  align-self: stretch;
+  min-height: 1.25rem;
+}
+.m-defs__clear {
+  margin-block: -0.4rem;
+}
 .m-defs__head {
   margin: 0;
   font-size: var(--m-text-xs);
@@ -682,10 +761,13 @@
 .m-defs .m-fchips--panel > .m-fchips__stack {
   padding: 0;
 }
+/* Add series, and at the row's end the control that folds them all */
 .m-defs__foot {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--m-space-2);
+  align-self: stretch;
 }
 /* the word on the left, its control on the right */
 .m-jrny__grid {

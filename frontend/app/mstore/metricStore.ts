@@ -217,6 +217,9 @@ export default class MetricStore {
     if (value === FEATURE_USAGE) {
       obj.viewType = 'scatterPlot';
     }
+    if (value === RETENTION || value === FEATURE_USAGE) {
+      obj.series[0].filter.eventsOrder = 'or';
+    }
     if (value === ERRORS || value === HEATMAP) {
       obj.viewType = 'chart';
     }

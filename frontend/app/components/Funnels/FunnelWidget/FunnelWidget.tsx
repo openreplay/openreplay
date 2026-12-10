@@ -3,7 +3,7 @@ import { Button } from '@/ui/actions/button';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import type { TFunction } from 'i18next';
-import { ChevronRight } from 'lucide-react';
+import { ArrowDown, ChevronRight } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,6 +43,34 @@ interface Props {
 
 const INSIDE_MIN = 12;
 const fmt = (n: number) => (n ?? 0).toLocaleString();
+/** where a stage was chosen: its bar, its next step's skipped part, or the compared period's */
+type Door = 'bar' | 'skip' | 'prev';
+// stage shares are rounded to whole percents; a change in points needs the counts
+const shareOf = (count: number, first: number) =>
+  first ? (count / first) * 100 : 0;
+const pts = (now: number, before: number) =>
+  Math.round((now - before) * 10) / 10;
+
+/** the sessions a drill into step `index` lists, in words for its chip */
+export function funnelDrillLabel(
+  index: number,
+  steps: number,
+  excludesNext: boolean,
+  t: TFunction,
+): string {
+  if (excludesNext) {
+    return index === 0
+      ? t('Did step 1, not step 2')
+      : t('Did steps 1 to {{n}}, not step {{next}}', {
+          n: index + 1,
+          next: index + 2,
+        });
+  }
+  if (index === 0) return t('Did step 1');
+  return index === steps - 1
+    ? t('Did all {{n}} steps', { n: steps })
+    : t('Did steps 1 to {{n}}', { n: index + 1 });
+}
 
 // the backend reads an event whose properties are all negative as one the
 // session must not have; operators without a negative twin can't be excluded
@@ -109,14 +137,18 @@ function FunnelWidget({
   const { t } = useTranslation();
   const { dashboardStore, metricStore } = useStore();
   const { hideModal } = useModal();
-  // the drill-down filter outlives this component (a refetch remounts it):
-  // start from the stage it still points at, so the next click clears it
-  const [focusedFilter, setFocusedFilter] = React.useState<number | null>(
-    () => {
-      const n = stepCount(dashboardStore.drillDownFilter.filters);
-      return n > 0 ? n - 1 : null;
-    },
-  );
+  // the drill-down filter is the selection: it outlives a refetch's remount
+  // and comes with a drill applied from outside (a dashboard's stage)
+  const drilledStages = stepCount(dashboardStore.drillDownFilter.filters);
+  const focusedFilter = drilledStages > 0 ? drilledStages - 1 : null;
+  // kept in the drill's datum, so it comes along with a carried drill too
+  const datumKey = dashboardStore.drillDatum?.key ?? '';
+  const door: Door = datumKey.startsWith('funnel:')
+    ? ((datumKey.split(':')[2] as Door) ?? 'bar')
+    : 'bar';
+  // a skipped figure and its part of the bar are lit as one
+  const [hot, setHot] = React.useState<number | null>(null);
+  const cool = React.useRef<ReturnType<typeof setTimeout>>(undefined);
   const funnel = data?.funnel || ({ stages: [] } as unknown as Funnel);
   const stages = funnel.stages;
   const isUsers = metric?.metricFormat === 'userCount';
@@ -138,27 +170,24 @@ function FunnelWidget({
     [],
   );
 
-  // fresh stage objects after a refetch: mark the one still in focus
-  useEffect(() => {
-    if (focusedFilter == null) return;
-    stages.forEach((s, i) => s.updateKey('isActive', i === focusedFilter));
-  }, [stages]);
-
-  // a drill applied from outside (a dashboard's stage) marks its stage
-  const drilledStages = stepCount(dashboardStore.drillDownFilter.filters);
-  useEffect(() => {
-    const want = drilledStages > 0 ? drilledStages - 1 : null;
-    if (want === focusedFilter) return;
-    setFocusedFilter(want);
-    stages.forEach((s, i) =>
-      s.updateKey('isActive', want == null ? true : i === want),
-    );
-  }, [drilledStages]);
-
-  const applyDrillDown = (index: number) => {
-    const ts = (drillPeriod ?? drillDownPeriod).toTimestamps();
+  const applyDrillDown = (index: number, via: Door = 'bar') => {
+    const period =
+      index >= 0 && via === 'prev' && comparisonPeriod
+        ? comparisonPeriod
+        : (drillPeriod ?? drillDownPeriod);
+    const ts = period.toTimestamps?.() ?? period;
     const next =
       index >= 0 && steps[index + 1] ? excludeStep(steps[index + 1]) : null;
+    dashboardStore.setDrillDatum(
+      index < 0
+        ? null
+        : {
+            key: `funnel:${index}:${via}`,
+            label:
+              funnelDrillLabel(index, steps.length, !!next, t) +
+              (via === 'prev' ? ` · ${compLabel}` : ''),
+          },
+    );
     drillDownFilter.merge({
       filters:
         index < 0
@@ -173,13 +202,10 @@ function FunnelWidget({
     });
   };
 
-  const focusStage = (index: number) => {
-    const clearing = focusedFilter === index;
-    stages.forEach((s, i) =>
-      s.updateKey('isActive', clearing ? true : i === index),
-    );
-    setFocusedFilter(clearing ? null : index);
-    applyDrillDown(clearing ? -1 : index);
+  // a skipped part drills as its previous step's bar does; the same door again clears
+  const focusStage = (index: number, via: Door = 'bar') => {
+    const clearing = focusedFilter === index && door === via;
+    applyDrillDown(clearing ? -1 : index, via);
     if (!clearing) onDrill?.();
   };
 
@@ -220,16 +246,38 @@ function FunnelWidget({
   const compact = isWidget && stages.length > 2;
   const shown = compact ? [0, stages.length - 1] : stages.map((_, i) => i);
   const hidden = compact ? stages.length - 2 : 0;
-  const compStages = compData?.funnel?.stages;
-  const compConversion = compData?.funnel?.totalConversionsPercentage;
-  const delta =
-    compConversion != null
-      ? funnel.totalConversionsPercentage - compConversion
-      : null;
+  const inert = isWidget && !onDrill;
+  const compFunnel = compData?.funnel;
+  const compStages = compFunnel?.stages;
+  const compConversion = compFunnel?.totalConversionsPercentage;
+  const compared = compConversion != null;
+  const first = stages[0].count;
+  const compFirst = compStages?.[0]?.count ?? 0;
+  const totalPts = compFunnel
+    ? pts(
+        shareOf(funnel.totalConversions, first),
+        shareOf(compFunnel.totalConversions, compFirst),
+      )
+    : 0;
+  const ptsUnit = ` ${t('pts')}`;
+  const skipChosen = focusedFilter != null && door !== 'bar';
+  // two boxes with the row between them: the hover outlasts the pointer a moment
+  const skipHover = (index: number) =>
+    inert
+      ? {}
+      : {
+          onPointerEnter: () => {
+            clearTimeout(cool.current);
+            setHot(index);
+          },
+          onPointerLeave: () => {
+            cool.current = setTimeout(() => setHot(null), 160);
+          },
+        };
 
   return (
     <div
-      className={`m-fn${horizontal ? ' m-fn--columns' : ''}${compact ? ' is-compact' : ''}${isWidget && !onDrill ? ' is-inert' : ''}`}
+      className={`m-fn${horizontal ? ' m-fn--columns' : ''}${compact ? ' is-compact' : ''}${inert ? ' is-inert' : ''}${focusedFilter != null ? ' has-focus' : ''}${skipChosen ? ' has-skip' : ''}${compared ? ' has-compare' : ''}`}
     >
       <ol className="m-fn__stages">
         {shown.map((index, i) => {
@@ -239,71 +287,34 @@ function FunnelWidget({
           const label = stageText(s, t);
           const c = compStages?.[index];
           const parts = partsAt(index);
-          const scale = stages[0].count;
           const size = (pct: number) => ({
             [horizontal ? 'height' : 'width']: `${Math.max(2, pct)}%`,
           });
-          const body = (
+          // a skipped part spans from the bar's start to the previous step's share, under the fill
+          const reach = (pct: number) => ({
+            [horizontal ? 'height' : 'width']: `${pct}%`,
+          });
+          const skips = index > 0 && s.droppedCount > 0;
+          const reached = focusedFilter != null && index <= focusedFilter;
+          const skippedHere = skipChosen && index === focusedFilter + 1;
+          const stepPts =
+            c && index > 0
+              ? pts(shareOf(s.count, first), shareOf(c.count, compFirst))
+              : 0;
+          const chooseSkip = (via: Door) =>
+            inert ? undefined : () => focusStage(index - 1, via);
+          const skipTitle = t(
+            '{{n}} {{unit}} did not reach this step · {{pct}}%',
+            {
+              n: fmt(s.droppedCount),
+              unit,
+              pct: s.droppedPercentage,
+            },
+          );
+          const skipped = (
             <>
-              <span className="m-fn__head">
-                <span className="m-funnel__index">{index + 1}</span>
-                <span className="m-fn__label m-truncate" title={label}>
-                  {label}
-                </span>
-                <span className="m-fn__figs">
-                  <span className="m-fn__count">{fmt(s.count)}</span>
-                  {!inside && <span className="m-fn__pct">{share}%</span>}
-                  {index > 0 && s.droppedCount > 0 && (
-                    <span
-                      className="m-fn__drop"
-                      title={t(
-                        '{{n}} {{unit}} did not reach this step · {{pct}}%',
-                        {
-                          n: fmt(s.droppedCount),
-                          unit,
-                          pct: s.droppedPercentage,
-                        },
-                      )}
-                    >
-                      −{fmt(s.droppedCount)}
-                    </span>
-                  )}
-                </span>
-              </span>
-              <span className="m-fn__bars">
-                <span className="m-fn__track" aria-hidden="true">
-                  <span className="m-fn__fill" style={size(share)}>
-                    {inside && <span className="m-fn__inside">{share}%</span>}
-                  </span>
-                  {index > 0 && (
-                    <span
-                      className="m-fn__skip"
-                      title={t(
-                        '{{n}} {{unit}} did not reach this step · {{pct}}%',
-                        {
-                          n: fmt(s.droppedCount),
-                          unit,
-                          pct: s.droppedPercentage,
-                        },
-                      )}
-                    />
-                  )}
-                </span>
-                {horizontal && parts.length ? (
-                  <SubColumns parts={parts} scale={scale} topN={topN} />
-                ) : null}
-                {c ? (
-                  <span
-                    className="m-fn__ghost"
-                    title={`${compLabel}: ${fmt(c.count)} ${unit} · ${c.completedPercentageTotal}%`}
-                  >
-                    <span
-                      className="m-fn__ghost-fill"
-                      style={size(c.completedPercentageTotal)}
-                    />
-                  </span>
-                ) : null}
-              </span>
+              <ArrowDown size={11} aria-hidden="true" />
+              {t('{{n}} skipped', { n: fmt(s.droppedCount) })}
             </>
           );
           const aria = t(
@@ -327,38 +338,130 @@ function FunnelWidget({
                 </li>
               )}
               <li
-                className={`m-fn__stage${focusedFilter === index ? ' is-focused' : ''}${s.isActive ? '' : ' is-muted'}`}
+                className={`m-fn__stage${reached ? ' is-focused' : ''}${skippedHere ? ' is-skipped' : ''}${hot === index ? ' is-hot' : ''}`}
               >
-                {isWidget && !onDrill ? (
-                  <span
-                    className="m-fn__stage-btn"
-                    role="group"
-                    aria-label={aria}
-                  >
-                    {body}
+                {/* the row is the step's click; the skipped figure and parts have their own */}
+                <div
+                  className="m-fn__stage-btn"
+                  role={inert ? 'group' : undefined}
+                  aria-label={inert ? aria : undefined}
+                  onClick={
+                    inert
+                      ? undefined
+                      : (e) => {
+                          if (
+                            !(e.target as Element).closest(
+                              '.m-fn__drop, .m-fn__skip, .m-fn__ghost-skip',
+                            )
+                          )
+                            focusStage(index);
+                        }
+                  }
+                >
+                  <span className="m-fn__head">
+                    <span className="m-funnel__index">{index + 1}</span>
+                    {inert ? (
+                      <span className="m-fn__label m-truncate" title={label}>
+                        {label}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="m-fn__label m-fn__hit m-truncate"
+                        title={label}
+                        aria-label={aria}
+                        aria-pressed={focusedFilter === index}
+                      >
+                        {label}
+                      </button>
+                    )}
+                    <span className="m-fn__figs">
+                      <span className="m-fn__count">{fmt(s.count)}</span>
+                      {!inside && <span className="m-fn__pct">{share}%</span>}
+                      {stepPts ? (
+                        <CompareTag delta={stepPts} unit={ptsUnit} />
+                      ) : null}
+                      {!skips ? null : inert ? (
+                        <span className="m-fn__drop" title={skipTitle}>
+                          {skipped}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="m-fn__drop"
+                          title={skipTitle}
+                          aria-pressed={skippedHere}
+                          onClick={chooseSkip('skip')}
+                          {...skipHover(index)}
+                        >
+                          {skipped}
+                        </button>
+                      )}
+                    </span>
                   </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="m-fn__stage-btn"
-                    aria-label={aria}
-                    // a step's skipped part drills as its previous step does:
-                    // reached that one, never did this one
-                    onClick={(e) =>
-                      focusStage(
-                        (e.target as Element).closest('.m-fn__skip')
-                          ? index - 1
-                          : index,
-                      )
-                    }
-                  >
-                    {body}
-                  </button>
-                )}
+                  <span className="m-fn__bars">
+                    <span className="m-fn__track" aria-hidden="true">
+                      <span className="m-fn__fill" style={size(share)}>
+                        {inside && (
+                          <span className="m-fn__inside">{share}%</span>
+                        )}
+                      </span>
+                      {skips ? (
+                        <span
+                          className="m-fn__skip"
+                          title={skipTitle}
+                          style={reach(
+                            stages[index - 1].completedPercentageTotal,
+                          )}
+                          onClick={chooseSkip('skip')}
+                          {...skipHover(index)}
+                        >
+                          {compared ? <span>{fmt(s.droppedCount)}</span> : null}
+                        </span>
+                      ) : null}
+                    </span>
+                    {horizontal && parts.length ? (
+                      <SubColumns parts={parts} scale={first} topN={topN} />
+                    ) : null}
+                    {c ? (
+                      <span
+                        className="m-fn__ghost"
+                        title={`${compLabel}: ${fmt(c.count)} ${unit} · ${c.completedPercentageTotal}%${
+                          index > 0 && c.droppedCount > 0
+                            ? ` · ${t('{{n}} skipped', { n: fmt(c.droppedCount) })}`
+                            : ''
+                        }`}
+                      >
+                        <span
+                          className="m-fn__ghost-fill"
+                          style={size(c.completedPercentageTotal)}
+                        >
+                          {c.completedPercentageTotal >= INSIDE_MIN && (
+                            <span className="m-fn__inside m-fn__inside--prev">
+                              {c.completedPercentageTotal}%
+                            </span>
+                          )}
+                        </span>
+                        {index > 0 && c.droppedCount > 0 ? (
+                          <span
+                            className="m-fn__ghost-skip"
+                            style={reach(
+                              compStages![index - 1].completedPercentageTotal,
+                            )}
+                            onClick={chooseSkip('prev')}
+                            {...skipHover(index)}
+                          >
+                            <span>{fmt(c.droppedCount)}</span>
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
                 {parts.length ? (
                   <SubBars
                     parts={parts}
-                    scale={scale}
+                    scale={first}
                     parent={s.count}
                     topN={topN}
                     unit={unit}
@@ -381,7 +484,10 @@ function FunnelWidget({
             })}
           >
             <dt>{t('Total conversion')}</dt>
-            <dd>{funnel.totalConversionsPercentage}%</dd>
+            <dd>
+              {funnel.totalConversionsPercentage}%
+              {totalPts ? <CompareTag delta={totalPts} unit={ptsUnit} /> : null}
+            </dd>
           </div>
           <div
             className="m-fn__stat"
@@ -390,12 +496,10 @@ function FunnelWidget({
             <dt>{t('Lost conversion')}</dt>
             <dd>{funnel.lostConversionsPercentage}%</dd>
           </div>
-          {compConversion != null && (
+          {compared && (
             <div className="m-fn__stat">
               <dt>{compLabel}</dt>
-              <dd>
-                {compConversion}%{delta ? <CompareTag delta={delta} /> : null}
-              </dd>
+              <dd>{compConversion}%</dd>
             </div>
           )}
           {funnel.totalDropDueToIssues > 0 && (

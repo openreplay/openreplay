@@ -58,7 +58,7 @@ function onThesePages(
   return false;
 }
 
-/** The side panel's Features tab: tagged elements on this session's pages; a row opens it, + tags a new one. */
+/** The side panel's Tags tab: tagged elements on this session's pages; a row opens it, + tags a new one. */
 function TagWatch() {
   const { t } = useTranslation();
   const history = useHistory();
@@ -110,7 +110,7 @@ function TagWatch() {
   return (
     <div className="m-feat">
       <PanelBar
-        find={{ value: q, onChange: setQ, placeholder: t('Find a feature') }}
+        find={{ value: q, onChange: setQ, placeholder: t('Find a tag') }}
       >
         <IconButton
           icon={<Plus size={14} />}
@@ -123,7 +123,7 @@ function TagWatch() {
         onPages.length === 0 ? (
           <EmptyState
             mark="features"
-            title={t('No features yet')}
+            title={t('No tags yet')}
             hint={t(
               'Tag an element in the recording to watch how many people use it.',
             )}
@@ -131,12 +131,12 @@ function TagWatch() {
         ) : (
           <EmptyState
             mark="noMatch"
-            title={t('No feature matches that')}
+            title={t('No tag matches that')}
             hint={t('Try another word, or clear the search.')}
           />
         )
       ) : (
-        <ul className="m-spanel__list" aria-label={t('Features')}>
+        <ul className="m-spanel__list" aria-label={t('Tags')}>
           {rows.map((tag) => (
             <li
               key={tag.tagId}
@@ -282,11 +282,11 @@ const TagForm = observer(
           });
         }
         await refresh();
-        toast.success(tag ? t('Feature saved') : t('Feature created'));
+        toast.success(tag ? t('Tag saved') : t('Tag created'));
         onDone();
       } catch {
         toast.error(
-          tag ? t('Failed to save feature') : t('Failed to create feature'),
+          tag ? t('Failed to save tag') : t('Failed to create tag'),
         );
       } finally {
         setSaving(false);
@@ -299,11 +299,11 @@ const TagForm = observer(
       try {
         await tagWatchStore.deleteTag(tag.tagId);
       } catch {
-        toast.error(t('Could not remove the feature'));
+        toast.error(t('Could not remove the tag'));
         return;
       }
       await refresh();
-      toast.success(t('Feature removed'));
+      toast.success(t('Tag removed'));
       onDone();
     };
 
@@ -312,7 +312,7 @@ const TagForm = observer(
         <div className="m-feat__formhead">
           <IconButton
             icon={<ChevronLeft size={14} />}
-            label={t('Back to the features')}
+            label={t('Back to the tags')}
             variant="ghost"
             onClick={onDone}
           />
@@ -468,7 +468,7 @@ const TagForm = observer(
               tag ? (
                 <IconButton
                   icon={<Trash2 size={14} />}
-                  label={t('Remove feature')}
+                  label={t('Remove tag')}
                   variant="ghost"
                   onClick={() => setRemoving(true)}
                 />
@@ -494,7 +494,7 @@ const TagForm = observer(
         {tag ? (
           <ConfirmDialog
             open={removing}
-            title={t('Remove this feature?')}
+            title={t('Remove this tag?')}
             okText={t('Remove')}
             danger
             onCancel={() => setRemoving(false)}

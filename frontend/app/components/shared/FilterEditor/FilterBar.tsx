@@ -87,6 +87,8 @@ export interface FilterBarProps {
   restCollapsed?: boolean;
   /** what the bar filters, for its label */
   ariaLabel?: string;
+  /** opens the picker as the bar mounts: a folded card's Add */
+  autoOpen?: boolean;
 }
 
 function FilterBar({
@@ -101,10 +103,13 @@ function FilterBar({
   emptyAs = 'field',
   restCollapsed = false,
   ariaLabel,
+  autoOpen = false,
 }: FilterBarProps) {
   const { t } = useTranslation();
   const { events, properties, eventsOrder } = editor;
-  const [open, setOpen] = useState<'all' | 'event' | 'group' | null>(null);
+  const [open, setOpen] = useState<'all' | 'event' | 'group' | null>(
+    autoOpen ? 'all' : null,
+  );
   const [seed, setSeed] = useState('');
   const addWrap = useRef<HTMLSpanElement>(null);
   const addEvents = useRef<HTMLSpanElement>(null);
@@ -180,15 +185,24 @@ function FilterBar({
     endDrag();
   };
 
-  const trailing = (
+  const sectioned = !!editor.onClearEvents && !!editor.onClearProperties;
+  // the first head holds the events, or the properties when they are all there is
+  const clearsEvents = !oneKind;
+  const clearButton = (onClick?: () => void) => (
+    <Button variant="subtle" className="m-fchips__clear" onClick={onClick}>
+      {t('Clear')}
+    </Button>
+  );
+  const clear = !sectioned
+    ? clearButton(editor.onClear)
+    : (clearsEvents ? events.length : properties.length) > 0
+      ? clearButton(
+          clearsEvents ? editor.onClearEvents : editor.onClearProperties,
+        )
+      : null;
+  const trailing = (clear || saveAction || !inPanel) && (
     <span className="m-fchips__trailing">
-      <Button
-        variant="subtle"
-        className="m-fchips__clear"
-        onClick={editor.onClear}
-      >
-        {t('Clear')}
-      </Button>
+      {clear}
       {saveAction}
       {!inPanel && (
         <IconButton
@@ -320,6 +334,11 @@ function FilterBar({
                     </span>
                   </Tooltip>
                 )}
+                {sectioned && properties.length > 0 && (
+                  <span className="m-fchips__trailing">
+                    {clearButton(editor.onClearProperties)}
+                  </span>
+                )}
               </div>
             )}
             {properties.map((f) => (
@@ -379,7 +398,8 @@ function FilterBar({
                 : entries
           }
           kind={open ?? 'all'}
-          anchorRef={anchorRef}
+          // an empty bar's own door, also when it mounts open (autoOpen)
+          anchorRef={open === 'all' ? addWrap : anchorRef}
           placeholder={
             open === 'event'
               ? t('Search filters')

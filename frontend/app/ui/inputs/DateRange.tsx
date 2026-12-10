@@ -40,6 +40,8 @@ export interface DateRangeProps {
   withTime?: boolean;
   /** shown and picked in this zone; luxon defaultZone (the app's) when unset */
   zone?: string;
+  /** the longest custom range, in days after its first day */
+  maxDays?: number;
 }
 
 type End = 'from' | 'to';
@@ -72,6 +74,10 @@ const fromGridDay = (day: Date, zone?: string) =>
     { zone },
   );
 
+/** the last day the calendar offers: today, or `cap` when it comes first */
+const lastDay = (cap: number | null, zone?: string) =>
+  cap != null && cap < Date.now() ? toGridDay(cap, zone) : new Date();
+
 export function DateRange({
   period,
   onChange,
@@ -82,6 +88,7 @@ export function DateRange({
   variant = 'outline',
   withTime = false,
   zone,
+  maxDays,
 }: DateRangeProps) {
   const { t } = useTranslation();
   const inSheet = useInFilterSheet();
@@ -133,13 +140,22 @@ export function DateRange({
     setDraft(null);
   };
 
-  /** false when the ends would be inverted */
+  /** the last day a range starting at `start` may end on, with maxDays */
+  const capOf = (start: number) =>
+    inZone(start, zone).startOf('day').plus({ days: maxDays }).toMillis();
+
+  /** false when the ends would be inverted, or further apart than maxDays */
   const commit = (next: Ends) => {
     if (next.from == null || next.to == null) {
       setDraft(next);
       return true;
     }
     if (next.from > next.to) return false;
+    if (
+      maxDays != null &&
+      inZone(next.to, zone).startOf('day').toMillis() > capOf(next.from)
+    )
+      return false;
     setDraft(null);
     onChange(
       Period({ rangeName: CUSTOM_RANGE, start: next.from, end: next.to }),
@@ -173,6 +189,9 @@ export function DateRange({
     : custom
       ? t('Custom range')
       : t(options.find((o) => o.value === rangeName)?.label ?? rangeName);
+
+  const capEnd =
+    maxDays != null && shown.from != null ? capOf(shown.from) : null;
 
   const onType = (end: End, value: string) => {
     setText((d) => ({ ...d, [end]: value }));
@@ -321,9 +340,14 @@ export function DateRange({
               selected={range}
               onPickDay={onPickDay}
               picking={step}
-              disableAfter={new Date()}
+              disableAfter={lastDay(step === 'to' ? capEnd : null, zone)}
             />
           </Suspense>
+          {maxDays != null && (
+            <p className="m-dr__limit">
+              {t('{{n}} days at most', { n: maxDays })}
+            </p>
+          )}
         </div>
       )}
     </div>

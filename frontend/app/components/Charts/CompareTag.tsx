@@ -6,20 +6,23 @@ import { useTranslation } from 'react-i18next';
 export function CompareTag({
   delta,
   invert = false,
+  unit = '%',
 }: {
   delta: number;
   invert?: boolean;
+  unit?: string;
 }) {
   const { t } = useTranslation();
   const up = delta >= 0;
   const good = invert ? !up : up;
+  const n = `${Math.abs(delta)}${unit}`;
   return (
     <span
       className={`m-cmp${good ? ' is-good' : ' is-bad'}`}
       title={
         up
-          ? t('Up {{n}}% against the compared period', { n: Math.abs(delta) })
-          : t('Down {{n}}% against the compared period', { n: Math.abs(delta) })
+          ? t('Up {{n}} against the compared period', { n })
+          : t('Down {{n}} against the compared period', { n })
       }
     >
       {up ? (
@@ -27,7 +30,7 @@ export function CompareTag({
       ) : (
         <ArrowDown size={11} aria-hidden="true" />
       )}
-      {Math.abs(delta)}%
+      {n}
     </span>
   );
 }

@@ -93,7 +93,7 @@ function FeatureUsageChart({
   const kindLabel: Record<FeatureKind, string> = {
     location: t('Page'),
     click: t('Click'),
-    custom: t('Custom event'),
+    custom: t('Event'),
   };
   const toggle = (k: FeatureKind) => {
     const next = kinds.includes(k)
@@ -179,21 +179,6 @@ function FeatureUsageChart({
         {view === 'scatter' ? (
           <span className="m-fuse__xtitle">{t('Popularity')}</span>
         ) : null}
-        {inGrid ? null : (
-          <p className="m-fuse__note">
-            {view === 'intensity'
-              ? t(
-                  'Average number of times a feature was used per person, among the people who used it.',
-                )
-              : kinds.length === FEATURE_KINDS.length
-                ? t(
-                    'Popularity is the share of unique users who used a feature. Frequency is its share of all page views, clicks and custom events.',
-                  )
-                : t(
-                    'Popularity is the share of unique users who used a feature. Frequency is its share of all interactions of the types shown.',
-                  )}
-          </p>
-        )}
       </div>
       {keyed ? (
         <ol className="m-fuse__key" aria-label={t('Top features')}>

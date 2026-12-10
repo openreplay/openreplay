@@ -125,6 +125,7 @@ export const CATEGORY_ORDER: readonly string[] = [
 const CATEGORY_LABELS: Record<string, string> = {
   auto_captured: 'Autocapture',
   user_events: 'Events',
+  features: 'Tags',
   event: 'Event',
   log: 'Log',
   log_attrs: 'Attributes',

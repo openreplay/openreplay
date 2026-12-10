@@ -5,7 +5,7 @@ export {
 } from './FilterBar';
 export { EntryField } from './EntryField';
 export { RuleSummary } from './RuleSummary';
-export { buildFilterEditor } from './editor';
+export { buildFilterEditor, sectionClears } from './editor';
 export {
   FilterProjectContext,
   ValueHintsContext,

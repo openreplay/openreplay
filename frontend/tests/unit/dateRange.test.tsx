@@ -32,7 +32,10 @@ const at = (h: number, m: number) =>
 let root: Root;
 afterEach(() => act(() => root.unmount()));
 
-async function mount(onChange: (p: any) => void) {
+async function mount(
+  onChange: (p: any) => void,
+  props: Partial<React.ComponentProps<typeof DateRange>> = {},
+) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -46,6 +49,7 @@ async function mount(onChange: (p: any) => void) {
           start: at(14, 23),
           end: at(14, 41),
         }}
+        {...props}
       />,
     ),
   );
@@ -60,7 +64,7 @@ const pickDay = () =>
     (document.querySelector('[data-testid=day]') as HTMLElement).click(),
   );
 
-async function typeTime(label: string, value: string) {
+async function typeInto(label: string, value: string) {
   const input = document.querySelector(
     `input[aria-label="${label}"]`,
   ) as HTMLInputElement;
@@ -92,17 +96,28 @@ describe('DateRange with times', () => {
   test('inverted times on one day can be fixed from End time', async () => {
     const onChange = jest.fn();
     await mount(onChange);
-    await typeTime('Start time', '18:00');
-    await typeTime('End time', '09:00');
+    await typeInto('Start time', '18:00');
+    await typeInto('End time', '09:00');
     await pickDay();
     await pickDay();
     expect(onChange).not.toHaveBeenCalled();
-    await typeTime('End time', '20:00');
+    await typeInto('End time', '20:00');
     expect(onChange).toHaveBeenCalledTimes(1);
     const p = onChange.mock.calls[0][0] as any;
     expect(p.start).toBe(at(18, 0));
     expect(p.end).toBe(
       DateTime.fromMillis(at(20, 0)).endOf('minute').toMillis(),
     );
+  });
+});
+
+describe('DateRange with maxDays', () => {
+  test('a typed start further back than maxDays is refused', async () => {
+    const onChange = jest.fn();
+    await mount(onChange, { withTime: false, maxDays: 14 });
+    await typeInto('Start date', '2026-11-01');
+    expect(onChange).not.toHaveBeenCalled();
+    await typeInto('Start date', '2026-11-10');
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

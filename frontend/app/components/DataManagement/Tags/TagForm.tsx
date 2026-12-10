@@ -50,7 +50,7 @@ function TagForm({ tag, open, onClose, projectId }: Props) {
     tagWatchStore
       .updateTag(tag.tagId, { name: name.trim() }, projectId)
       .then(onClose)
-      .catch(() => toast.error(t('Could not rename the feature')))
+      .catch(() => toast.error(t('Could not rename the tag')))
       .finally(() => setSaving(false));
   };
 
@@ -59,14 +59,14 @@ function TagForm({ tag, open, onClose, projectId }: Props) {
       <EntityDrawer
         open={open}
         onClose={onClose}
-        eyebrow={t('Feature')}
+        eyebrow={t('Tag')}
         title={tag.name}
         footer={
           <DrawerFooter
             left={
               <IconButton
                 icon={<Trash2 size={14} />}
-                label={t('Remove feature')}
+                label={t('Remove tag')}
                 variant="ghost"
                 onClick={() => setRemoving(true)}
               />
@@ -150,7 +150,7 @@ function TagForm({ tag, open, onClose, projectId }: Props) {
       </EntityDrawer>
       <ConfirmDialog
         open={removing}
-        title={t('Remove this feature?')}
+        title={t('Remove this tag?')}
         okText={t('Remove')}
         danger
         onCancel={() => setRemoving(false)}
@@ -159,7 +159,7 @@ function TagForm({ tag, open, onClose, projectId }: Props) {
           tagWatchStore
             .deleteTag(tag.tagId, projectId)
             .then(onClose)
-            .catch(() => toast.error(t('Could not remove the feature')));
+            .catch(() => toast.error(t('Could not remove the tag')));
         }}
       >
         {t(

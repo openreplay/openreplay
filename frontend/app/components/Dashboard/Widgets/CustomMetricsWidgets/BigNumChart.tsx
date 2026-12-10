@@ -36,7 +36,7 @@ function BigNumChart({
   const legend = !hideLegend && values.length > 1;
   return (
     <div
-      className={`m-bignum${onSeriesFocus ? '' : ' is-inert'}`}
+      className={`m-bignum${values.length === 1 ? ' is-solo' : ''}${onSeriesFocus ? '' : ' is-inert'}`}
       style={{
         gridTemplateColumns: `repeat(${Math.min(5, Math.max(1, values.length))}, minmax(0, 1fr))`,
       }}

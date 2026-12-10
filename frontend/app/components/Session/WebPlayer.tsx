@@ -267,8 +267,8 @@ function WebPlayer(props: any) {
     { key: 'EVENTS', label: t('Activity'), hint: t('What happened, in order') },
     {
       key: 'INSPECTOR',
-      label: t('Features'),
-      hint: t('Elements someone named, on the pages this session was on'),
+      label: t('Tags'),
+      hint: t('Elements someone tagged, on the pages this session was on'),
     },
   ];
   const onPanel = (key: string | null) => {
