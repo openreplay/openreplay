@@ -175,6 +175,133 @@ describe('buildDeck (schema version 4)', () => {
   });
 });
 
+describe('buildDeck with the December report fields', () => {
+  const copy = () => JSON.parse(JSON.stringify(fixture)) as Report;
+  const section = (r: Report, key: string): any =>
+    r.sections!.find((s) => s.key === key);
+
+  it('counts retention by the other days people came back on, then a row per first day', () => {
+    const r = copy();
+    section(r, 'adoption.retention').data = {
+      unit: 'day',
+      days: 7,
+      rule: 'after',
+      points: [
+        { k: 0, users: 200, of: 200, pct: 100 },
+        { k: 1, users: 60, of: 200, pct: 30 },
+        { k: 2, users: 20, of: 200, pct: 10 },
+      ],
+      active: {
+        people: 200,
+        returned: 60,
+        rate: 30,
+        median: 1,
+        average: 1.6,
+        buckets: [
+          { label: '1 day', from: 1, to: 1, people: 140, pct: 70 },
+          { label: '2–3 days', from: 2, to: 3, people: 50, pct: 25 },
+        ],
+      },
+      first: { all: { users: 200, returned: 60, rate: 30, prev: 25 } },
+      weekend: [5, 6],
+      groups: [
+        {
+          off: 0,
+          date: '2026-11-13',
+          people: 50,
+          cells: [
+            { k: 1, users: 20, pct: 40, onDay: 10, onDayPct: 20 },
+            { k: 2, users: 8, pct: 16, onDay: 5, onDayPct: 10 },
+          ],
+        },
+        { off: 1, date: null, people: 30, cells: [{ k: 1, onDay: 6 }] },
+        { off: 6, date: '2026-11-19', people: 12, cells: [] },
+      ],
+    };
+    const deck = buildDeck(r).slides;
+    const i = deck.findIndex((s) => s.short === 'Retention');
+    const line = of(deck[i], 'retention');
+    expect(line.unit).toBe('returns');
+    expect(line.facts).toEqual([
+      ['200', 'unique users in the period'],
+      ['30%', 'came back on at least one other day (60 users)'],
+      ['+5.0 pts', 'against 25% in the previous 7 days'],
+      ['1', 'median days active (average 1.6)'],
+    ]);
+    expect(line.foot).toMatch(
+      /^Each point is the share of the 200 unique users in the period who came back on that many other days or more; 0 is everyone, always 100%\. Days with a session per user: 1 day 140, 2–3 days 50; median 1, average 1\.6\./,
+    );
+    const grid = of(deck[i + 1], 'cohorts');
+    expect(grid.title).toBe('User retention by first day');
+    expect(grid.weekend).toEqual([5, 6]);
+    expect(grid.rows).toEqual([
+      { date: '2026-11-13', people: 50, back: [10, 5] },
+      { date: '2026-11-14', people: 30, back: [6] },
+      { date: '2026-11-19', people: 12, back: [] },
+    ]);
+  });
+
+  it('has no row per first day in a report without groups', () => {
+    expect(slides.some((s) => s.kind === 'cohorts')).toBe(false);
+  });
+
+  it('writes a 24-hour report in hours, retention not available', () => {
+    const r = copy();
+    Object.assign(r.meta.period!, {
+      kind: 'rolling',
+      label: '24 hours',
+      seriesUnit: 'hour',
+      start: '2026-12-09',
+      end: '2026-12-10',
+      days: 1,
+    });
+    r.meta.compare!.label = 'previous 24 hours';
+    section(r, 'web.numbers').data.seriesUnit = 'hour';
+    section(r, 'errors.numbers').data.seriesUnit = 'hour';
+    Object.assign(section(r, 'adoption.retention'), {
+      data: null,
+      error: 'Retention needs at least two days.',
+      unavailable: true,
+    });
+    const deck = buildDeck(r);
+    const find = (short: string) => deck.slides.find((s) => s.short === short);
+    expect(deck.meta.period).toBe('Last 24 hours');
+    expect(of(find('Traffic'), 'kpis').foot).toMatch(
+      /Hourly lines run over the last 24 hours\./,
+    );
+    expect(of(find('Error rates'), 'kpis').foot).toBe(
+      'Rates are shares of all sessions in this report, against the 24 hours before. Hourly lines run over the last 24 hours.',
+    );
+    const ret = of(find('User retention'), 'message');
+    expect(ret.unavailable).toBe(true);
+    expect(ret.failed).toBeUndefined();
+  });
+
+  it('says which segments the feature use columns are and marks the small ones', () => {
+    const r = copy();
+    const f = section(r, 'product.features').data;
+    Object.assign(f, { chosen: true, minSessions: 200 });
+    f.columns[1].few = true;
+    const m = of(
+      buildDeck(r).slides.find((s) => s.short === 'Features 1–5'),
+      'matrix',
+    );
+    expect(m.columns[2]).toMatchObject({ few: true, sub: '160 sessions, few' });
+    expect(m.foot).toMatch(
+      /The columns are the segments chosen for this audit\. Few: under 200 sessions, read with care\./,
+    );
+    f.chosen = false;
+    expect(
+      of(
+        buildDeck(r).slides.find((s) => s.short === 'Features 1–5'),
+        'matrix',
+      ).foot,
+    ).toMatch(
+      /The columns are the saved segments with the most sessions, 200 or more each\./,
+    );
+  });
+});
+
 describe('buildDeck before version 4', () => {
   it('shows the summary of the stub report', () => {
     const deck = buildDeck(

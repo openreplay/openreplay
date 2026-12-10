@@ -71,15 +71,34 @@ interface Props {
   onDrill?: (datum: RetentionDatum) => void;
   /** the drilled datum's key */
   selected?: string | null;
+  /** the grid alone: the host draws the legend and the note (the audit report) */
+  bare?: boolean;
+  /** how a row's day is written */
+  dayLabel?: (ms: number) => string;
+  /** the rows' header */
+  leadLabel?: string;
+  /** weekend days, `getDay()` numbers; else the viewer's own */
+  weekend?: readonly number[];
 }
 
 /** Line: the users first seen in the window, the share back each day after
     their own first visit. Cohorts: the users active on each day of the window,
     one row a day, the share back on each later date; weekends are a faint
     hatch there. A day that has not happened is not drawn. */
-function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
+function RetentionChart({
+  retention,
+  view,
+  inGrid,
+  onDrill,
+  selected,
+  bare,
+  dayLabel = weekdayName,
+  leadLabel,
+  weekend: hostWeekend,
+}: Props) {
   const { t } = useTranslation();
-  const { weekend } = useStore().userStore;
+  const { userStore } = useStore();
+  const weekend = hostWeekend ?? userStore.weekend;
   const first = retention.first;
   if (!first) {
     return (
@@ -97,7 +116,7 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
     <div
       className={`m-ret${inGrid ? ' is-compact' : ''}${onDrill ? '' : ' is-inert'}`}
     >
-      {view === 'cohorts' && hasWeekend && !inGrid ? (
+      {view === 'cohorts' && hasWeekend && !inGrid && !bare ? (
         <div className="m-ret__legend">
           <span>
             <i className="m-ret__hatch" aria-hidden="true" />
@@ -111,6 +130,8 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
           weekend={weekend}
           onDrill={onDrill}
           selected={selected}
+          dayLabel={dayLabel}
+          leadLabel={leadLabel ?? t('Active on')}
         />
       ) : (
         <Line
@@ -120,7 +141,7 @@ function RetentionChart({ retention, view, inGrid, onDrill, selected }: Props) {
           selected={selected}
         />
       )}
-      {inGrid ? null : (
+      {inGrid || bare ? null : (
         <p className="m-ret__note">
           {view === 'cohorts'
             ? t(
@@ -276,7 +297,13 @@ function Cohorts({
   weekend,
   onDrill,
   selected,
-}: Omit<Props, 'view' | 'inGrid'> & { weekend: readonly number[] }) {
+  dayLabel,
+  leadLabel,
+}: Pick<Props, 'retention' | 'onDrill' | 'selected'> & {
+  weekend: readonly number[];
+  dayLabel: (ms: number) => string;
+  leadLabel: string;
+}) {
   const { t } = useTranslation();
   const days = Array.from({ length: retention.days }, (_, i) => i + 1);
   // graded on the grid's own range: the extremes are read first
@@ -289,7 +316,7 @@ function Cohorts({
         <thead>
           <tr>
             <th scope="col" className="is-lead">
-              {t('Active on')}
+              {leadLabel}
             </th>
             <th scope="col" className="is-users">
               {t('Users')}
@@ -312,7 +339,7 @@ function Cohorts({
                     className={`m-ret__cell is-lead${selected === lead.key ? ' is-selected' : ''}`}
                     onClick={() => onDrill?.(lead)}
                   >
-                    {weekdayName(c.date)}
+                    {dayLabel(c.date)}
                   </button>
                 </th>
                 <td className="is-users">{c.users.toLocaleString()}</td>

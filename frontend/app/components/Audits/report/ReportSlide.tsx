@@ -13,6 +13,7 @@ import {
   Smartphone,
   TriangleAlert,
 } from 'lucide-react';
+import { DateTime } from 'luxon';
 import React, {
   Fragment,
   type ReactNode,
@@ -20,6 +21,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
+
+import CohortGrid from 'App/components/Charts/RetentionChart';
+import Retention, {
+  RetentionCohort,
+  addDays,
+  dayOf,
+  isWeekend,
+} from 'App/mstore/types/retention';
 
 import CountryFlagIcon from 'Shared/CountryFlagIcon';
 
@@ -695,6 +704,71 @@ function MatrixTable({ slide }: { slide: Extract<Slide, { kind: 'matrix' }> }) {
   );
 }
 
+type CohortSlide = Extract<Slide, { kind: 'cohorts' }>;
+
+/** A day as the report writes one: "Fri 13 Nov". */
+const reportDay = (ms: number) =>
+  DateTime.fromMillis(ms).setLocale('en-GB').toFormat('ccc d LLL');
+
+function retentionOf(slide: CohortSlide): Retention {
+  const r = new Retention();
+  r.cohorts = slide.rows.map((row) => {
+    const c = new RetentionCohort();
+    c.date = dayOf(row.date);
+    c.users = row.people;
+    c.back = [row.people, ...row.back];
+    return c;
+  });
+  r.start = r.cohorts[0]?.date ?? 0;
+  r.days = Math.max(...slide.rows.map((row) => row.back.length));
+  return r;
+}
+
+const hasWeekendCell = (slide: CohortSlide) =>
+  slide.rows.some((row) =>
+    row.back.some((_, i) =>
+      isWeekend(addDays(dayOf(row.date), i + 1), slide.weekend),
+    ),
+  );
+
+/** the slide body's room for the grid, header row included */
+const COHORTS_H = 540;
+
+/** The retention card's grid at slide size: up to a row a day of a 30-day
+ *  period, so rows and type shrink to fit the body. */
+function Cohorts({ slide }: { slide: CohortSlide }) {
+  const retention = retentionOf(slide);
+  const dense = slide.rows.length > 15 || retention.days > 14;
+  const gap = dense ? 2 : 4;
+  const head = dense ? 24 : 36;
+  const rh = Math.min(
+    60,
+    Math.floor((COHORTS_H - head) / slide.rows.length) - gap,
+  );
+  const fs = rh >= 48 ? 17 : rh >= 30 ? 15 : rh >= 22 ? 13 : 11;
+  const vars = {
+    '--rh': `${rh}px`,
+    '--hh': `${head}px`,
+    '--fs': `${fs}px`,
+    '--hfs': `${Math.min(14, fs)}px`,
+    '--gap': `${gap}px`,
+    '--lead': fs >= 15 ? '190px' : '140px',
+    '--users': fs >= 15 ? '110px' : '80px',
+  } as React.CSSProperties;
+  return (
+    <div className="m-rep-s__cohorts" style={vars}>
+      <CohortGrid
+        retention={retention}
+        view="cohorts"
+        bare
+        dayLabel={reportDay}
+        leadLabel="First seen"
+        weekend={slide.weekend}
+      />
+    </div>
+  );
+}
+
 function Unverified({ numbers }: { numbers?: string[] }) {
   if (!numbers?.length) return null;
   return (
@@ -777,6 +851,13 @@ export function ReportSlide({
     </span>
   ) : slide.kind === 'features' ? (
     <KindLegend />
+  ) : slide.kind === 'cohorts' && hasWeekendCell(slide) ? (
+    <span className="m-rep-s__legend is-top">
+      <span>
+        <b className="m-ret__hatch" aria-hidden="true" />
+        Weekend
+      </span>
+    </span>
   ) : slide.kind === 'vitals' ? (
     <span className="m-rep-s__legend is-top">
       {RATING_LABEL.map((l, i) => (
@@ -1050,21 +1131,28 @@ export function ReportSlide({
       return frame(
         <div className="m-rep-s__fwrap">
           <figure className="m-rep-s__chart">
-            <figcaption className="m-rep-s__ay">Unique users back</figcaption>
+            <figcaption className="m-rep-s__ay">
+              {slide.unit === 'returns' ? 'Unique users' : 'Unique users back'}
+            </figcaption>
             {slide.points.length > 1 ? (
               <RetentionChart points={slide.points} unit={slide.unit} />
             ) : (
               <p className="m-rep-s__empty">
-                The period is too short to show people coming back.
+                {slide.empty ??
+                  'The period is too short to show people coming back.'}
               </p>
             )}
             <figcaption className="m-rep-s__ax">
-              {slide.unit === 'week' ? 'Weeks' : 'Days'} after their first visit
+              {slide.unit === 'returns'
+                ? 'Other days they came back on'
+                : `${slide.unit === 'week' ? 'Weeks' : 'Days'} after their first visit`}
             </figcaption>
           </figure>
           <Facts facts={slide.facts} />
         </div>,
       );
+    case 'cohorts':
+      return frame(<Cohorts slide={slide} />);
     case 'notes':
       return frame(
         <ol className="m-rep-s__notes">
@@ -1085,6 +1173,7 @@ export function ReportSlide({
       return frame(
         <p className={`m-rep-s__message${slide.failed ? ' is-failed' : ''}`}>
           {slide.failed && <b>This part could not be built. </b>}
+          {slide.unavailable && <b>Not available for this period. </b>}
           {slide.text}
         </p>,
       );

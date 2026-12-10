@@ -295,7 +295,8 @@ export function RetentionChart({
   unit,
 }: {
   points: Array<{ k: number; pct: number }>;
-  unit: 'day' | 'week';
+  /** returns: k is the number of other days people came back on */
+  unit: 'day' | 'week' | 'returns';
 }) {
   const K = points.length;
   if (!K) return null;
@@ -305,7 +306,7 @@ export function RetentionChart({
   const B = 40;
   const T = 30;
   const R = 24;
-  const U = unit === 'week' ? 'Week' : 'Day';
+  const U = unit === 'week' ? 'Week ' : unit === 'day' ? 'Day ' : '';
   const ym = 100;
   const x = (i: number) =>
     K === 1 ? (L + W - R) / 2 : L + (i / (K - 1)) * (W - L - R);
@@ -317,7 +318,11 @@ export function RetentionChart({
     <svg
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={`Share of unique users back, by ${unit} after their first visit`}
+      aria-label={
+        unit === 'returns'
+          ? 'Share of unique users, by the other days they came back on'
+          : `Share of unique users back, by ${unit} after their first visit`
+      }
     >
       {ticks(ym).map((t) => (
         <g key={t}>
@@ -336,7 +341,7 @@ export function RetentionChart({
       {points.map((p, i) =>
         i % every === 0 ? (
           <text key={p.k} x={x(i)} y={H - B + 22} textAnchor="middle" {...AXIS}>
-            {U} {p.k}
+            {`${U}${p.k}`}
           </text>
         ) : null,
       )}

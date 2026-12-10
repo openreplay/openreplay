@@ -15,6 +15,7 @@ import type {
   ReportCompare,
   ReportMeta,
   ReportPeriod,
+  RetentionData,
   SectionKey,
   TopList,
   TopRow,
@@ -162,12 +163,28 @@ export type Slide =
     })
   | (SlideBase & {
       kind: 'retention';
-      unit: 'day' | 'week';
+      /** returns: point k is the people back on k other days, not a day */
+      unit: 'day' | 'week' | 'returns';
       points: Array<{ k: number; pct: number; users?: number; of?: number }>;
       facts: Fact[];
+      /** said in place of a line with fewer than two points */
+      empty?: string;
+    })
+  | (SlideBase & {
+      kind: 'cohorts';
+      /** the creator's weekend days, 0 Sunday to 6 Saturday */
+      weekend: number[];
+      /** `back[k - 1]`: back on day k itself, k up to the period's end */
+      rows: Array<{ date: string; people: number; back: number[] }>;
     })
   | (SlideBase & { kind: 'notes'; notes: Array<[title: string, text: string]> })
-  | (SlideBase & { kind: 'message'; text: string; failed?: boolean });
+  | (SlideBase & {
+      kind: 'message';
+      text: string;
+      failed?: boolean;
+      /** the period is too short for the section */
+      unavailable?: boolean;
+    });
 
 export interface DeckMeta {
   title: string;
@@ -191,6 +208,8 @@ export interface Deck {
 export const fmt = (n?: number | null) =>
   n == null ? '–' : Number(n).toLocaleString('en-US');
 export const pad2 = (n: number) => String(n).padStart(2, '0');
+const n1 = (v?: number | null) =>
+  v == null ? '–' : String(Math.round(v * 10) / 10);
 const pctT = (v?: number | null) =>
   v == null
     ? '–'
@@ -225,6 +244,26 @@ export function range(a?: string, b?: string): string {
   if (A.getUTCMonth() !== B.getUTCMonth()) return `${dayM(a)} – ${dayMY(b)}`;
   return `${A.getUTCDate()}–${dayMY(b)}`;
 }
+const addDay = (iso: string, n: number) =>
+  new Date(D(iso).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+/** The period in words: its days, or "the last 24 hours". */
+const pRange = (per: ReportPeriod) =>
+  per.kind === 'rolling'
+    ? `the last ${per.label || '24 hours'}`
+    : range(per.start, per.end);
+const cRange = (cmp: ReportCompare, per: ReportPeriod) =>
+  per.kind === 'rolling'
+    ? `the ${cmp.label?.replace(/^previous /, '') || per.label || '24 hours'} before`
+    : range(cmp.start, cmp.end);
+/** A KPI footer's note on its lines: hourly over the last 24 hours. */
+const linesRun = (per: ReportPeriod, unit?: 'hour' | 'day') =>
+  !per.start
+    ? ''
+    : ` ${(unit ?? per.seriesUnit) === 'hour' ? 'Hourly' : 'Daily'} lines run ${
+        per.kind === 'rolling'
+          ? `over ${pRange(per)}`
+          : `${dayM(per.start)} to ${dayM(per.end)}`
+      }.`;
 const monthY = (iso?: string) =>
   !iso
     ? ''
@@ -516,7 +555,7 @@ function pushMessage(
   title: string,
   text: string,
   foot?: string,
-  extra: Partial<SlideBase> & { failed?: boolean } = {},
+  extra: Partial<SlideBase> & { failed?: boolean; unavailable?: boolean } = {},
 ) {
   X.S.push({
     kind: 'message',
@@ -606,6 +645,38 @@ const listsOf = (lists: TopList[]) => {
   return L;
 };
 
+const WHO =
+  'Users are counted by unique user ID, or by browser when the app sets none.';
+
+/** "User retention by first day": a row per first-seen day of the period
+ *  (reports since 2026-12-02), drawn by the retention card's own grid. */
+function pushCohorts(X: Ctx, d: RetentionData) {
+  if (d.unit !== 'day') return;
+  const rows: Extract<Slide, { kind: 'cohorts' }>['rows'] = [];
+  for (const g of d.groups ?? []) {
+    const date =
+      g.date ?? (X.per.start ? addDay(X.per.start, g.off ?? 0) : null);
+    if (!date || !g.people) continue;
+    const back: number[] = [];
+    for (const c of g.cells ?? []) if (c.k) back[c.k - 1] = c.onDay ?? 0;
+    rows.push({
+      date,
+      people: g.people,
+      back: Array.from(back, (v) => v ?? 0),
+    });
+  }
+  if (!rows.some((r) => r.back.length)) return;
+  X.S.push({
+    kind: 'cohorts',
+    section: X.sec,
+    short: 'Retention by first day',
+    title: 'User retention by first day',
+    weekend: d.weekend ?? [6, 0],
+    rows,
+    foot: `Each row is the unique users first seen that day. Each cell is the share of them back that many days later. A darker cell is a higher share; a day past the end of the period is empty. ${WHO}`,
+  });
+}
+
 type Builder = (X: Ctx, s: AnalyticsSection) => void;
 
 const BUILDERS: Partial<Record<SectionKey, Builder>> = {
@@ -618,7 +689,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Traffic',
       title: 'Traffic and engagement',
       kpis: s.data.metrics.map((m) => kpiOf(m, X.cmp)),
-      foot: `Unique users: distinct user IDs the app set; sessions per user count sessions with a user ID.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}${gaps.length ? ` ${gaps.join(', ')} had no sessions in the comparison period, so totals such as sessions and users read high against it; rates and averages hardly move.` : ''}`,
+      foot: `Unique users: distinct user IDs the app set; sessions per user count sessions with a user ID.${linesRun(X.per, s.data.seriesUnit)}${gaps.length ? ` ${gaps.join(', ')} had no sessions in the comparison period, so totals such as sessions and users read high against it; rates and averages hardly move.` : ''}`,
     });
   },
   'web.tops': (X, s) => {
@@ -747,9 +818,21 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       d.source === 'feature map'
         ? 'A session uses a feature when it opens one of its pages, sends its event or clicks its control.'
         : 'No feature map for this project, so features are the main page areas and custom events.';
+    const whose =
+      d.mode === 'segment'
+        ? d.segments
+          ? `Shares of the ${fmt(d.sessions)} sessions in these segments, beside each segment’s own and all traffic’s.`
+          : 'Shares of the segment’s sessions, beside all traffic.'
+        : d.chosen
+          ? 'The columns are the segments chosen for this audit.'
+          : `The columns are the saved segments with the most sessions${d.minSessions ? `, ${fmt(d.minSessions)} or more each` : ''}.`;
     const foot = [
       cols.length
         ? `Each cell is the share of that column’s sessions that use the feature. Teal means ${d.mode === 'segment' ? 'a group uses it more than the whole segment' : 'a segment uses it more than all traffic'}, orange less.`
+        : '',
+      cols.length ? whose : '',
+      cols.some((c) => c.few) && d.minSessions
+        ? `Few: under ${fmt(d.minSessions)} sessions, read with care.`
         : '',
       source,
       leftOut(d.skipped),
@@ -788,7 +871,8 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       },
       ...cols.map((c) => ({
         label: c.label ?? '',
-        sub: `${fmt(c.sessions)} sessions`,
+        sub: `${fmt(c.sessions)} sessions${c.few ? ', few' : ''}`,
+        few: c.few,
       })),
     ];
     const parts = chunk(d.rows, 5);
@@ -824,7 +908,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Error rates',
       title: 'Error rates',
       kpis: s.data.metrics.map((m) => kpiOf(m, X.cmp)),
-      foot: `Rates are shares of all sessions in this report${X.cmp.available ? `, against ${range(X.cmp.start, X.cmp.end)}` : ''}.${X.per.start ? ` Daily lines run ${dayM(X.per.start)} to ${dayM(X.per.end)}.` : ''}`,
+      foot: `Rates are shares of all sessions in this report${X.cmp.available ? `, against ${cRange(X.cmp, X.per)}` : ''}.${linesRun(X.per, s.data.seriesUnit)}`,
     });
   },
   'errors.tops': (X, s) => {
@@ -968,7 +1052,7 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       };
     };
     const vs = X.cmp.available
-      ? ` Average and change are against ${range(X.cmp.start, X.cmp.end)}.`
+      ? ` Average and change are against ${cRange(X.cmp, X.per)}.`
       : '';
     (['desktop', 'mobile'] as const).forEach((dev) => {
       const loads = d.loads?.[dev] ?? 0;
@@ -1104,7 +1188,67 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
     const d = s.data;
     const U = d.unit === 'week' ? 'week' : 'day';
     const f = d.first?.all;
+    const a = d.active;
     const out: Fact[] = facts(d.facts);
+    const points = d.points.map((p) => ({
+      k: p.k ?? 0,
+      pct: p.pct ?? 0,
+      users: p.users,
+      of: p.of,
+    }));
+    if (a) {
+      // since 2026-12-07: everyone in the period, by the other days they came back on
+      if (!out.length && a.people) {
+        out.push(
+          [fmt(a.people), 'unique users in the period'],
+          [
+            pctT(a.rate),
+            `came back on at least one other day (${fmt(a.returned)} users)`,
+          ],
+        );
+        if (a.rate != null && f?.prev != null) {
+          const pts = Math.round((a.rate - f.prev) * 10) / 10;
+          out.push([
+            `${pts > 0 ? '+' : pts < 0 ? '−' : ''}${Math.abs(pts).toFixed(1)} pts`,
+            `against ${pctT(f.prev)} in the ${X.cmp.label || 'previous period'}`,
+          ]);
+        }
+        if (a.median != null)
+          out.push([
+            n1(a.median),
+            `median days active (average ${n1(a.average)})`,
+          ]);
+      }
+      const days = (a.buckets ?? [])
+        .filter((b) => b.label)
+        .map((b) => `${b.label} ${fmt(b.people)}`)
+        .join(', ');
+      X.S.push({
+        kind: 'retention',
+        section: X.sec,
+        short: 'Retention',
+        title: 'User retention',
+        unit: 'returns',
+        points,
+        facts: out,
+        empty: a.people
+          ? 'Nobody came back on another day in this period.'
+          : 'Nobody was seen in this period.',
+        foot: [
+          d.rule === 'on'
+            ? `Each point is the share of the ${fmt(a.people)} unique users in the period who came back on exactly that many other days.`
+            : `Each point is the share of the ${fmt(a.people)} unique users in the period who came back on that many other days or more; 0 is everyone, always 100%.`,
+          days
+            ? `Days with a session per user: ${days}${a.median != null ? `; median ${n1(a.median)}, average ${n1(a.average)}` : ''}.`
+            : '',
+          WHO,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      });
+      pushCohorts(X, d);
+      return;
+    }
     if (!out.length && f?.users) {
       out.push([
         pctT(f.rate),
@@ -1128,15 +1272,11 @@ const BUILDERS: Partial<Record<SectionKey, Builder>> = {
       short: 'Retention',
       title: 'User retention',
       unit: d.unit,
-      points: d.points.map((p) => ({
-        k: p.k ?? 0,
-        pct: p.pct ?? 0,
-        users: p.users,
-        of: p.of,
-      })),
+      points,
       facts: out,
       foot: `${line} Came back within ${d.days} days counts anyone back at least once.${f?.rate != null && f.prev != null ? ' Compared with the previous period.' : ''}`,
     });
+    pushCohorts(X, d);
   },
   'journeys.overview': (X, s) => {
     if (s.block !== 'journeyOverview' || !s.data?.text) return;
@@ -1342,7 +1482,11 @@ function deckMeta(R: Report, fallbackTitle: string): DeckMeta {
   return {
     title: M.title || M.auditName || fallbackTitle,
     month: monthY(per?.end ?? M.generatedAt),
-    period: per ? range(per.start, per.end) : M.periodLabel || '',
+    period: per
+      ? per.kind === 'rolling'
+        ? `Last ${per.label || '24 hours'}`
+        : range(per.start, per.end)
+      : M.periodLabel || '',
     organization: M.orgName || M.projectName || '',
     project: M.projectName || '',
     generated: stamp(M.generatedAt),
@@ -1431,7 +1575,7 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
         text: p.text,
       })),
       unverified: unverifiedOf(sum.unverified),
-      foot: `A summary of this report’s figures${per.start ? `, ${range(per.start, per.end)}` : ''}${cmp.available ? ` against ${range(cmp.start, cmp.end)}` : ''}.`,
+      foot: `A summary of this report’s figures${per.start ? `, ${pRange(per)}` : ''}${cmp.available ? ` against ${cRange(cmp, per)}` : ''}.`,
     });
   }
 
@@ -1448,10 +1592,9 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
           TITLES[s.key] ?? s.title,
           s.error || 'This part could not be built.',
           '',
-          {
-            failed: true,
-            ai: s.kind === 'ai',
-          },
+          s.unavailable
+            ? { unavailable: true, ai: s.kind === 'ai' }
+            : { failed: true, ai: s.kind === 'ai' },
         );
         continue;
       }
@@ -1468,7 +1611,7 @@ export function buildDeck(R: Report, fallbackTitle = 'Audit'): Deck {
         : 'every session';
   notes.push([
     'Scope',
-    `${M.title}: ${scope} in the project **${M.projectName ?? ''}**${per.start ? `, ${range(per.start, per.end)}` : ''}${cmp.available ? `, against ${range(cmp.start, cmp.end)}` : ''}.${M.createdBy ? ` Created by ${M.createdBy};` : ''} generated ${stamp(M.generatedAt)}.`,
+    `${M.title}: ${scope} in the project **${M.projectName ?? ''}**${per.start ? `, ${pRange(per)}` : ''}${cmp.available ? `, against ${cRange(cmp, per)}` : ''}.${M.createdBy ? ` Created by ${M.createdBy};` : ''} generated ${stamp(M.generatedAt)}.`,
   ]);
   if (per.note) notes.push(['A shorter period', per.note]);
   if (!cmp.available)

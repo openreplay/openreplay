@@ -291,7 +291,16 @@ export interface ReportPeriod {
   /** YYYY-MM-DD, whole UTC days; `end` is the last day. */
   start: string;
   end: string;
+  /** the exact window; `endAt` is exclusive */
+  startAt?: string;
+  endAt?: string;
   days: number;
+  /** "24 hours", "7 days" */
+  label?: string;
+  /** rolling: the last 24 hours */
+  kind?: 'rolling' | 'days' | 'custom';
+  /** the step of every `series` */
+  seriesUnit?: 'hour' | 'day';
   requestedDays?: number;
   clamped?: boolean;
   note?: string;
@@ -417,6 +426,7 @@ export interface Metric {
 export interface NumbersData {
   metrics: Metric[];
   of?: string;
+  seriesUnit?: 'hour' | 'day';
   notes?: Record<string, string>;
 }
 
@@ -510,8 +520,21 @@ export interface FeaturesData {
     /** Column key -> share of that column's sessions. */
     cells?: Record<string, number>;
   }>;
-  columns?: Array<{ key?: string; label?: string; sessions?: number }>;
+  columns?: Array<{
+    key?: string;
+    label?: string;
+    sessions?: number;
+    /** under `minSessions` sessions: read with care */
+    few?: boolean;
+  }>;
   facts?: Fact[];
+  /** full mode: the columns are the audit's own segments, else the shared
+   *  saved segments with the most sessions */
+  chosen?: boolean;
+  /** segment mode: how many segment columns there are */
+  segments?: number;
+  /** segment mode: the sessions in scope */
+  sessions?: number;
   skipped?: string;
   minSessions?: number;
   tooSmall?: number;
@@ -614,13 +637,56 @@ export interface RetentionFirst {
   prev?: number | null;
 }
 
+/** People first seen on one day of the period; `cells[]` each later day
+ *  inside the period for all of them. */
+export interface RetentionGroup {
+  off?: number;
+  date?: string | null;
+  weekend?: boolean;
+  people?: number;
+  cells?: Array<{
+    k?: number;
+    date?: string | null;
+    weekend?: boolean;
+    /** back on day k or a later one */
+    users?: number;
+    pct?: number;
+    /** back on day k itself */
+    onDay?: number;
+    onDayPct?: number;
+  }>;
+}
+
 export interface RetentionData {
   unit: 'day' | 'week';
   days: number;
   users?: number;
+  /** since 2026-12-07: point k counts the people back on k or more other
+   *  days (`after`) or on exactly k (`on`) */
+  rule?: 'after' | 'on';
   points: RetentionPoint[];
-  /** the people the curve follows; absent in reports before 2026-12-02 */
+  /** since 2026-12-07, with `rule` */
+  active?: {
+    people?: number;
+    returned?: number;
+    rate?: number | null;
+    median?: number | null;
+    average?: number | null;
+    /** people by days with a session: 1, 2–3, 4–7, 8–14, 15+ */
+    buckets?: Array<{
+      label?: string;
+      from?: number;
+      to?: number | null;
+      people?: number;
+      pct?: number;
+    }>;
+  };
+  /** 2026-12-02 to 2026-12-07: the people the curve follows */
   followed?: { people?: number; days?: number };
+  /** since 2026-12-02 */
+  groups?: RetentionGroup[];
+  /** the creator's weekend days, 0 Sunday to 6 Saturday; since 2026-12-04 */
+  weekend?: number[];
   devices?: { desktop?: RetentionPoint[]; mobile?: RetentionPoint[] };
   first: {
     all?: RetentionFirst | null;
@@ -714,6 +780,8 @@ interface SectionBase<B extends string, D> {
   aiCalls?: number;
   /** Set (with `data: null`) when the section could not be built. */
   error?: string;
+  /** with `error`: the period is too short for the section */
+  unavailable?: boolean;
   insight?: Insight | null;
   data: D | null;
 }

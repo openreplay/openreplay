@@ -1756,3 +1756,38 @@
 .m-rep__notice button {
   margin-top: 8px;
 }
+
+/* User retention by first day: the retention card's grid (`m-ret`) at slide
+   size. Only sizes change; `Cohorts` sets them from the row count. */
+.m-rep-s__cohorts .m-ret__scroll {
+  overflow: visible;
+}
+.m-rep-s__cohorts .m-ret__grid-table {
+  min-width: 0;
+  font-size: var(--fs);
+  border-spacing: var(--gap);
+}
+.m-rep-s__cohorts .m-ret__grid-table th,
+.m-rep-s__cohorts .m-ret__grid-table td,
+.m-rep-s__cohorts .m-ret__cell {
+  height: var(--rh);
+  border-radius: calc(var(--rh) / 8);
+}
+.m-rep-s__cohorts .m-ret__grid-table thead th {
+  height: var(--hh);
+  font-size: var(--hfs);
+}
+.m-rep-s__cohorts .m-ret__grid-table .is-lead {
+  width: var(--lead);
+}
+.m-rep-s__cohorts .m-ret__grid-table .is-users {
+  width: var(--users);
+  padding-right: 1.4em;
+}
+.m-rep-s__cohorts .m-ret__cell.is-lead {
+  padding: 0 0.5em;
+}
+.m-rep-s__legend.is-top b.m-ret__hatch {
+  width: 16px;
+  height: 16px;
+}
