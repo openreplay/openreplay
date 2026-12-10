@@ -6,7 +6,10 @@ Openreplay React-native connector for mobile applications.
 
 ```sh
 npm install @openreplay/react-native
+cd ios && pod install
 ```
+
+Needs React Native 0.75+: on iOS, `pod install` adds the OpenReplay iOS SDK as a Swift package.
 
 Please see [the documentation](https://docs.openreplay.com/en/rn-sdk/) for more information about usage.
 

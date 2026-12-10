@@ -11,11 +11,11 @@ npm i @openreplay/react-native
 
 The package ships native code (an iOS pod and an Android library), so it is autolinked and the app must be rebuilt:
 
-- **iOS**: `cd ios && pod install`, then rebuild. The pod needs iOS 16.0+ (`platform :ios, '16.0'` or higher in the Podfile) and pulls in the `Openreplay` iOS SDK.
+- **iOS**: `cd ios && pod install`, then rebuild. The pod needs iOS 16.0+ (`platform :ios, '16.0'` or higher in the Podfile). It adds the OpenReplay iOS SDK (`github.com/openreplay/ios-tracker`) to the Pods project as a Swift package, so the Podfile's `post_install` must call `react_native_post_install` (the React Native and Expo templates do). If Xcode is open, reopen the workspace after `pod install`.
 - **Android**: rebuild. The library pulls `com.github.openreplay:android-tracker` from JitPack.
 - **Expo**: Expo Go cannot load it. Use a development build: `npx expo prebuild`, or `npx expo run:ios` / `npx expo run:android`. Autolinking registers the package. The bundled config plugin (`app.plugin.js`) only edits a Java `MainApplication` that contains `return packages;`; current Expo templates are Kotlin, where it changes nothing, so don't add it to `app.json` unless the package is not linked.
 
-Peer dependencies are `react` and `react-native` (any version). Both architectures work: the module is loaded through `TurboModuleRegistry` with a `NativeModules` fallback, and the views are legacy view managers that the new architecture mounts through its interop layer.
+Peer dependencies are `react` and `react-native` 0.75+ (the version that can add Swift packages to the Pods project). Both architectures work: the module is loaded through `TurboModuleRegistry` with a `NativeModules` fallback, and the views are legacy view managers that the new architecture mounts through its interop layer.
 
 ## 2. Start
 
@@ -224,7 +224,7 @@ analytics.reset(); // on logout
 - Properties are sent as JSON: dates become ISO strings, `undefined` and functions are left out. Keys the web SDK fills itself (`os`, `platform`, `user_id`, `timezone`, ...) are dropped from event and super properties.
 - The web tracker's method names work too: `events.setProperty`, `events.setPropertiesOnce`, `events.unsetProperties`, `people.setProperties`, `people.setPropertiesOnce`.
 - `tracker.event()` stays a replay event (shown in the session); use `analytics.track()` for product analytics.
-- Needs iOS SDK 1.0.27+ and Android SDK v1.1.18+ (pulled in by this package). After updating the package, rebuild the app: with an older native build the calls only log a warning.
+- Needs iOS SDK 1.0.28+ and Android SDK v1.1.18+ (pulled in by this package). After updating the package, rebuild the app: with an older native build the calls only log a warning.
 
 ## 8. Verify
 
@@ -239,6 +239,8 @@ analytics.reset(); // on logout
 - `The package '@openreplay/react-native' doesn't seem to be linked` (thrown when rendering `ORTouchTrackingView` / `ORTrackedInput` / `ORSanitizedView` / `ORTrackedView`): run `pod install`, rebuild the app, and don't use Expo Go.
 - Gradle can't resolve `com.github.openreplay:android-tracker`: add `maven { url "https://jitpack.io" }` to the app's repositories (`settings.gradle` `dependencyResolutionManagement`, or `allprojects` in the root `build.gradle`).
 - iOS `pod install` fails on the deployment target: raise `platform :ios` to `'16.0'` or higher.
+- iOS `pod install` fails with `needs React Native 0.75 or newer`: the iOS SDK is a Swift package, and only React Native 0.75+ can add one to the Pods project.
+- iOS build fails with `No such module 'OpenReplay'`: run `pod install` again and reopen the workspace; check that the Podfile's `post_install` calls `react_native_post_install`.
 - `startSession` rejects with `NO_ACTIVITY` (Android): it ran before an Activity existed; move it into the root component's `useEffect`.
 - No sessions from Android devices: `wifiOnly` defaults to `true`.
 - No Android logs in replays: `logs` defaults to `false` on Android.

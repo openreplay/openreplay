@@ -83,7 +83,7 @@
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "*"
+    "react-native": ">=0.75.0"
   },
   "workspaces": [
     "example"

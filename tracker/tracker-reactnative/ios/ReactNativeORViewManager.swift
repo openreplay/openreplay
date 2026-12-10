@@ -1,4 +1,4 @@
-import Openreplay
+import OpenReplay
 import React
 
 @objc(RnTrackerViewManager)
