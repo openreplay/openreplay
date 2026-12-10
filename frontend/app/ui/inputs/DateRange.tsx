@@ -140,13 +140,22 @@ export function DateRange({
     setDraft(null);
   };
 
-  /** false when the ends would be inverted */
+  /** the last day a range starting at `start` may end on, with maxDays */
+  const capOf = (start: number) =>
+    inZone(start, zone).startOf('day').plus({ days: maxDays }).toMillis();
+
+  /** false when the ends would be inverted, or further apart than maxDays */
   const commit = (next: Ends) => {
     if (next.from == null || next.to == null) {
       setDraft(next);
       return true;
     }
     if (next.from > next.to) return false;
+    if (
+      maxDays != null &&
+      inZone(next.to, zone).startOf('day').toMillis() > capOf(next.from)
+    )
+      return false;
     setDraft(null);
     onChange(
       Period({ rangeName: CUSTOM_RANGE, start: next.from, end: next.to }),
@@ -182,12 +191,7 @@ export function DateRange({
       : t(options.find((o) => o.value === rangeName)?.label ?? rangeName);
 
   const capEnd =
-    maxDays != null && shown.from != null
-      ? inZone(shown.from, zone)
-          .startOf('day')
-          .plus({ days: maxDays })
-          .toMillis()
-      : null;
+    maxDays != null && shown.from != null ? capOf(shown.from) : null;
 
   const onType = (end: End, value: string) => {
     setText((d) => ({ ...d, [end]: value }));
@@ -200,7 +204,6 @@ export function DateRange({
     const ok =
       !!day?.isValid &&
       day.toMillis() <= Date.now() &&
-      !(end === 'to' && capEnd != null && day.toMillis() > capEnd) &&
       commit({ ...shown, [end]: endAt(day, end) });
     setBad((b) => ({ ...b, [end]: ok ? undefined : 'day' }));
   };
