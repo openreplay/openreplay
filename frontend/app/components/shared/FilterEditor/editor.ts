@@ -5,6 +5,7 @@ import { applyPatch, storeFilterFor, viewOf } from './catalogue';
 import type {
   CatalogueEntry,
   EventsOrder,
+  FilterActions,
   FilterEditor,
   FilterTarget,
 } from './types';
@@ -128,4 +129,15 @@ export function buildFilterEditor(
     onEventsOrder: (order: EventsOrder) => target.setEventsOrder(order),
     onClear: () => target.clear(),
   };
+}
+
+/** A Clear per section, for a host that draws one on each head. */
+export function sectionClears(
+  target: FilterTarget,
+): Pick<FilterActions, 'onClearEvents' | 'onClearProperties'> {
+  const drop = (events: boolean) => () => {
+    for (let i = target.filters.length - 1; i >= 0; i--)
+      if (!!target.filters[i].isEvent === events) target.remove(i);
+  };
+  return { onClearEvents: drop(true), onClearProperties: drop(false) };
 }

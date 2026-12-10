@@ -76,6 +76,9 @@ export interface FilterActions {
   onTogglePropertyOrder: (eventKey: string) => void;
   onEventsOrder: (order: EventsOrder) => void;
   onClear: () => void;
+  /** given both, the events and the group properties each get their own Clear */
+  onClearEvents?: () => void;
+  onClearProperties?: () => void;
 }
 
 export type FilterEditor = FilterRules & FilterActions;

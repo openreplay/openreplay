@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import {
   FilterBar,
   buildFilterEditor,
+  sectionClears,
   seriesTarget,
   useCatalogue,
 } from 'Shared/FilterEditor';
@@ -29,6 +30,7 @@ interface Props {
   lead?: string;
   /** more than one series: each can fold */
   many?: boolean;
+  autoOpen?: boolean;
 }
 
 /** One series of a card: its name, and the events and filters it counts. */
@@ -47,6 +49,7 @@ function FilterSeries({
   seriesNames = [],
   lead,
   many = false,
+  autoOpen,
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -62,7 +65,8 @@ function FilterSeries({
         !skip.has(e.category) && (!e.isEvent || (!removeEvents && !eventsFull)),
     );
   }, [all, excludeCategory, removeEvents, eventsFull]);
-  const editor = buildFilterEditor(seriesTarget(series.filter, observeChanges));
+  const target = seriesTarget(series.filter, observeChanges);
+  const editor = { ...buildFilterEditor(target), ...sectionClears(target) };
   const open = hideHeader || !many || !collapseState;
   const [name, setName] = React.useState(series.name);
   React.useEffect(() => setName(series.name), [series.name]);
@@ -126,7 +130,9 @@ function FilterSeries({
               if (e.key === 'Escape') setName(series.name);
             }}
           />
-          {count ? <span className="m-defs__series-count">{count}</span> : null}
+          {count && !open ? (
+            <span className="m-defs__series-count">{count}</span>
+          ) : null}
           {canDelete ? (
             <IconButton
               icon={<X size={12} />}
@@ -147,6 +153,7 @@ function FilterSeries({
             entries={entries}
             lead={lead}
             orderLocked={excludeEventOrder}
+            autoOpen={autoOpen}
           />
         </div>
       ) : null}

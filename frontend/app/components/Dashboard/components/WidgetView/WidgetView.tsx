@@ -22,8 +22,10 @@ import { Modal } from '@/ui/overlays/modal';
 import { useToast } from '@/ui/overlays/toast';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { FilterKey } from 'Types/filter/filterType';
+import type { TFunction } from 'i18next';
 import {
   Bell,
+  ChevronDown,
   Grid2x2Plus,
   Link2,
   MoreHorizontal,
@@ -31,6 +33,7 @@ import {
   PanelRight,
   PanelTop,
   Pencil,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
@@ -38,6 +41,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  ERRORS,
   FEATURE_USAGE,
   FUNNEL,
   HEATMAP,
@@ -56,7 +60,12 @@ import { useHistory, useLeaveGuard, useLocation } from 'App/routing';
 import { mobileScreen } from 'App/utils/isMobile';
 import AlertFormModal from 'Components/Alerts/AlertFormModal/AlertFormModal';
 import { CARD_LIST, type CardType } from 'Components/Dashboard/cardPresets';
-import WidgetFormNew from 'Components/Dashboard/components/WidgetForm/WidgetFormNew';
+import { getBreakdownDisplayName } from 'Components/Dashboard/components/BreakdownFilter/breakdownDimensions';
+import WidgetFormNew, {
+  checkIsSingleSeries,
+  seriesLead,
+  supportsBreakdown,
+} from 'Components/Dashboard/components/WidgetForm/WidgetFormNew';
 import { renderClickmapThumbnail } from 'Components/Dashboard/components/WidgetForm/renderMap';
 import { useModal } from 'Components/ModalContext';
 
@@ -89,6 +98,23 @@ function readLayout(): Layout {
   return 'left';
 }
 
+/** "Starts at /pricing": the journey's step, once one is named. */
+function journeyStart(t: TFunction, widget: Widget) {
+  const p = widget.startPoint;
+  const step = !p
+    ? undefined
+    : p.autoCaptured
+      ? [
+          ...(p.value ?? []),
+          ...(p.filters ?? []).flatMap((f) => f.value ?? []),
+        ].find(Boolean)
+      : p.displayName || p.name;
+  if (!step) return null;
+  return widget.startType === 'end'
+    ? t('Ends at {{step}}', { step })
+    : t('Starts at {{step}}', { step });
+}
+
 function WidgetView({
   match: {
     params: { siteId, dashboardId, metricId },
@@ -97,6 +123,9 @@ function WidgetView({
   const { t } = useTranslation();
   const phone = useViewport() === 'phone';
   const [layout, setLayoutState] = useState<Layout>(readLayout);
+  // on top, the definition folds to one row
+  const [unfolded, setUnfolded] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -246,6 +275,13 @@ function WidgetView({
   // a drill carried here and never drawn does not wait for a later visit
   useEffect(() => () => dashboardStore.dropCarriedDrill(), []);
 
+  // the folded Add opens the picker once: a later remount must not reopen it
+  useEffect(() => {
+    if (!asking) return undefined;
+    const id = requestAnimationFrame(() => setAsking(false));
+    return () => cancelAnimationFrame(id);
+  }, [asking]);
+
   useEffect(() => {
     if (metricId && metricId !== 'create') {
       metricStore.fetch(metricId, dashboardStore.period).catch((e) => {
@@ -385,6 +421,85 @@ function WidgetView({
       RETENTION,
       FEATURE_USAGE,
     ].includes(widget.metricType);
+
+  const top = layout === 'top';
+  const isJourney = widget.metricType === USER_PATH;
+  const editable = !isJourney && widget.metricType !== ERRORS;
+  const shown = widget.series.slice(
+    0,
+    checkIsSingleSeries(widget) ? 1 : undefined,
+  );
+  const rules = shown.flatMap((s) => s.filter.filters);
+  const events = rules.filter((f) => f.isEvent).length;
+  const properties = rules.length - events;
+  const blank = rules.length === 0;
+  const breakdowns = supportsBreakdown(widget) ? widget.breakdowns : [];
+  // what Clear all stands for: each series' events, its group properties, the breakdown
+  const sections = editable
+    ? shown.reduce(
+        (n, s) =>
+          n +
+          Number(s.filter.filters.some((f) => f.isEvent)) +
+          Number(s.filter.filters.some((f) => !f.isEvent)),
+        0,
+      ) + Number(breakdowns.length > 0)
+    : 0;
+  const asks = top && !unfolded && blank && editable;
+  const clears = sections > 1 || (sections === 1 && top && !unfolded);
+  const filtersCount =
+    properties === 1
+      ? t('1 filter')
+      : t('{{n}} filters', { n: properties, count: properties });
+  const summary = isJourney
+    ? [
+        journeyStart(t, widget),
+        widget.excludes.length > 0 &&
+          t('{{n}} left out', {
+            n: widget.excludes.length,
+            count: widget.excludes.length,
+          }),
+        properties > 0 && filtersCount,
+      ]
+    : editable && !blank
+      ? [
+          shown.length > 1 &&
+            t('{{n}} series', { n: shown.length, count: shown.length }),
+          events === 1
+            ? t('1 event')
+            : t('{{n}} events', { n: events, count: events }),
+          filtersCount,
+          breakdowns.length === 1 &&
+            t('by {{name}}', {
+              name: getBreakdownDisplayName(
+                breakdowns[0],
+                filterStore.getCurrentProjectFilters(),
+              ).toLowerCase(),
+            }),
+          breakdowns.length > 1 &&
+            t('by {{n}} properties', {
+              n: breakdowns.length,
+              count: breakdowns.length,
+            }),
+        ]
+      : [];
+  const summaryText = summary.filter(Boolean).join(' · ');
+  const fold = () => setUnfolded((v) => !v);
+  const chevron = (
+    <ChevronDown
+      size={14}
+      className={`m-cardp__fold-chev${unfolded ? ' is-open' : ''}`}
+      aria-hidden="true"
+    />
+  );
+  const clearButton = (
+    <Button
+      variant="subtle"
+      className="m-cardp__fold-add"
+      onClick={() => widget.clearDefinition()}
+    >
+      {sections > 1 ? t('Clear all') : t('Clear')}
+    </Button>
+  );
 
   const back = {
     label: dashboardName || t('Cards'),
@@ -538,9 +653,74 @@ function WidgetView({
           <div className="m-cardp__side">
             <PagePanel
               spills
-              head={<span className="m-pa__head-title">{t('Definition')}</span>}
+              head={
+                top ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`m-cardp__fold${asks ? ' is-ask' : ''}`}
+                      aria-expanded={unfolded}
+                      onClick={fold}
+                    >
+                      <span className="m-pa__head-title">
+                        {t('Definition')}
+                      </span>
+                      {summaryText ? (
+                        <span className="m-cardp__fold-sum">{summaryText}</span>
+                      ) : null}
+                      {asks || clears ? null : chevron}
+                    </button>
+                    {asks ? (
+                      <>
+                        <Button
+                          variant="subtle"
+                          className="m-cardp__fold-add"
+                          onClick={() => {
+                            setAsking(true);
+                            setUnfolded(true);
+                          }}
+                        >
+                          <Plus size={13} />
+                          {seriesLead(t, widget.metricType)}
+                        </Button>
+                        <button
+                          type="button"
+                          className="m-cardp__fold m-cardp__fold--rest"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          onClick={fold}
+                        />
+                      </>
+                    ) : null}
+                    {clears ? clearButton : null}
+                    {asks || clears ? (
+                      <button
+                        type="button"
+                        className="m-cardp__fold m-cardp__fold--rest is-end"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        onClick={fold}
+                      >
+                        {chevron}
+                      </button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <span className="m-pa__head-title">{t('Definition')}</span>
+                    {clears ? (
+                      <span className="m-cardp__head-end">{clearButton}</span>
+                    ) : null}
+                  </>
+                )
+              }
             >
-              <WidgetFormNew layout={LEGACY_LAYOUT[layout]} />
+              {top && !unfolded ? null : (
+                <WidgetFormNew
+                  layout={LEGACY_LAYOUT[layout]}
+                  autoOpen={asking}
+                />
+              )}
             </PagePanel>
           </div>
           <WidgetPreview name={widget.name} isEditing={expanded} />

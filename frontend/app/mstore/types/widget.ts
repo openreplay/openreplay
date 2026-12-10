@@ -232,6 +232,17 @@ export default class Widget {
     this.hasChanged = true;
   }
 
+  clearBreakdowns() {
+    this.breakdowns = [];
+    this.hasChanged = true;
+  }
+
+  /** every series kept, empty; the breakdown goes too */
+  clearDefinition() {
+    this.series.forEach((s) => s.filter.updateKey('filters', []));
+    this.clearBreakdowns();
+  }
+
   moveBreakdown(fromIndex: number, toIndex: number) {
     const next = [...this.breakdowns];
     const [moved] = next.splice(fromIndex, 1);
