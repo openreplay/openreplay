@@ -48,7 +48,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false)}}
+	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, privateAllowlist{})}}
 	_, err := client.Get(srv.URL)
 	assertBlocked(t, err)
 
@@ -58,7 +58,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	_, err = client.Get("http://localhost:" + port + "/")
 	assertBlocked(t, err)
 
-	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true)}}
+	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true, privateAllowlist{})}}
 	res, err := client.Get(srv.URL)
 	if err != nil {
 		t.Fatalf("allowPrivate dial failed: %v", err)
@@ -78,7 +78,7 @@ func TestGuardedDialerBlocksRedirectTarget(t *testing.T) {
 			first = false
 			return (&net.Dialer{}).DialContext(ctx, network, addr)
 		}
-		return guardedDialer(false)(ctx, network, addr)
+		return guardedDialer(false, privateAllowlist{})(ctx, network, addr)
 	}}
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, internal.URL, http.StatusFound)
@@ -153,7 +153,7 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := guardedDialer(false)(ctx, "tcp", "mixed.example:80")
+	_, err := guardedDialer(false, privateAllowlist{})(ctx, "tcp", "mixed.example:80")
 	var blocked *blockedAddrError
 	if err == nil || errors.As(err, &blocked) {
 		t.Fatalf("dial error of the allowed address must surface, got %v", err)
@@ -162,7 +162,7 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	lookupIPAddr = func(_ context.Context, _ string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("10.0.0.1")}, {IP: net.ParseIP("127.0.0.1")}}, nil
 	}
-	_, err = guardedDialer(false)(ctx, "tcp", "internal.example:80")
+	_, err = guardedDialer(false, privateAllowlist{})(ctx, "tcp", "internal.example:80")
 	assertBlocked(t, err)
 }
 
@@ -216,7 +216,7 @@ func TestGuardedDialerBoundsWholeDial(t *testing.T) {
 		return nil, errors.New("no such host")
 	}
 	latest := time.Now().Add(dialTimeout)
-	if _, err := guardedDialer(false)(context.Background(), "tcp", "many.example:80"); err == nil {
+	if _, err := guardedDialer(false, privateAllowlist{})(context.Background(), "tcp", "many.example:80"); err == nil {
 		t.Fatal("expected the lookup error")
 	}
 	if !bounded || deadline.After(latest.Add(time.Second)) {

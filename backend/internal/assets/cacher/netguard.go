@@ -105,7 +105,7 @@ const (
 	minAddrDialTimeout = 2 * time.Second
 )
 
-func guardedDialer(allowPrivate bool) dialFunc {
+func guardedDialer(allowPrivate bool, allowlist privateAllowlist) dialFunc {
 	dialer := &net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: 30 * time.Second,
@@ -124,7 +124,9 @@ func guardedDialer(allowPrivate bool) dialFunc {
 		if err != nil {
 			return nil, err
 		}
-		ips = slices.DeleteFunc(ips, func(ip net.IPAddr) bool { return isBlockedIP(ip.IP) })
+		ips = slices.DeleteFunc(ips, func(ip net.IPAddr) bool {
+			return isBlockedIP(ip.IP) && !allowlist.permits(host, ip.IP)
+		})
 		deadline, _ := ctx.Deadline()
 		var lastErr error = &blockedAddrError{addr: addr}
 		for i, ip := range ips {
