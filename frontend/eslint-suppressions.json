@@ -145,11 +145,6 @@
       "count": 1
     }
   },
-  "app/components/Funnels/FunnelWidget/FunnelWidget.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "app/components/Header/HealthStatus/HealthReport.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1

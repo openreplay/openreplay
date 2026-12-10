@@ -479,6 +479,67 @@
   flex-direction: column;
   gap: var(--m-space-4);
   padding: var(--m-space-4) var(--m-space-5);
+  /* the skipped reds are the border red mixed opaque on the page's ground,
+     so the track's blue never shows through them */
+  --m-fn-ink: color-mix(
+    in srgb,
+    var(--m-content-danger) 72%,
+    var(--m-content-secondary)
+  );
+  --m-fn-skip-quiet: color-mix(
+    in srgb,
+    var(--m-border-danger) 8%,
+    var(--m-surface-default)
+  );
+  --m-fn-skip: color-mix(
+    in srgb,
+    var(--m-border-danger) 16%,
+    var(--m-surface-default)
+  );
+  --m-fn-skip-hot: color-mix(
+    in srgb,
+    var(--m-border-danger) 34%,
+    var(--m-surface-default)
+  );
+  --m-fn-up: color-mix(
+    in srgb,
+    var(--m-content-success) 16%,
+    var(--m-surface-default)
+  );
+  --m-fn-cmp: color-mix(
+    in srgb,
+    var(--m-chart-1) 40%,
+    var(--m-surface-default)
+  );
+  --m-fn-rest:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--m-surface-default) 75%, transparent) 0 1px,
+      transparent 1px 6px
+    ),
+    color-mix(in oklab, var(--m-chart-1) 11%, transparent);
+}
+:root.dark .m-fn {
+  --m-fn-skip-quiet: color-mix(
+    in srgb,
+    var(--m-border-danger) 13%,
+    var(--m-surface-default)
+  );
+  --m-fn-skip: color-mix(
+    in srgb,
+    var(--m-border-danger) 26%,
+    var(--m-surface-default)
+  );
+  --m-fn-skip-hot: color-mix(
+    in srgb,
+    var(--m-border-danger) 44%,
+    var(--m-surface-default)
+  );
+  --m-fn-up: color-mix(
+    in srgb,
+    var(--m-content-success) 18%,
+    var(--m-surface-default)
+  );
 }
 .m-fn__stages {
   display: flex;
@@ -525,6 +586,14 @@
   font-size: var(--m-text-sm);
   color: var(--m-content-primary);
 }
+/* the step's name is its button; the row around it takes the click */
+.m-fn__hit {
+  text-align: left;
+  cursor: pointer;
+}
+.m-fn__hit:focus-visible {
+  outline: none;
+}
 .m-fn__figs {
   flex: none;
   display: inline-flex;
@@ -537,28 +606,54 @@
   color: var(--m-content-primary);
   font-weight: var(--m-weight-medium);
 }
-.m-fn__pct,
-.m-fn__drop {
+.m-fn__pct {
   color: var(--m-content-muted);
+}
+.m-fn__drop {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  margin: -2px calc(var(--m-space-2) * -1) -2px 0;
+  padding: 2px var(--m-space-2);
+  border-radius: var(--m-radius-control);
+  color: var(--m-fn-ink);
+  white-space: nowrap;
+  transition: color var(--m-duration-fast) var(--m-ease-out);
+}
+.m-fn__drop > svg {
+  align-self: center;
+}
+button.m-fn__drop {
+  cursor: pointer;
+}
+button.m-fn__drop:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+}
+.m-fn__stage:is(.is-hot, .is-skipped) .m-fn__drop {
+  color: var(--m-content-danger);
 }
 .m-fn__bars {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
-.m-fn__stage-btn:focus-visible {
+.m-fn__stage-btn:has(.m-fn__hit:focus-visible) {
   outline: 2px solid var(--m-focus-ring);
   outline-offset: -2px;
 }
-/* the bar's own hue, translucent, as .m-top__bar */
+/* the rest of the track is striped: neither data nor skipped */
 .m-fn__track {
+  position: relative;
+  isolation: isolate;
   display: flex;
   height: 20px;
   border-radius: var(--m-radius-control);
-  background: color-mix(in oklab, var(--m-chart-1) 14%, transparent);
+  background: var(--m-fn-rest);
   overflow: hidden;
 }
 .m-fn__fill {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -567,16 +662,52 @@
   border-radius: 0 var(--m-radius-control) var(--m-radius-control) 0;
   background: var(--m-chart-1);
 }
-.m-fn__skip {
-  flex: 1;
-  min-width: 0;
+.m-fn__fill,
+.m-fn__ghost-fill,
+.m-fn__label,
+.m-fn__count {
+  transition:
+    background var(--m-duration-fast) var(--m-ease-out),
+    color var(--m-duration-fast) var(--m-ease-out);
 }
-.m-fn:not(.is-inert) .m-fn__skip:hover {
-  background: repeating-linear-gradient(
-    135deg,
-    var(--m-status-danger-bg) 0 5px,
-    transparent 0 8px
-  );
+/* what the step before had and this one lost: drawn from the bar's start
+   under the opaque fill, so the fill's rounded end shows red, not a notch */
+.m-fn__skip,
+.m-fn__ghost-skip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 0 var(--m-radius-control) var(--m-radius-control) 0;
+  background: var(--m-fn-skip);
+  transition: background var(--m-duration-fast) var(--m-ease-out);
+}
+.m-fn:not(.is-inert) :is(.m-fn__skip, .m-fn__ghost-skip) {
+  cursor: pointer;
+}
+.m-fn__stage:is(.is-hot, .is-skipped) :is(.m-fn__skip, .m-fn__ghost-skip) {
+  background: var(--m-fn-skip-hot);
+}
+/* compared, the bars print their skipped numbers on the one hovered or chosen */
+:is(.m-fn__skip, .m-fn__ghost-skip) > span {
+  padding-inline: var(--m-space-2);
+  font-size: 0.5625rem;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--m-fn-ink);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--m-duration-fast) var(--m-ease-out);
+}
+.m-fn__stage:is(.is-hot, .is-skipped)
+  :is(.m-fn__skip, .m-fn__ghost-skip)
+  > span {
+  opacity: 1;
 }
 .m-fn__inside {
   font-size: var(--m-text-2xs);
@@ -584,20 +715,121 @@
   line-height: 1;
   color: var(--m-surface-default);
   font-variant-numeric: tabular-nums;
+  transition: opacity var(--m-duration-fast) var(--m-ease-out);
 }
+/* the compared period: a bar of its own, before the current one, quieter */
 .m-fn__ghost {
+  position: relative;
+  isolation: isolate;
   display: block;
-  height: 4px;
-  border-radius: var(--m-radius-full);
-  background: var(--m-surface-sunken);
+  order: -1;
+  height: 12px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-fn-rest);
   overflow: hidden;
 }
 .m-fn__ghost-fill {
-  display: block;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   height: 100%;
-  border-radius: var(--m-radius-full);
+  padding-right: var(--m-space-2);
+  border-radius: 0 var(--m-radius-control) var(--m-radius-control) 0;
+  background: var(--m-fn-cmp);
+}
+.m-fn__inside--prev {
+  color: var(--m-content-primary);
+}
+.m-fn.has-compare .m-fn__track {
+  height: 12px;
+}
+.m-fn.has-compare .m-fn__inside {
+  font-size: 0.5625rem;
+}
+/* compared, skipped judges nothing: it goes quiet so the change chips carry the colour */
+.m-fn.has-compare
+  .m-fn__stage:not(.is-hot, .is-skipped)
+  :is(.m-fn__skip, .m-fn__ghost-skip) {
+  background: var(--m-fn-skip-quiet);
+}
+.m-fn.has-compare .m-fn__stage:not(.is-hot, .is-skipped) .m-fn__drop {
+  color: color-mix(
+    in srgb,
+    var(--m-content-danger) 40%,
+    var(--m-content-muted)
+  );
+}
+.m-fn .m-cmp {
+  white-space: nowrap;
+}
+.m-fn .m-cmp.is-bad {
+  background: var(--m-fn-skip);
+  color: var(--m-fn-ink);
+}
+.m-fn .m-cmp.is-good {
+  background: var(--m-fn-up);
+  color: var(--m-content-success);
+}
+/* a choice: steps past it take a paler opaque bar (the red must show) and
+   grey words, back under the pointer; from a skipped part every other one
+   goes faint */
+.m-fn.has-focus
+  .m-fn__stage:not(.is-focused, .is-skipped, .is-hot)
+  :is(.m-fn__skip, .m-fn__ghost-skip),
+.m-fn.has-skip
+  .m-fn__stage:not(.is-skipped, .is-hot)
+  :is(.m-fn__skip, .m-fn__ghost-skip) {
+  background: var(--m-fn-skip-quiet);
+}
+.m-fn.has-focus .m-fn__stage:not(.is-focused, .is-skipped, .is-hot) .m-fn__drop,
+.m-fn.has-skip .m-fn__stage:not(.is-skipped, .is-hot) .m-fn__drop {
+  color: color-mix(
+    in srgb,
+    var(--m-content-danger) 35%,
+    var(--m-content-muted)
+  );
+}
+.m-fn.has-focus .m-fn__stage:not(.is-focused) .m-fn__fill {
+  background: color-mix(
+    in oklab,
+    var(--m-chart-1) 30%,
+    var(--m-surface-default)
+  );
+}
+.m-fn.has-focus .m-fn__stage:not(.is-focused) .m-fn__ghost-fill {
+  background: color-mix(in srgb, var(--m-fn-cmp) 32%, var(--m-surface-default));
+}
+.m-fn.has-focus .m-fn__stage:not(.is-focused) :is(.m-fn__label, .m-fn__count) {
+  color: var(--m-content-muted);
+}
+.m-fn.has-focus .m-fn__stage:not(.is-focused) .m-fn__inside {
+  opacity: 0;
+}
+.m-fn:not(.is-inert).has-focus
+  .m-fn__stage:not(.is-focused)
+  .m-fn__stage-btn:hover
+  .m-fn__fill {
   background: var(--m-chart-1);
-  opacity: 0.4;
+}
+.m-fn:not(.is-inert).has-focus
+  .m-fn__stage:not(.is-focused)
+  .m-fn__stage-btn:hover
+  .m-fn__ghost-fill {
+  background: var(--m-fn-cmp);
+}
+.m-fn:not(.is-inert).has-focus
+  .m-fn__stage:not(.is-focused)
+  .m-fn__stage-btn:hover
+  :is(.m-fn__label, .m-fn__count) {
+  color: var(--m-content-primary);
+}
+.m-fn:not(.is-inert).has-focus
+  .m-fn__stage:not(.is-focused)
+  .m-fn__stage-btn:hover
+  .m-fn__inside {
+  opacity: 1;
 }
 /* a tile's hidden steps: a row between the first and the last, as .m-top__more */
 .m-fn__gap {
@@ -663,9 +895,13 @@
 }
 .m-fn--columns .m-fn__figs {
   width: 100%;
+  flex-wrap: wrap;
+  row-gap: var(--m-space-1);
   padding-left: calc(1.25rem + var(--m-space-3));
 }
+/* heads wrap to different heights: the columns share a floor */
 .m-fn--columns .m-fn__bars {
+  margin-top: auto;
   flex-direction: row;
   align-items: flex-end;
   gap: 3px;
@@ -684,8 +920,11 @@
   justify-content: center;
   border-radius: var(--m-radius-control) var(--m-radius-control) 0 0;
 }
+.m-fn--columns.has-compare .m-fn__track {
+  height: 100%;
+}
 .m-fn--columns .m-fn__ghost {
-  width: 4px;
+  flex: 1;
   height: 100%;
   display: flex;
   align-items: flex-end;
@@ -693,9 +932,20 @@
 .m-fn--columns .m-fn__ghost-fill {
   width: 100%;
   height: auto;
+  padding: var(--m-space-2) 0 0;
+  align-items: flex-start;
+  justify-content: center;
+  border-radius: var(--m-radius-control) var(--m-radius-control) 0 0;
 }
-.m-fn__stage.is-muted {
-  opacity: 0.45;
+.m-fn--columns :is(.m-fn__skip, .m-fn__ghost-skip) {
+  top: auto;
+  right: 0;
+  align-items: flex-start;
+  justify-content: center;
+  border-radius: var(--m-radius-control) var(--m-radius-control) 0 0;
+}
+.m-fn--columns :is(.m-fn__skip, .m-fn__ghost-skip) > span {
+  padding-block: var(--m-space-1);
 }
 
 /* a breakdown as sub-bars: the bar a size down, no track, on the bar's scale */
