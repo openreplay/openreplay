@@ -90,16 +90,35 @@ function isObject(value: unknown): value is Properties {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Dates become ISO strings and bigints strings; null when it can't be encoded. */
+// A surrogate pair, or a lone surrogate (iOS JSONSerialization rejects the whole JSON for one).
+const SURROGATES = /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g;
+
+function replacer(_: string, v: unknown) {
+  if (typeof v === 'bigint') return v.toString();
+  if (typeof v === 'string') {
+    return v.replace(SURROGATES, (m) => (m.length === 2 ? m : '\ufffd'));
+  }
+  return v;
+}
+
+/**
+ * The properties object as JSON: dates become ISO strings, bigints strings,
+ * lone surrogates U+FFFD. Null when it can't be encoded as an object.
+ */
 function toJSON(value: unknown): string | null {
+  let json: string | undefined;
   try {
-    return JSON.stringify(value, (_, v) =>
-      typeof v === 'bigint' ? v.toString() : v
-    );
+    json = JSON.stringify(value, replacer);
   } catch (e) {
     warn(`properties are not serializable (${String(e)}), call dropped`);
     return null;
   }
+  // A toJSON() method can turn the object into anything, undefined included.
+  if (typeof json !== 'string' || !json.startsWith('{')) {
+    warn('properties must serialize to an object, call dropped');
+    return null;
+  }
+  return json;
 }
 
 function properties(

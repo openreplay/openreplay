@@ -47,6 +47,8 @@ public class ORTrackerConnector: NSObject {
         )
         Openreplay.shared.serverURL = projectUrl ?? "https://api.openreplay.com/ingest"
         Openreplay.shared.useTouchSwizzle()
+        // startSession() doesn't keep them; the session analytics.reset() starts and resume() read them.
+        Openreplay.shared.options = options
         Openreplay.shared.startSession(projectKey: projectKey, options: options)
         print("Starting for \(options) \(projectKey) \(projectUrl ?? "no url")")
     }

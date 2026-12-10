@@ -74,8 +74,19 @@ it('drops invalid calls with a warning instead of throwing', () => {
   analytics.identify('  ');
   analytics.people.set('name');
   analytics.people.increment('n', Number.NaN);
+  analytics.track('e', { toJSON: () => undefined });
+  analytics.people.set({ toJSON: () => 'text' });
   expect(calls).toEqual([]);
-  expect(warn).toHaveBeenCalledTimes(6);
+  expect(warn).toHaveBeenCalledTimes(8);
+});
+
+it('replaces lone surrogates, which iOS rejects, and keeps pairs', () => {
+  const { bridge, calls } = recordingBridge();
+  const analytics = createAnalytics(bridge);
+  analytics.track('search', { q: '😀x😀'.slice(0, 4), nested: { r: '\udc00a' } });
+  expect(calls).toEqual([
+    ['analyticsTrack', 'search', '{"q":"😀x\ufffd","nested":{"r":"\ufffda"}}', false],
+  ]);
 });
 
 it('warns once when the native module is missing or outdated', () => {
