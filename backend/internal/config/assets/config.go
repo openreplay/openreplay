@@ -19,6 +19,7 @@ type Config struct {
 	AssetsSizeLimit      int               `env:"ASSETS_SIZE_LIMIT,required"`
 	AssetsRequestHeaders map[string]string `env:"ASSETS_REQUEST_HEADERS"`
 	AssetsAllowPrivate   bool              `env:"ASSETS_ALLOW_PRIVATE_NETWORKS,default=false"`
+	AssetsPrivateAllow   string            `env:"ASSETS_PRIVATE_ALLOWLIST,default="`      // comma-separated host, *.domain, IP or CIDR
 	AssetsAllowedOrigins string            `env:"ASSETS_ALLOWED_GLOBAL_ORIGINS,default="` // comma-separated scheme://host[:port]; empty = any origin
 	UseProfiler          bool              `env:"PROFILER_ENABLED,default=false"`
 	ClientKeyFilePath    string            `env:"CLIENT_KEY_FILE_PATH"`

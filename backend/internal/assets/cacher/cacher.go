@@ -38,6 +38,7 @@ type cacher struct {
 	requestHeaders map[string]string
 	workers        *WorkerPool
 	allowPrivate   bool
+	privateAllow   privateAllowlist
 	origins        originSet
 	proxy          func(*url.URL) (*url.URL, error)
 	proxyAddrs     map[string]struct{}
@@ -93,6 +94,10 @@ func NewCacher(cfg *config.Config, store objectstorage.ObjectStorage, metrics me
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
 	}
+	privateAllow, err := parsePrivateAllowlist(cfg.AssetsPrivateAllow)
+	if err != nil {
+		return nil, errors.Wrap(err, "ASSETS_PRIVATE_ALLOWLIST")
+	}
 	proxyCfg := httpproxy.FromEnvironment()
 	proxyFn := proxyCfg.ProxyFunc()
 	var exempt map[string]struct{}
@@ -107,7 +112,7 @@ func NewCacher(cfg *config.Config, store objectstorage.ObjectStorage, metrics me
 			Transport: &http.Transport{
 				Proxy:           func(r *http.Request) (*url.URL, error) { return proxyFn(r.URL) },
 				TLSClientConfig: tlsConfig,
-				DialContext:     guardedDialer(cfg.AssetsAllowPrivate, exempt),
+				DialContext:     guardedDialer(cfg.AssetsAllowPrivate, exempt, privateAllow),
 			},
 		},
 		rewriter:       rewriter,
@@ -116,6 +121,7 @@ func NewCacher(cfg *config.Config, store objectstorage.ObjectStorage, metrics me
 		requestHeaders: cfg.AssetsRequestHeaders,
 		metrics:        metrics,
 		allowPrivate:   cfg.AssetsAllowPrivate,
+		privateAllow:   privateAllow,
 		origins:        origins,
 		proxy:          proxyFn,
 		proxyAddrs:     exempt,
