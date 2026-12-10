@@ -822,6 +822,6 @@ for the player position. Nothing a recorded page controls goes into an automatic
 
 13. **`_refresh_replay_urls`, `_fetch_mob_file` and `_fetch_css` are app-only** (`visibility: ["app"]`), so the model never sees them. Hosts that predate visibility still list them, which is what the `_` prefix is for.
 
-14. **Version lives in `package.json` only.** `lib/version.ts` reads it at runtime for the MCP `serverInfo`; `vite.config.ts` injects it as `__APP_VERSION__` for the app's `appInfo`. `manifest.json` carries its own copy — bump both when releasing.
+14. **Version lives in `package.json` and `manifest.json`; bump both when releasing.** `lib/version.ts` reads `package.json` at runtime for the MCP `serverInfo`; `vite.config.ts` injects it as `__APP_VERSION__` for the app's `appInfo`.
 
 15. **Never vendor player source into this app.** `@openreplay/player` is a `link:` dependency pointing at `../player`. Copied files drift (missing new message types, missing ordering fixes) and replay breaks in ways that only show on newer recordings.
