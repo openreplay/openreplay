@@ -27,6 +27,20 @@ export interface Spec extends TurboModule {
     duration: number
   ): void;
   sendMessage(msgType: string, msg: string): void;
+  analyticsTrack(
+    name: string,
+    propertiesJSON: string,
+    sendImmediately: boolean
+  ): void;
+  analyticsIdentify(userID: string): void;
+  analyticsReset(): void;
+  analyticsRegister(propertiesJSON: string): void;
+  analyticsRegisterOnce(propertiesJSON: string): void;
+  analyticsUnregister(keysJSON: string): void;
+  analyticsResetSuperProperties(): void;
+  analyticsPeopleSet(propertiesJSON: string): void;
+  analyticsPeopleSetOnce(propertiesJSON: string): void;
+  analyticsPeopleIncrement(key: string, by: number): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('ORTrackerConnector');

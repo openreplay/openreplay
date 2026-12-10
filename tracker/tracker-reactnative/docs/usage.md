@@ -1,7 +1,7 @@
 # @openreplay/react-native — setup and usage
 
-Records sessions of a React Native app on iOS and Android (screen, taps and swipes, inputs, network, crashes, logs, performance) through the native OpenReplay iOS and Android SDKs, and sends them to OpenReplay (cloud or self-hosted).
-Full docs: https://docs.openreplay.com/en/rn-sdk
+Records sessions of a React Native app on iOS and Android (screen, taps and swipes, inputs, network, crashes, logs, performance) and product analytics events and user profiles through the native OpenReplay iOS and Android SDKs, and sends them to OpenReplay (cloud or self-hosted).
+Method and option reference: [api.md](./api.md). Full docs: https://docs.openreplay.com/en/rn-sdk
 
 ## 1. Install
 
@@ -11,11 +11,11 @@ npm i @openreplay/react-native
 
 The package ships native code (an iOS pod and an Android library), so it is autolinked and the app must be rebuilt:
 
-- **iOS**: `cd ios && pod install`, then rebuild. The pod needs iOS 16.0+ (`platform :ios, '16.0'` or higher in the Podfile) and pulls in the `Openreplay` iOS SDK.
+- **iOS**: `cd ios && pod install`, then rebuild. The pod needs iOS 16.0+ (`platform :ios, '16.0'` or higher in the Podfile). It adds the OpenReplay iOS SDK (`github.com/openreplay/ios-tracker`) to the Pods project as a Swift package, so the Podfile's `post_install` must call `react_native_post_install` (the React Native and Expo templates do). If Xcode is open, reopen the workspace after `pod install`.
 - **Android**: rebuild. The library pulls `com.github.openreplay:android-tracker` from JitPack.
 - **Expo**: Expo Go cannot load it. Use a development build: `npx expo prebuild`, or `npx expo run:ios` / `npx expo run:android`. Autolinking registers the package. The bundled config plugin (`app.plugin.js`) only edits a Java `MainApplication` that contains `return packages;`; current Expo templates are Kotlin, where it changes nothing, so don't add it to `app.json` unless the package is not linked.
 
-Peer dependencies are `react` and `react-native` (any version). Both architectures work: the module is loaded through `TurboModuleRegistry` with a `NativeModules` fallback, and the views are legacy view managers that the new architecture mounts through its interop layer.
+Peer dependencies are `react` and `react-native` 0.75+ (the version that can add Swift packages to the Pods project). Both architectures work: the module is loaded through `TurboModuleRegistry` with a `NativeModules` fallback, and the views are legacy view managers that the new architecture mounts through its interop layer.
 
 ## 2. Start
 
@@ -62,7 +62,7 @@ All options are optional; pass `{}` for the defaults. Several are read only by t
 | Option | Type | Android | iOS | |
 |---|---|---|---|---|
 | `crashes` | boolean | `true` | `true` | Crash reporting |
-| `analytics` | boolean | `true` | `true` | `ORTrackedView` events |
+| `analytics` | boolean | `true` | `true` | `ORTrackedView` events (product analytics is always on, see section 7) |
 | `performances` | boolean | `true` | `true` | Performance listener |
 | `logs` | boolean | **`false`** | **`true`** | Logs listener |
 | `screen` | boolean | `true` | `true` | Screen recording |
@@ -85,7 +85,9 @@ Openreplay.tracker.setMetadata('plan', 'pro'); // add the key in project metadat
 
 `setUserID` and `setMetadata` are also named exports: `import { setUserID, setMetadata } from '@openreplay/react-native'`. Call them after `startSession`.
 
-On logout, call `Openreplay.tracker.stop()` and then `startSession(...)` again so the next user gets a new session.
+`setUserID` also identifies the product analytics user, and replaces `/` with `_` (as the web tracker does) so the session and the profile share one id.
+
+On logout, call `Openreplay.analytics.reset()`: it ends the session and records the rest of the run as a new, anonymous one (see section 7).
 
 ## 4. Privacy
 
@@ -193,7 +195,38 @@ const openReplayRelayMiddleware = createRelayMiddleware()(appWrapper);
 // add it to the Relay network layer's middleware list
 ```
 
-## 7. Verify
+## 7. Product analytics
+
+`Openreplay.analytics` (also the named export `analytics`) records custom events with super properties, and user profiles, with the same API as the web tracker's `tracker.analytics`. The native SDKs send them to `/v1/sdk/i` under the session's token, so they show up in Product Analytics and on the session. Calls made before `startSession` are queued until the session runs.
+
+```ts
+import Openreplay from '@openreplay/react-native';
+const { analytics } = Openreplay;
+
+analytics.identify(user.id); // also sets the session's user ID
+analytics.people.set({ email: user.email, plan: 'pro' }); // or set('plan', 'pro')
+analytics.people.setOnce({ signup_source: 'ad' });
+analytics.people.increment('logins'); // increment(key, by = 1)
+
+// Added to every event and kept across app launches.
+analytics.events.register({ app_flavor: 'beta' });
+analytics.events.registerOnce({ first_open: new Date() });
+analytics.events.unregister('app_flavor');
+
+analytics.track('purchase', { sku: 'x1', price: 9.5 });
+analytics.track('checkout_failed', { reason }, { send_immediately: true }); // skips the 5 s batch
+
+analytics.reset(); // on logout
+```
+
+- `email`, `name`, `first_name`, `last_name`, `phone` and `avatar` fill the profile's fields; other keys become custom properties. Profile changes need an identified user: call `identify()` or `setUserID()` first, or they are dropped.
+- `reset()` forgets the user and the super properties, starts a new device id, and ends the running session, because the backend attributes events to the session's user. What was recorded before goes out with that session; the rest of the run is a new, anonymous session. Profiles are deleted from the dashboard; the SDK cannot delete them.
+- Properties are sent as JSON: dates become ISO strings, `undefined` and functions are left out. Keys the web SDK fills itself (`os`, `platform`, `user_id`, `timezone`, ...) are dropped from event and super properties.
+- The web tracker's method names work too: `events.setProperty`, `events.setPropertiesOnce`, `events.unsetProperties`, `people.setProperties`, `people.setPropertiesOnce`.
+- `tracker.event()` stays a replay event (shown in the session); use `analytics.track()` for product analytics.
+- Needs iOS SDK 1.0.28+ and Android SDK v1.1.18+ (pulled in by this package). After updating the package, rebuild the app: with an older native build the calls only log a warning.
+
+## 8. Verify
 
 1. Rebuild the native app (`npx react-native run-ios` / `run-android`, or `npx expo run:*`). A Metro reload is not enough after installing.
 2. Temporarily pass `debugLogs: true` (and `wifiOnly: false` on Android) and watch the Xcode console or `adb logcat` for OpenReplay output after start.
@@ -201,11 +234,13 @@ const openReplayRelayMiddleware = createRelayMiddleware()(appWrapper);
 4. Tap around, then open the project in the OpenReplay dashboard: the session appears under Sessions.
 5. Remove `debugLogs: true` before shipping.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 - `The package '@openreplay/react-native' doesn't seem to be linked` (thrown when rendering `ORTouchTrackingView` / `ORTrackedInput` / `ORSanitizedView` / `ORTrackedView`): run `pod install`, rebuild the app, and don't use Expo Go.
 - Gradle can't resolve `com.github.openreplay:android-tracker`: add `maven { url "https://jitpack.io" }` to the app's repositories (`settings.gradle` `dependencyResolutionManagement`, or `allprojects` in the root `build.gradle`).
 - iOS `pod install` fails on the deployment target: raise `platform :ios` to `'16.0'` or higher.
+- iOS `pod install` fails with `needs React Native 0.75 or newer`: the iOS SDK is a Swift package, and only React Native 0.75+ can add one to the Pods project.
+- iOS build fails with `No such module 'OpenReplay'`: run `pod install` again and reopen the workspace; check that the Podfile's `post_install` calls `react_native_post_install`.
 - `startSession` rejects with `NO_ACTIVITY` (Android): it ran before an Activity existed; move it into the root component's `useEffect`.
 - No sessions from Android devices: `wifiOnly` defaults to `true`.
 - No Android logs in replays: `logs` defaults to `false` on Android.

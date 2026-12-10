@@ -1,16 +1,10 @@
 PODS:
-  - BitByteData (2.0.4)
-  - DeviceKit (5.8.0)
   - FBLazyVector (0.85.3)
   - hermes-engine (250829098.0.10):
     - hermes-engine/Pre-built (= 250829098.0.10)
   - hermes-engine/Pre-built (250829098.0.10)
-  - Openreplay (1.0.25):
-    - DeviceKit
-    - SWCompression
   - openreplay-react-native (0.8.0):
     - hermes-engine
-    - Openreplay (= 1.0.25)
     - RCTRequired
     - RCTTypeSafety
     - React-Core
@@ -1815,47 +1809,6 @@ PODS:
     - React-utils (= 0.85.3)
     - ReactNativeDependencies
   - ReactNativeDependencies (0.85.3)
-  - SWCompression (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/BZip2 (= 4.8.6)
-    - SWCompression/Deflate (= 4.8.6)
-    - SWCompression/GZip (= 4.8.6)
-    - SWCompression/LZ4 (= 4.8.6)
-    - SWCompression/LZMA (= 4.8.6)
-    - SWCompression/LZMA2 (= 4.8.6)
-    - SWCompression/SevenZip (= 4.8.6)
-    - SWCompression/TAR (= 4.8.6)
-    - SWCompression/XZ (= 4.8.6)
-    - SWCompression/ZIP (= 4.8.6)
-    - SWCompression/Zlib (= 4.8.6)
-  - SWCompression/BZip2 (4.8.6):
-    - BitByteData (~> 2.0)
-  - SWCompression/Deflate (4.8.6):
-    - BitByteData (~> 2.0)
-  - SWCompression/GZip (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/Deflate
-  - SWCompression/LZ4 (4.8.6):
-    - BitByteData (~> 2.0)
-  - SWCompression/LZMA (4.8.6):
-    - BitByteData (~> 2.0)
-  - SWCompression/LZMA2 (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/LZMA
-  - SWCompression/SevenZip (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/LZMA2
-  - SWCompression/TAR (4.8.6):
-    - BitByteData (~> 2.0)
-  - SWCompression/XZ (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/LZMA2
-  - SWCompression/ZIP (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/Deflate
-  - SWCompression/Zlib (4.8.6):
-    - BitByteData (~> 2.0)
-    - SWCompression/Deflate
   - Yoga (0.0.0)
 
 DEPENDENCIES:
@@ -1935,13 +1888,6 @@ DEPENDENCIES:
   - ReactCommon/turbomodule/core (from `../node_modules/react-native/ReactCommon`)
   - ReactNativeDependencies (from `../node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
-
-SPEC REPOS:
-  trunk:
-    - BitByteData
-    - DeviceKit
-    - Openreplay
-    - SWCompression
 
 EXTERNAL SOURCES:
   FBLazyVector:
@@ -2097,12 +2043,9 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  BitByteData: 2422ed269fcddc44976d97f171a183d25ef535ce
-  DeviceKit: 57636054c827d171a22baa3fd320b65a70f3fda7
   FBLazyVector: 24e62c765683b8d89006a88a2c8f5cf019f0074d
-  hermes-engine: 9e323f03c46f39f89fa4eae61405796c21e873aa
-  Openreplay: 3d8714ac5dfc595f1d67a917e500022ec75c52ce
-  openreplay-react-native: 710799729dcef02ea847309a77a6d5cf5000c397
+  hermes-engine: cb1341e5492a128ab630bbaf3f8059b7b48ba0e0
+  openreplay-react-native: 87cd71930ebc7146c658b3e6ea02934f3823bc44
   RCTDeprecation: a4c521821fab57cbb125b36effe84d897d0dfa12
   RCTRequired: 9f3a7e5645d4bc3f551593de7550bb66ab6e42bc
   RCTSwiftUI: 239ed2eb9e73de5a6f518810630f0c95e01c8702
@@ -2111,7 +2054,7 @@ SPEC CHECKSUMS:
   React: e2dc35338068bbd299c66f043ae0d7f25de8499e
   React-callinvoker: 28b25d21b124c26cebaea713ba7d801b9351dc48
   React-Core: 02ed7d2ffb70437bdf2aba074a13078a7b0b9ff0
-  React-Core-prebuilt: 1ee9692dc05dfc554315dec3bd0d325c6925ac11
+  React-Core-prebuilt: eacdcfbd3b5cdfbfffe566e17386693bec53ff7b
   React-CoreModules: b3a5a42dadcde3b5d47b325bd912eb2ced89e146
   React-cxxreact: fe8f88dda044e5905e99a00f41b7a874c3908716
   React-debug: 92944dc4d89f56d640e75498266cbde557a48189
@@ -2173,10 +2116,9 @@ SPEC CHECKSUMS:
   ReactAppDependencyProvider: 25c9c516839be2c5e3d3344f95dc7da5f7e63fc2
   ReactCodegen: c8f81e6c6f762dcf442a6203a1fb58f7dafc8014
   ReactCommon: 7dfc3250793bf36cf221096ff59e1179e13eef7f
-  ReactNativeDependencies: 6b81a648c3db86fdc26f9f86b9af2c62e6aa373a
-  SWCompression: 9379873ad5e9f25b31db88c441649b59a4c2bab7
+  ReactNativeDependencies: d07208d1ffbb90d988fcd48bee68f1a333299e0b
   Yoga: 77dfa8673de2874e1855002ae59c68b8be9b007b
 
 PODFILE CHECKSUM: bacd833fffdaa01189756216e6b8489bb91fd0cc
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0

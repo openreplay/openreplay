@@ -13,6 +13,14 @@ import {
 import type { TurboModule } from 'react-native';
 import network from './network';
 import type { Options as NetworkOptions } from './network';
+import { createAnalytics } from './analytics';
+import type { AnalyticsBridge } from './analytics';
+
+export type {
+  Analytics,
+  AnalyticsEvents,
+  AnalyticsPeople,
+} from './analytics';
 
 const LINKING_ERROR =
   `The package '@openreplay/react-native' doesn't seem to be linked. Make sure: \n\n` +
@@ -34,7 +42,7 @@ interface Options {
   screenshotQuality?: 'low' | 'standard' | 'high';
 }
 
-interface IORTrackerConnector extends TurboModule {
+interface IORTrackerConnector extends TurboModule, AnalyticsBridge {
   startSession: (
     projectKey: string,
     optionsDict: Options,
@@ -208,6 +216,15 @@ const ORTrackedView = React.forwardRef<View, ORTrackedViewProps>(
 );
 ORTrackedView.displayName = 'ORTrackedView';
 
+/**
+ * Product analytics: custom events with super properties, and user profiles.
+ * Same API as the web tracker's `tracker.analytics`. Not the `analytics`
+ * start option, which turns on `ORTrackedView` events.
+ *
+ * Reference: `node_modules/@openreplay/react-native/docs/api.md` (section "analytics").
+ */
+export const analytics = createAnalytics(ORTrackerConnector);
+
 export function setMetadata(key: string, value: string) {
   ORTrackerConnector.setMetadata(key, value);
 }
@@ -257,8 +274,21 @@ const patchNetwork = (
   }
 };
 
-export default {
+/**
+ * OpenReplay for React Native: `Openreplay.tracker.startSession(projectKey, options)`
+ * from the root component, with the app wrapped in `Openreplay.ORTouchTrackingView`.
+ *
+ * Docs for AI agents and quick reference ship with the package:
+ * `node_modules/@openreplay/react-native/docs/usage.md` (setup) and `docs/api.md` (methods, options).
+ */
+const Openreplay = {
+  /**
+   * The native module: `startSession`, `stop`, `getSessionID`, `setUserID`,
+   * `setMetadata`, `event`, `networkRequest`. Reference:
+   * `node_modules/@openreplay/react-native/docs/api.md` (section "tracker").
+   */
   tracker: ORTrackerConnector as IORTrackerConnector,
+  analytics,
   sendCustomMessage: sendMessage,
   patchNetwork: patchNetwork,
   ORTouchTrackingView: RnTrackerTouchTrackingView,
@@ -266,3 +296,5 @@ export default {
   ORSanitizedView: ORSanitizedView,
   ORTrackedView: ORTrackedView,
 };
+
+export default Openreplay;
