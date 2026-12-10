@@ -225,6 +225,7 @@ class ScreenshotManager {
           platformViews: _options.maskPlatformViews
               ? _platformViewRects(boundary, ratio)
               : const [],
+          text: _options.maskAllText ? _textRects(boundary, ratio) : const [],
           blurMode: _options.isBlur,
           debugOutlines: _options.debugImages,
         );
@@ -322,6 +323,26 @@ class ScreenshotManager {
           node is RenderUiKitView ||
           node is TextureBox;
       if (isPlatformView && node is RenderBox && node.hasSize) {
+        final rect = _rectIn(node, boundary, ratio);
+        if (rect != null) out.add(rect);
+        return;
+      }
+      node.visitChildren(visit);
+    }
+
+    boundary.visitChildren(visit);
+    return out;
+  }
+
+  /// Paragraphs and text fields to cover when [OROptions.maskAllText] is on.
+  ///
+  /// Matched with `is` checks for the same reason as [_platformViewRects].
+  List<Rect> _textRects(RenderRepaintBoundary boundary, double ratio) {
+    final out = <Rect>[];
+    void visit(RenderObject node) {
+      if ((node is RenderParagraph || node is RenderEditable) &&
+          node is RenderBox &&
+          node.hasSize) {
         final rect = _rectIn(node, boundary, ratio);
         if (rect != null) out.add(rect);
         return;

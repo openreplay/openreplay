@@ -22,11 +22,16 @@ class Analytics {
 
   bool enabled = false;
 
+  /// Whether touch labels may use text found on screen. Off with
+  /// `OROptions.maskAllText`.
+  bool _readText = true;
+
   final Map<int, Offset> _down = {};
   bool _routeAttached = false;
 
-  void start() {
+  void start({bool readText = true}) {
     enabled = true;
+    _readText = readText;
     if (_routeAttached) return;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handlePointer);
     _routeAttached = true;
@@ -74,7 +79,7 @@ class Analytics {
     try {
       final result = HitTestResult();
       WidgetsBinding.instance.hitTestInView(result, position, viewId);
-      return labelForHitTest(result.path);
+      return labelForHitTest(result.path, readText: _readText);
     } on Object catch (e) {
       DebugUtils.error('hit test failed: $e');
       return 'View';

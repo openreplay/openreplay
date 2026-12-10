@@ -270,7 +270,9 @@ class OpenReplay with WidgetsBindingObserver {
     if (options.logs) LogsListener.shared.start();
     if (options.crashes) Crashs.shared.start();
     if (options.performances) unawaited(PerformanceListener.shared.start());
-    if (options.analytics) Analytics.shared.start();
+    if (options.analytics) {
+      Analytics.shared.start(readText: !options.maskAllText);
+    }
     if (options.screen && _session?.framesSupport == true) {
       ScreenshotManager.shared.start(startTs: sessionStartTs);
     }

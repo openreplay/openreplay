@@ -11,8 +11,13 @@ final Color kStripeColor = const Color(0xFF808080).withValues(alpha: 0.7);
 const Color kPlaceholderFill = Color(0xFF3A3A3A);
 const Color kSolidMaskFill = Color(0xFF0000FF);
 
-/// Redraws [source] with every rect in [sensitive] blurred and hatched, and
-/// every rect in [platformViews] replaced by an opaque placeholder.
+/// Fill for text hidden by `OROptions.maskAllText`. Grey, so the replay reads
+/// like a wireframe of the screen.
+const Color kTextMaskFill = Color(0xFFBDBDBD);
+
+/// Redraws [source] with every rect in [sensitive] blurred and hatched, every
+/// rect in [text] covered with an opaque box, and every rect in
+/// [platformViews] replaced by an opaque placeholder.
 ///
 /// Masking has to happen after the capture: altering the widget tree would
 /// change what the user sees. This is a second raster pass, but it is one image
@@ -21,10 +26,13 @@ ui.Image maskFrame({
   required ui.Image source,
   required List<Rect> sensitive,
   required List<Rect> platformViews,
+  List<Rect> text = const [],
   required bool blurMode,
   required bool debugOutlines,
 }) {
-  if (sensitive.isEmpty && platformViews.isEmpty) return source;
+  if (sensitive.isEmpty && platformViews.isEmpty && text.isEmpty) {
+    return source;
+  }
 
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
@@ -76,6 +84,14 @@ ui.Image maskFrame({
           ..style = PaintingStyle.stroke,
       );
     }
+  }
+
+  // Text gets an opaque box whatever blurMode says: a blur this light can
+  // leave large text readable, and maskAllText promises that none is.
+  final textPaint = Paint()..color = kTextMaskFill;
+  for (final rect in text) {
+    final clipped = rect.intersect(full);
+    if (!clipped.isEmpty) canvas.drawRect(clipped, textPaint);
   }
 
   // Platform views render in separate native layers that toImage cannot read,

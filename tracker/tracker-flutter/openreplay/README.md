@@ -62,6 +62,20 @@ ORSanitizedView(child: TextField(decoration: ...))
 Text inside a sanitized region is also kept out of touch labels: a tap there is
 labelled `View`, or with the `viewName` of an `ORTrackedView` around it.
 
+To hide all text without wrapping each widget, set `maskAllText: true`. Every
+`Text`, `RichText` and text field is covered with an opaque grey box, and touch
+labels no longer read text from the screen. Icons drawn from an icon font are
+text too, so they are covered as well. Text painted straight onto a canvas (a
+`CustomPainter` using `TextPainter`, as most chart packages do for axis and
+value labels) is not detected: wrap those widgets in `ORSanitizedView`.
+
+```dart
+await OpenReplay.instance.start(
+  projectKey: 'your-project-key',
+  options: const OROptions(maskAllText: true),
+);
+```
+
 Platform views (WebView, maps, camera preview) are covered with a placeholder
 by default: they render in native layers that Flutter cannot read back, so they
 would otherwise appear blank. Set `maskPlatformViews: false` to opt out.
@@ -140,6 +154,7 @@ await OpenReplay.instance.stop();
 | `dedupeFrames` | `true` | Skips frames identical to the previous one |
 | `maskPlatformViews` | `true` | Placeholder over platform views |
 | `isBlur` | `true` | Blur masked regions; `false` covers them with a solid box |
+| `maskAllText` | `false` | Covers all text with a box and keeps it out of touch labels |
 | `screenshotBatchSize` | `normal` | Frames per upload (10/20/30) |
 | `wifiOnly` | `true` | Reserved; not yet enforced |
 | `debugLogs` | `false` | SDK's own logging |
