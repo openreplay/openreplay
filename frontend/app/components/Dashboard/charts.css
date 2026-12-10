@@ -2,6 +2,35 @@
   display: grid;
   gap: var(--m-space-4);
   padding: var(--m-space-4) var(--m-space-5);
+  container-type: inline-size;
+}
+/* one metric fills its card: a dashboard tile's chart height, else a floor */
+.m-bignum.is-solo {
+  grid-template-rows: minmax(0, 1fr);
+  min-height: var(--m-widget-h, 14rem);
+}
+.m-bignum.is-solo .m-bignum__tile {
+  align-items: center;
+  justify-content: center;
+  gap: var(--m-space-3);
+  text-align: center;
+}
+.m-bignum.is-solo .m-bignum__value {
+  font-size: clamp(3rem, 15cqi, 7rem);
+}
+.m-bignum.is-solo .m-bignum__unit {
+  margin-left: 0.1em;
+  font-size: 0.4em;
+}
+.m-bignum.is-solo .m-bignum__foot {
+  font-size: var(--m-text-sm);
+}
+.m-bignum:not(.is-solo) .m-bignum__tile {
+  min-height: 8rem;
+  justify-content: center;
+}
+.m-bignum:not(.is-solo) .m-bignum__value {
+  font-size: clamp(2rem, 7cqi, 3.5rem);
 }
 .m-bignum__tile {
   display: flex;

@@ -114,7 +114,24 @@ export default function TrendChart({
         lineStyle: { color: t.border },
         shadowStyle: { color: 'rgba(127,127,127,0.06)' },
       },
-      valueFormatter: (v: number) => fmtNum(v),
+      // echarts' default rows, but a compared period gets a hollow ring, as its line is dashed
+      formatter: (
+        params: {
+          seriesIndex: number;
+          seriesName: string;
+          value: number;
+          marker: string;
+          axisValueLabel: string;
+        }[],
+      ) => {
+        const rows = params.map((p) => {
+          const mark = lines[p.seriesIndex]?.compare
+            ? `<span style="display:inline-block;box-sizing:border-box;margin-right:4px;width:10px;height:10px;border-radius:10px;border:2px solid ${colorOf(p.seriesName)};background:transparent"></span>`
+            : p.marker;
+          return `<div style="margin-top:10px">${mark}<span style="margin-left:2px">${escapeHtml(p.seriesName)}</span><span style="float:right;margin-left:20px;font-weight:900">${fmtNum(p.value)}</span><div style="clear:both"></div></div>`;
+        });
+        return `<div style="line-height:1"><div>${escapeHtml(params[0]?.axisValueLabel ?? '')}</div>${rows.join('')}</div>`;
+      },
     };
     const grid = {
       left: 8,
