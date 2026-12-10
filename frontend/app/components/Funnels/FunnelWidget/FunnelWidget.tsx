@@ -172,7 +172,7 @@ function FunnelWidget({
 
   const applyDrillDown = (index: number, via: Door = 'bar') => {
     const period =
-      via === 'prev' && comparisonPeriod
+      index >= 0 && via === 'prev' && comparisonPeriod
         ? comparisonPeriod
         : (drillPeriod ?? drillDownPeriod);
     const ts = period.toTimestamps?.() ?? period;
