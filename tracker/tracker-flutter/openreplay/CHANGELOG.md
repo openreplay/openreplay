@@ -1,4 +1,4 @@
-## Unreleased
+## 1.2.0
 
 - New `OROptions.maskAllText` (default `false`). Covers all text on screen
   (`Text`, `RichText`, `TextField`) with an opaque box and keeps it out of
