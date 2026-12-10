@@ -657,7 +657,7 @@ export const SUBJECTS_B = {
     },
   },
   features: {
-    label: 'Features',
+    label: 'Tags',
     prop: 'cursor',
     draw: () => {
       const button = rrect(12, 30, 54, 20, 6);

@@ -126,7 +126,7 @@ export function navTree(t: TFunction, f: NavFlags): readonly NavGroup[] {
           leaf('data', MENU.USERS, t('People')),
           !menuHidden.lexicon && leaf('data', MENU.EVENTS, t('Events')),
           !menuHidden.lexicon && leaf('data', MENU.PROPS, t('Properties')),
-          leaf('data', MENU.TAGS, t('Features')),
+          leaf('data', MENU.TAGS, t('Tags')),
         ]),
       }),
   ]);

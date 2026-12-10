@@ -95,7 +95,7 @@ function TagsPage() {
 
   return (
     <PageCard
-      title={t('Features')}
+      title={t('Tags')}
       subtitle={t('Tagged elements and how often they are used.')}
     >
       {tagWatchStore.isLoading && list.length === 0 ? (
@@ -103,9 +103,9 @@ function TagsPage() {
       ) : list.length === 0 ? (
         <EmptyState
           art="features"
-          title={t('No features yet')}
+          title={t('No tags yet')}
           hint={t(
-            'A feature is an element you tagged in a replay: a button, a form, a step. Tag one, and from then on it is counted here.',
+            'A tag is an element you tagged in a replay: a button, a form, a step. Tag one, and from then on it is counted here.',
           )}
           action={
             <Button
@@ -124,14 +124,14 @@ function TagsPage() {
             sort={sort}
             onSort={onSort}
             onRowClick={(f) => setOpenId(f.tagId)}
-            ariaLabel={t('Features')}
+            ariaLabel={t('Tags')}
           />
           <ListFooter
             fit="features"
             page={tagWatchStore.page}
             pageSize={pageSize}
             total={tagWatchStore.total}
-            noun={(count, n) => t('{{n}} features', { count, n })}
+            noun={(count, n) => t('{{n}} tags', { count, n })}
             onPage={(p) => void tagWatchStore.getTags(Number(siteId), p)}
             onPageSize={(n) => {
               setRowsPerPage(n);
@@ -153,4 +153,4 @@ function TagsPage() {
   );
 }
 
-export default withPageTitle('Features')(observer(TagsPage));
+export default withPageTitle('Tags')(observer(TagsPage));
