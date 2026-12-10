@@ -332,7 +332,14 @@ class ScreenshotManager {
       }
       _visitPaintedChildren(node, (child) {
         var childClip = clip;
-        final local = node.describeApproximatePaintClip(child);
+        // A viewport's described clip leaves out what a pinned header
+        // overlaps, but it paints slivers under its own box only: content
+        // under a translucent header still shows.
+        final local = node is RenderViewportBase
+            ? (node.clipBehavior == Clip.none || !node.hasSize
+                ? null
+                : Offset.zero & node.size)
+            : node.describeApproximatePaintClip(child);
         if (local != null) {
           try {
             final inBoundary =

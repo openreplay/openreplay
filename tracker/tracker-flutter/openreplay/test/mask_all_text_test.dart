@@ -233,4 +233,57 @@ void main() {
       (kSolidMaskFill.b * 255).round(),
     ]);
   });
+
+  testWidgets('an ORSanitizedView under a clear pinned header is masked',
+      (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final frame = await captureOnce(
+      tester,
+      const OROptions(dedupeFrames: false, isBlur: false),
+      CustomScrollView(
+        controller: scroll,
+        slivers: [
+          const SliverPersistentHeader(pinned: true, delegate: _ClearHeader()),
+          SliverList.list(children: const [
+            SizedBox(
+              height: 600,
+              child: ORSanitizedView(
+                child: ColoredBox(color: Color(0xFF00FF00)),
+              ),
+            ),
+            SizedBox(height: 600),
+          ]),
+        ],
+      ),
+      then: () async {
+        // The item scrolls under the header, which paints nothing over it.
+        scroll.jumpTo(300);
+        await tester.pump();
+      },
+    );
+    expect(frame(0.5, 0.1), [
+      (kSolidMaskFill.r * 255).round(),
+      (kSolidMaskFill.g * 255).round(),
+      (kSolidMaskFill.b * 255).round(),
+    ]);
+  });
+}
+
+/// A 200px pinned header with nothing in it.
+class _ClearHeader extends SliverPersistentHeaderDelegate {
+  const _ClearHeader();
+
+  @override
+  double get minExtent => 200;
+
+  @override
+  double get maxExtent => 200;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
+      const SizedBox.expand();
+
+  @override
+  bool shouldRebuild(_ClearHeader oldDelegate) => false;
 }
