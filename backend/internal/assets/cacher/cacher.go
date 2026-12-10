@@ -56,6 +56,7 @@ type cacher struct {
 	resolver       *resolver.Resolver
 	gzipAssets     bool
 	allowPrivate   bool
+	privateAllow   privateAllowlist
 	httpTimeout    time.Duration
 	origins        originSet
 	proxy          func(*url.URL) (*url.URL, error)
@@ -117,6 +118,10 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
 	}
+	privateAllow, err := parsePrivateAllowlist(cfg.AssetsPrivateAllow)
+	if err != nil {
+		return nil, errors.Wrap(err, "ASSETS_PRIVATE_ALLOWLIST")
+	}
 	proxyCfg := httpproxy.FromEnvironment()
 	proxyFn := proxyCfg.ProxyFunc()
 	var exempt map[string]struct{}
@@ -134,7 +139,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 			Transport: &http.Transport{
 				Proxy:               func(r *http.Request) (*url.URL, error) { return proxyFn(r.URL) },
 				TLSClientConfig:     tlsConfig,
-				DialContext:         guardedDialer(cfg.AssetsAllowPrivate, exempt),
+				DialContext:         guardedDialer(cfg.AssetsAllowPrivate, exempt, privateAllow),
 				TLSHandshakeTimeout: 5 * time.Second,
 				MaxConnsPerHost:     8,
 				MaxIdleConns:        100,
@@ -156,6 +161,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		resolver:       urlResolver,
 		gzipAssets:     cfg.AssetsCompression == config.CompressionGzip,
 		allowPrivate:   cfg.AssetsAllowPrivate,
+		privateAllow:   privateAllow,
 		httpTimeout:    time.Duration(cfg.AssetsHTTPTimeout) * time.Second,
 		origins:        origins,
 		proxy:          proxyFn,

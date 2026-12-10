@@ -49,7 +49,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, nil)}}
+	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, nil, privateAllowlist{})}}
 	_, err := client.Get(srv.URL)
 	assertBlocked(t, err)
 
@@ -59,7 +59,7 @@ func TestGuardedDialerBlocksLoopback(t *testing.T) {
 	_, err = client.Get("http://localhost:" + port + "/")
 	assertBlocked(t, err)
 
-	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true, nil)}}
+	client = &http.Client{Transport: &http.Transport{DialContext: guardedDialer(true, nil, privateAllowlist{})}}
 	res, err := client.Get(srv.URL)
 	if err != nil {
 		t.Fatalf("allowPrivate dial failed: %v", err)
@@ -79,7 +79,7 @@ func TestGuardedDialerBlocksRedirectTarget(t *testing.T) {
 			first = false
 			return (&net.Dialer{}).DialContext(ctx, network, addr)
 		}
-		return guardedDialer(false, nil)(ctx, network, addr)
+		return guardedDialer(false, nil, privateAllowlist{})(ctx, network, addr)
 	}}
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, internal.URL, http.StatusFound)
@@ -117,7 +117,7 @@ func TestGuardedDialerExemptsProxyAddress(t *testing.T) {
 	u, _ := url.Parse(srv.URL)
 
 	exempt := proxyAddrs(&httpproxy.Config{HTTPProxy: "http://" + u.Host})
-	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, exempt)}}
+	client := &http.Client{Transport: &http.Transport{DialContext: guardedDialer(false, exempt, privateAllowlist{})}}
 	res, err := client.Get(srv.URL)
 	if err != nil {
 		t.Fatalf("exempted proxy address should be dialed: %v", err)
@@ -132,9 +132,9 @@ func TestGuardedDialerExemptsProxyAddress(t *testing.T) {
 
 func TestCheckDestination(t *testing.T) {
 	ctx := context.Background()
-	assertBlocked(t, checkDestination(ctx, "10.0.0.1"))
-	assertBlocked(t, checkDestination(ctx, "localhost"))
-	if err := checkDestination(ctx, "8.8.8.8"); err != nil {
+	assertBlocked(t, checkDestination(ctx, "10.0.0.1", privateAllowlist{}))
+	assertBlocked(t, checkDestination(ctx, "localhost", privateAllowlist{}))
+	if err := checkDestination(ctx, "8.8.8.8", privateAllowlist{}); err != nil {
 		t.Fatalf("public literal should pass: %v", err)
 	}
 }
@@ -237,7 +237,7 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := guardedDialer(false, nil)(ctx, "tcp", "mixed.example:80")
+	_, err := guardedDialer(false, nil, privateAllowlist{})(ctx, "tcp", "mixed.example:80")
 	var blocked *blockedAddrError
 	if err == nil || errors.As(err, &blocked) {
 		t.Fatalf("dial error of the allowed address must surface, got %v", err)
@@ -246,6 +246,6 @@ func TestGuardedDialerKeepsRealErrorForMixedAddresses(t *testing.T) {
 	lookupIPAddr = func(_ context.Context, _ string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("10.0.0.1")}, {IP: net.ParseIP("127.0.0.1")}}, nil
 	}
-	_, err = guardedDialer(false, nil)(ctx, "tcp", "internal.example:80")
+	_, err = guardedDialer(false, nil, privateAllowlist{})(ctx, "tcp", "internal.example:80")
 	assertBlocked(t, err)
 }

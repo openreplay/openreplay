@@ -125,7 +125,7 @@ func proxyAddrs(cfg *httpproxy.Config) map[string]struct{} {
 
 var lookupIPAddr = net.DefaultResolver.LookupIPAddr
 
-func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
+func guardedDialer(allowPrivate bool, exempt map[string]struct{}, allowlist privateAllowlist) dialFunc {
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
@@ -147,7 +147,7 @@ func guardedDialer(allowPrivate bool, exempt map[string]struct{}) dialFunc {
 		}
 		var lastErr error = &blockedAddrError{addr: addr}
 		for _, ip := range ips {
-			if isBlockedIP(ip.IP) {
+			if isBlockedIP(ip.IP) && !allowlist.permits(host, ip.IP) {
 				continue
 			}
 			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
@@ -200,12 +200,12 @@ func (c *cacher) checkProxiedDestination(req *http.Request) error {
 	if err != nil || proxy == nil {
 		return nil
 	}
-	return checkDestination(req.Context(), req.URL.Hostname())
+	return checkDestination(req.Context(), req.URL.Hostname(), c.privateAllow)
 }
 
-func checkDestination(ctx context.Context, host string) error {
+func checkDestination(ctx context.Context, host string, allowlist privateAllowlist) error {
 	if ip := net.ParseIP(host); ip != nil {
-		if isBlockedIP(ip) {
+		if isBlockedIP(ip) && !allowlist.permits(host, ip) {
 			return &blockedAddrError{addr: host}
 		}
 		return nil
@@ -215,7 +215,7 @@ func checkDestination(ctx context.Context, host string) error {
 		return err
 	}
 	for _, a := range addrs {
-		if isBlockedIP(a.IP) {
+		if isBlockedIP(a.IP) && !allowlist.permits(host, a.IP) {
 			return &blockedAddrError{addr: a.IP.String()}
 		}
 	}
