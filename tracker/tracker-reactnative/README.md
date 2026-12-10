@@ -13,7 +13,7 @@ Needs React Native 0.75+: on iOS, `pod install` adds the OpenReplay iOS SDK as a
 
 Please see [the documentation](https://docs.openreplay.com/en/rn-sdk/) for more information about usage.
 
-Setting it up with an AI coding agent? Point it at [docs/usage.md](./docs/usage.md) — a step-by-step install and usage guide written for agents.
+Setting it up with an AI coding agent? Point it at [docs/usage.md](./docs/usage.md) (step-by-step setup) and [docs/api.md](./docs/api.md) (methods and options). Both are written for agents and ship with the package in `node_modules/@openreplay/react-native/docs/`.
 
 ### Product analytics
 

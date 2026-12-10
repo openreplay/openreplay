@@ -109,6 +109,7 @@ bun run build                                  # dist/lib (esm) + dist/cjs
 | JSDoc on the `Options` interfaces and public methods | the option or method changes (it becomes the published d.ts) |
 | `frontend/.../Onboarding/install.ts` | an option shown in the install snippet is renamed or its default changes |
 | `tracker-assist/CHANGELOG.md` | assist changes |
+| `tracker-reactnative/docs/api.md`, `docs/usage.md` | any `@openreplay/react-native` method, option, default or component changes (they ship in that package too) |
 | this file | layout, commands or the rules below change |
 
 - `docs/usage.md` and `docs/api.md` ship in the npm package (`files`, `./docs/*` export) and are written for AI agents. `singleton.ts` JSDoc points to them. Take facts from the source: docs.openreplay.com is maintained separately and is out of date in places.

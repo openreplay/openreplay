@@ -220,6 +220,8 @@ ORTrackedView.displayName = 'ORTrackedView';
  * Product analytics: custom events with super properties, and user profiles.
  * Same API as the web tracker's `tracker.analytics`. Not the `analytics`
  * start option, which turns on `ORTrackedView` events.
+ *
+ * Reference: `node_modules/@openreplay/react-native/docs/api.md` (section "analytics").
  */
 export const analytics = createAnalytics(ORTrackerConnector);
 
@@ -272,7 +274,19 @@ const patchNetwork = (
   }
 };
 
-export default {
+/**
+ * OpenReplay for React Native: `Openreplay.tracker.startSession(projectKey, options)`
+ * from the root component, with the app wrapped in `Openreplay.ORTouchTrackingView`.
+ *
+ * Docs for AI agents and quick reference ship with the package:
+ * `node_modules/@openreplay/react-native/docs/usage.md` (setup) and `docs/api.md` (methods, options).
+ */
+const Openreplay = {
+  /**
+   * The native module: `startSession`, `stop`, `getSessionID`, `setUserID`,
+   * `setMetadata`, `event`, `networkRequest`. Reference:
+   * `node_modules/@openreplay/react-native/docs/api.md` (section "tracker").
+   */
   tracker: ORTrackerConnector as IORTrackerConnector,
   analytics,
   sendCustomMessage: sendMessage,
@@ -282,3 +296,5 @@ export default {
   ORSanitizedView: ORSanitizedView,
   ORTrackedView: ORTrackedView,
 };
+
+export default Openreplay;

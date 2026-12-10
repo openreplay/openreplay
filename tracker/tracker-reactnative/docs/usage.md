@@ -1,7 +1,7 @@
 # @openreplay/react-native — setup and usage
 
 Records sessions of a React Native app on iOS and Android (screen, taps and swipes, inputs, network, crashes, logs, performance) and product analytics events and user profiles through the native OpenReplay iOS and Android SDKs, and sends them to OpenReplay (cloud or self-hosted).
-Full docs: https://docs.openreplay.com/en/rn-sdk
+Method and option reference: [api.md](./api.md). Full docs: https://docs.openreplay.com/en/rn-sdk
 
 ## 1. Install
 
