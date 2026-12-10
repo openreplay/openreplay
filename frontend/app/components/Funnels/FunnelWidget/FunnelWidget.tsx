@@ -1,4 +1,4 @@
-import { useStore } from '@/mstore';
+import { filterStore, projectStore, useStore } from '@/mstore';
 import { Button } from '@/ui/actions/button';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { Tooltip } from '@/ui/overlays/tooltip';
@@ -16,6 +16,7 @@ import {
 } from 'App/components/Charts/SubBars';
 import 'App/components/Dashboard/charts.css';
 import { useModal } from 'App/components/Modal';
+import type { Filter } from 'App/mstore/types/filterConstants';
 import FilterItem from 'App/mstore/types/filterItem';
 import type Funnel from 'App/mstore/types/funnel';
 import type FunnelStage from 'App/mstore/types/funnelStage';
@@ -107,22 +108,73 @@ function excludeStep(step: FilterItem): FilterItem | null {
 const stepCount = (filters: any[] = []) =>
   filters.filter((f) => f.isEvent && !exclusions.has(f)).length;
 
+const TAG_EVENT = 'TAG_TRIGGER';
+const projectFilters = (): Filter[] =>
+  filterStore.filters[String(projectStore.activeSiteId)] ?? [];
+const shownName = (f?: Filter) => f && (f.displayName || f.name);
+// every tag is a TAG_TRIGGER event; which tag is in the step's value
+const tagOf = (stage: FunnelStage) => {
+  const id = String(stage.value?.[0] ?? '');
+  return projectFilters().find(
+    (f) => f.category === 'features' && String(f.id) === id,
+  );
+};
+const eventOf = (name: string) =>
+  projectFilters().find(
+    (f) => f.isEvent && f.category !== 'features' && f.name === name,
+  );
+
+/** loads the steps' event properties for the names after "where"; changes once they're in */
+export function useStepProperties(stages: FunnelStage[]): number {
+  const [loaded, setLoaded] = React.useState(0);
+  useEffect(() => {
+    const ids = new Set<string>();
+    stages.forEach((s) => {
+      if (!s.subfilters?.length || s.type === TAG_EVENT) return;
+      const event = eventOf(s.type);
+      if (event && !event.filters?.length) ids.add(event.id);
+    });
+    if (!ids.size) return;
+    let live = true;
+    void Promise.all(
+      [...ids].map((id) => filterStore.getEventFilters(id).catch(() => [])),
+    ).then(() => {
+      if (live) setLoaded((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [stages]);
+  return loaded;
+}
+
 export function stageText(stage: FunnelStage, t: TFunction): string {
-  const subs = Array.isArray(stage.subfilters) ? stage.subfilters : [];
+  const tag = stage.type === TAG_EVENT ? shownName(tagOf(stage)) : undefined;
+  const event = tag ? undefined : eventOf(stage.type);
+  const name = tag ?? shownName(event) ?? stage.label;
+  const subs = (Array.isArray(stage.subfilters) ? stage.subfilters : []).filter(
+    (sf) => !(tag && sf.name === 'tagId'),
+  );
   if (subs.length) {
-    const parts = subs.map((sf) =>
-      sf.value?.length && sf.value[0]
-        ? `${sf.name} ${sf.operator} ${sf.value.join(` ${t('or')} `)}`
-        : sf.name,
-    );
-    return `${stage.label} ${t('where')} ${parts.join(` ${stage.propertyOrder || 'and'} `)}`;
+    const parts = subs.map((sf) => {
+      const prop =
+        shownName(event?.filters?.find((p) => p.name === sf.name)) ??
+        shownName(
+          projectFilters().find((f) => !f.isEvent && f.name === sf.name),
+        ) ??
+        sf.name;
+      return sf.value?.length && sf.value[0]
+        ? `${prop} ${sf.operator} ${sf.value.join(` ${t('or')} `)}`
+        : prop;
+    });
+    return `${name} ${t('where')} ${parts.join(` ${stage.propertyOrder || 'and'} `)}`;
   }
-  if (stage.value?.length && stage.value[0]) {
-    return `${stage.label} ${stage.operator} ${stage.value
+  if (!tag && stage.value?.length && stage.value[0]) {
+    return `${name} ${stage.operator} ${stage.value
       .map((v) => `"${String(v)}"`)
       .join(` ${t('or')} `)}`;
   }
-  return stage.label;
+  return name;
 }
 
 function FunnelWidget({
@@ -151,6 +203,7 @@ function FunnelWidget({
   const cool = React.useRef<ReturnType<typeof setTimeout>>(undefined);
   const funnel = data?.funnel || ({ stages: [] } as unknown as Funnel);
   const stages = funnel.stages;
+  useStepProperties(stages);
   const isUsers = metric?.metricFormat === 'userCount';
   const unit = isUsers ? t('users') : t('sessions');
   const horizontal = metric?.viewType === 'columnChart';

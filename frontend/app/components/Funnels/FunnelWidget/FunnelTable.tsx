@@ -14,7 +14,7 @@ import Funnel from 'App/mstore/types/funnel';
 import Widget from 'App/mstore/types/widget';
 import { exportAntCsv } from 'App/utils';
 
-import { stageText } from './FunnelWidget';
+import { stageText, useStepProperties } from './FunnelWidget';
 
 interface Props {
   metric?: Widget;
@@ -24,6 +24,7 @@ interface Props {
 
 function FunnelTable(props: Props) {
   const { t } = useTranslation();
+  const propsLoaded = useStepProperties(props.data.funnel.stages);
   /* antd-shaped column specs: `exportAntCsv` reads `dataIndex` / `_pureTitle` */
   const defaultTableProps: Record<string, any>[] = [
     {
@@ -85,7 +86,7 @@ function FunnelTable(props: Props) {
     }
     setTableProps(tablePropsCopy);
     setTableData(tableDataCopy);
-  }, [props.data, props.compData, t]);
+  }, [props.data, props.compData, t, propsLoaded]);
 
   const columns: Column<Record<string, any>>[] = tableProps.map((c) => ({
     title: c.title,
