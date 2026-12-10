@@ -107,6 +107,10 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
 	}
+	privateAllow, err := parsePrivateAllowlist(cfg.AssetsPrivateAllow)
+	if err != nil {
+		return nil, errors.Wrap(err, "ASSETS_PRIVATE_ALLOWLIST")
+	}
 	c := &cacher{
 		log:        log,
 		timeoutMap: newTimeoutMap(),
@@ -114,7 +118,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		httpClient: &http.Client{
 			Transport: &http.Transport{
 				TLSClientConfig:     tlsConfig,
-				DialContext:         guardedDialer(cfg.AssetsAllowPrivate),
+				DialContext:         guardedDialer(cfg.AssetsAllowPrivate, privateAllow),
 				TLSHandshakeTimeout: 5 * time.Second,
 				MaxConnsPerHost:     8,
 				MaxIdleConns:        100,
