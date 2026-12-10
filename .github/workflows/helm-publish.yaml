@@ -33,19 +33,19 @@ jobs:
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout tooling (main)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: tooling
 
       - name: Checkout release tag
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
           path: src
           fetch-depth: 0
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.HELM_PUBLISH_ROLE_ARN }}
           aws-region: us-east-1
