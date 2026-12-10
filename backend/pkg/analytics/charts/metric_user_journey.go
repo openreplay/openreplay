@@ -195,10 +195,13 @@ func (h *UserJourneyQueryBuilder) buildQuery(p *Payload) ([]string, map[string]a
 	qp.Set("projectId", p.ProjectId)
 	qp.Set("startTimestamp", p.StartTimestamp)
 	qp.Set("endTimestamp", p.EndTimestamp)
-	//Remove useless starting point
+	// Remove useless starting point.
+	// A valueless start point is kept when it is a custom event because UI is sending a name attribute
 	i := 0
 	for i < len(p.StartPoint) {
-		if p.StartPoint[i].Operator != "isAny" && len(p.StartPoint[i].Value) == 0 && len(p.StartPoint[i].Filters) == 0 {
+		sp := p.StartPoint[i]
+		namedCustomEvent := !sp.AutoCaptured && strings.TrimSpace(sp.Name) != ""
+		if !namedCustomEvent && sp.Operator != "isAny" && len(sp.Value) == 0 && len(sp.Filters) == 0 {
 			p.StartPoint = slices.Delete(p.StartPoint, i, i+1)
 		} else {
 			i++
