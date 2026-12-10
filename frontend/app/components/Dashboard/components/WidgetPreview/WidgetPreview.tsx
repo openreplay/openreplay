@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FUNNEL, RETENTION, TIMESERIES } from 'App/constants/card';
 import { useStore } from 'App/mstore';
-import RetentionStart from 'Components/Dashboard/components/WidgetDateRange/RetentionStart';
+import RetentionWindow from 'Components/Dashboard/components/WidgetDateRange/RetentionWindow';
 import WidgetDateRange from 'Components/Dashboard/components/WidgetDateRange/WidgetDateRange';
 import WidgetOptions from 'Components/Dashboard/components/WidgetOptions';
 
@@ -87,7 +87,7 @@ function WidgetPreview(props: Props) {
       <div className="m-cardp__toolbar-left">
         <span className="m-pa__head-title">{t('Preview')}</span>
         {metric.metricType === RETENTION ? (
-          <RetentionStart />
+          <RetentionWindow />
         ) : (
           <WidgetDateRange
             hasGranularSettings={hasGranularSettings}

@@ -161,6 +161,13 @@
   border-color: var(--m-border-danger);
 }
 
+.m-dr__limit {
+  margin: var(--m-space-2) 0 0;
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+  text-align: center;
+}
+
 /* in the phone filter drawer: the presets as rows, no box; the section's
    title already names the field */
 .m-dr__sheet {

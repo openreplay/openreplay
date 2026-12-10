@@ -116,14 +116,6 @@ function RetentionChart({
     <div
       className={`m-ret${inGrid ? ' is-compact' : ''}${onDrill ? '' : ' is-inert'}`}
     >
-      {view === 'cohorts' && hasWeekend && !inGrid && !bare ? (
-        <div className="m-ret__legend">
-          <span>
-            <i className="m-ret__hatch" aria-hidden="true" />
-            {t('Weekend')}
-          </span>
-        </div>
-      ) : null}
       {view === 'cohorts' ? (
         <Cohorts
           retention={retention}
@@ -141,22 +133,14 @@ function RetentionChart({
           selected={selected}
         />
       )}
-      {inGrid || bare ? null : (
-        <p className="m-ret__note">
-          {view === 'cohorts'
-            ? t(
-                'Each row is the unique users active that day. Each cell is the share of them back that many days later.',
-              )
-            : t(
-                'The {{users}} unique users seen from {{from}} to {{to}}, and the share of them back each day after their first visit in that time.',
-                {
-                  users: first.users.toLocaleString(),
-                  from: dayName(retention.start),
-                  to: dayName(addDays(retention.start, retention.days)),
-                },
-              )}
-        </p>
-      )}
+      {view === 'cohorts' && hasWeekend && !inGrid && !bare ? (
+        <div className="m-ret__legend">
+          <span>
+            <i className="m-ret__hatch" aria-hidden="true" />
+            {t('Weekend')}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

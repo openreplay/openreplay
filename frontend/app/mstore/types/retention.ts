@@ -1,7 +1,9 @@
 import { DateTime } from 'luxon';
 
+/** the presets; a custom window is 2 to 14 days, as the API takes */
 export const RETENTION_DAYS = [7, 14] as const;
-export type RetentionDays = (typeof RETENTION_DAYS)[number];
+export const MIN_RETENTION_DAYS = 2;
+export const MAX_RETENTION_DAYS = 14;
 
 // calendar days in the app's timezone (luxon defaultZone): a clock change
 // must not move a cohort

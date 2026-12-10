@@ -1198,7 +1198,7 @@
 .m-ret__legend {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: var(--m-space-4);
   font-size: var(--m-text-xs);
   color: var(--m-content-secondary);
@@ -1293,12 +1293,6 @@
 }
 .m-ret.is-inert .m-ret__pt {
   cursor: default;
-}
-.m-ret__note,
-.m-fuse__note {
-  margin: 0;
-  font-size: var(--m-text-xs);
-  color: var(--m-content-muted);
 }
 .m-ret__scroll {
   overflow-x: auto;

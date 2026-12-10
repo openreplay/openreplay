@@ -157,7 +157,7 @@ const FilterSection = observer(
       : isHeatMap || isWebVitals
         ? t('Add the page')
         : isPeople
-          ? t('Filter the users')
+          ? t('Add filter')
           : t('Add an event or filter');
     const heading = isFunnel
       ? t('Steps')
@@ -266,7 +266,7 @@ const FeaturesGroup = observer(({ metric }: { metric: any }) => {
   const labels: Record<FeatureKind, string> = {
     location: t('Pages'),
     click: t('Clicks'),
-    custom: t('Custom events'),
+    custom: t('Events'),
   };
   return (
     <section className="m-defs__group" aria-label={t('Features')}>
@@ -276,7 +276,7 @@ const FeaturesGroup = observer(({ metric }: { metric: any }) => {
         value={metric.featureKinds}
         onChange={(kinds) => metric.setFeatureKinds(kinds)}
         options={FEATURE_KINDS.map((k) => ({ value: k, label: labels[k] }))}
-        allLabel={t('Pages, clicks and custom events')}
+        allLabel={t('Pages, clicks and events')}
         ariaLabel={t('Which features are ranked')}
       />
     </section>

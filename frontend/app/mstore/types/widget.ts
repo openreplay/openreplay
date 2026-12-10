@@ -47,11 +47,7 @@ import FeatureUsage, { FEATURE_KINDS, type FeatureKind } from './featureUsage';
 import Filter from './filter';
 import FilterItem from './filterItem';
 import FilterSeries from './filterSeries';
-import Retention, {
-  type RetentionDays,
-  defaultFirstSeen,
-  utcDayOf,
-} from './retention';
+import Retention, { defaultFirstSeen, utcDayOf } from './retention';
 import { SessionsByRow } from './sessionsCardData';
 
 export class InsightIssue {
@@ -141,7 +137,7 @@ export default class Widget {
   /** retention: the day the cohort was first seen; like the period, not saved */
   firstSeen: number = defaultFirstSeen();
   /** retention: how many days the cohort is followed; not saved either */
-  retentionDays: RetentionDays = 7;
+  retentionDays: number = 7;
   /** feature usage: the kinds ranked, never none; all of them is sent as `[]` */
   featureKinds: FeatureKind[] = [...FEATURE_KINDS];
 
@@ -288,6 +284,10 @@ export default class Widget {
       if (this.metricType === FUNNEL) {
         this.series[0].filter.eventsOrder = 'then';
         this.series[0].filter.eventsOrderSupport = ['then'];
+      }
+
+      if (this.metricType === RETENTION || this.metricType === FEATURE_USAGE) {
+        this.series[0].filter.eventsOrder = 'or';
       }
 
       if (this.metricType === USER_PATH) {
@@ -442,6 +442,9 @@ export default class Widget {
         this.featureKinds.length === FEATURE_KINDS.length
           ? []
           : [...this.featureKinds];
+    }
+
+    if (this.metricType === RETENTION || this.metricType === FEATURE_USAGE) {
       data.series = data.series.map((s: any) => ({
         ...s,
         filter: { ...s.filter, eventsOrder: 'or' },

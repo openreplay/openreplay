@@ -40,6 +40,8 @@ export interface DateRangeProps {
   withTime?: boolean;
   /** shown and picked in this zone; luxon defaultZone (the app's) when unset */
   zone?: string;
+  /** the longest custom range, in days after its first day */
+  maxDays?: number;
 }
 
 type End = 'from' | 'to';
@@ -72,6 +74,10 @@ const fromGridDay = (day: Date, zone?: string) =>
     { zone },
   );
 
+/** the last day the calendar offers: today, or `cap` when it comes first */
+const lastDay = (cap: number | null, zone?: string) =>
+  cap != null && cap < Date.now() ? toGridDay(cap, zone) : new Date();
+
 export function DateRange({
   period,
   onChange,
@@ -82,6 +88,7 @@ export function DateRange({
   variant = 'outline',
   withTime = false,
   zone,
+  maxDays,
 }: DateRangeProps) {
   const { t } = useTranslation();
   const inSheet = useInFilterSheet();
@@ -174,6 +181,14 @@ export function DateRange({
       ? t('Custom range')
       : t(options.find((o) => o.value === rangeName)?.label ?? rangeName);
 
+  const capEnd =
+    maxDays != null && shown.from != null
+      ? inZone(shown.from, zone)
+          .startOf('day')
+          .plus({ days: maxDays })
+          .toMillis()
+      : null;
+
   const onType = (end: End, value: string) => {
     setText((d) => ({ ...d, [end]: value }));
     if (!value) {
@@ -185,6 +200,7 @@ export function DateRange({
     const ok =
       !!day?.isValid &&
       day.toMillis() <= Date.now() &&
+      !(end === 'to' && capEnd != null && day.toMillis() > capEnd) &&
       commit({ ...shown, [end]: endAt(day, end) });
     setBad((b) => ({ ...b, [end]: ok ? undefined : 'day' }));
   };
@@ -321,9 +337,14 @@ export function DateRange({
               selected={range}
               onPickDay={onPickDay}
               picking={step}
-              disableAfter={new Date()}
+              disableAfter={lastDay(step === 'to' ? capEnd : null, zone)}
             />
           </Suspense>
+          {maxDays != null && (
+            <p className="m-dr__limit">
+              {t('{{n}} days at most', { n: maxDays })}
+            </p>
+          )}
         </div>
       )}
     </div>
