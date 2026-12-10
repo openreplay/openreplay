@@ -6,6 +6,10 @@ import com.openreplay.tracker.OpenReplay
 import com.openreplay.tracker.models.OROptions
 import com.openreplay.tracker.models.RecordingFrequency
 import com.openreplay.tracker.models.RecordingQuality
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import kotlin.math.abs
 
 class ReactNativeModule(reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
@@ -147,5 +151,79 @@ class ReactNativeModule(reactContext: ReactApplicationContext) :
   @ReactMethod
   fun sendMessage(type: String, message: String) {
     OpenReplay.sendMessage(type, message)
+  }
+
+  // Product analytics; properties come as JSON from src/analytics.ts
+
+  @ReactMethod
+  fun analyticsTrack(name: String, propertiesJSON: String, sendImmediately: Boolean) {
+    OpenReplay.analytics.track(name, jsonToMap(propertiesJSON), sendImmediately)
+  }
+
+  @ReactMethod
+  fun analyticsIdentify(userID: String) {
+    OpenReplay.analytics.identify(userID)
+  }
+
+  @ReactMethod
+  fun analyticsReset() {
+    OpenReplay.analytics.reset()
+  }
+
+  @ReactMethod
+  fun analyticsRegister(propertiesJSON: String) {
+    OpenReplay.analytics.events.register(jsonToMap(propertiesJSON))
+  }
+
+  @ReactMethod
+  fun analyticsRegisterOnce(propertiesJSON: String) {
+    OpenReplay.analytics.events.registerOnce(jsonToMap(propertiesJSON))
+  }
+
+  @ReactMethod
+  fun analyticsUnregister(keysJSON: String) {
+    val keys = try {
+      val array = JSONArray(keysJSON)
+      (0 until array.length()).mapNotNull { array.optString(it, null) }
+    } catch (e: JSONException) {
+      emptyList()
+    }
+    OpenReplay.analytics.events.unregister(keys)
+  }
+
+  @ReactMethod
+  fun analyticsResetSuperProperties() {
+    OpenReplay.analytics.events.reset()
+  }
+
+  @ReactMethod
+  fun analyticsPeopleSet(propertiesJSON: String) {
+    OpenReplay.analytics.people.set(jsonToMap(propertiesJSON))
+  }
+
+  @ReactMethod
+  fun analyticsPeopleSetOnce(propertiesJSON: String) {
+    OpenReplay.analytics.people.setOnce(jsonToMap(propertiesJSON))
+  }
+
+  @ReactMethod
+  fun analyticsPeopleIncrement(key: String, by: Double) {
+    // JS numbers arrive as doubles; whole ones go out as integers
+    val value: Number = if (by % 1.0 == 0.0 && abs(by) < 1e15) by.toLong() else by
+    OpenReplay.analytics.people.increment(key, value)
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun jsonToMap(json: String): Map<String, Any?> = try {
+    jsonValue(JSONObject(json)) as Map<String, Any?>
+  } catch (e: JSONException) {
+    emptyMap()
+  }
+
+  private fun jsonValue(value: Any?): Any? = when (value) {
+    null, JSONObject.NULL -> null
+    is JSONObject -> value.keys().asSequence().associateWith { jsonValue(value.opt(it)) }
+    is JSONArray -> (0 until value.length()).map { jsonValue(value.opt(it)) }
+    else -> value
   }
 }

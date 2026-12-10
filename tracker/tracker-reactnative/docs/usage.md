@@ -1,6 +1,6 @@
 # @openreplay/react-native — setup and usage
 
-Records sessions of a React Native app on iOS and Android (screen, taps and swipes, inputs, network, crashes, logs, performance) through the native OpenReplay iOS and Android SDKs, and sends them to OpenReplay (cloud or self-hosted).
+Records sessions of a React Native app on iOS and Android (screen, taps and swipes, inputs, network, crashes, logs, performance) and product analytics events and user profiles through the native OpenReplay iOS and Android SDKs, and sends them to OpenReplay (cloud or self-hosted).
 Full docs: https://docs.openreplay.com/en/rn-sdk
 
 ## 1. Install
@@ -62,7 +62,7 @@ All options are optional; pass `{}` for the defaults. Several are read only by t
 | Option | Type | Android | iOS | |
 |---|---|---|---|---|
 | `crashes` | boolean | `true` | `true` | Crash reporting |
-| `analytics` | boolean | `true` | `true` | `ORTrackedView` events |
+| `analytics` | boolean | `true` | `true` | `ORTrackedView` events (product analytics is always on, see section 7) |
 | `performances` | boolean | `true` | `true` | Performance listener |
 | `logs` | boolean | **`false`** | **`true`** | Logs listener |
 | `screen` | boolean | `true` | `true` | Screen recording |
@@ -85,7 +85,9 @@ Openreplay.tracker.setMetadata('plan', 'pro'); // add the key in project metadat
 
 `setUserID` and `setMetadata` are also named exports: `import { setUserID, setMetadata } from '@openreplay/react-native'`. Call them after `startSession`.
 
-On logout, call `Openreplay.tracker.stop()` and then `startSession(...)` again so the next user gets a new session.
+`setUserID` also identifies the product analytics user, and replaces `/` with `_` (as the web tracker does) so the session and the profile share one id.
+
+On logout, call `Openreplay.analytics.reset()`: it ends the session and records the rest of the run as a new, anonymous one (see section 7).
 
 ## 4. Privacy
 
@@ -193,7 +195,38 @@ const openReplayRelayMiddleware = createRelayMiddleware()(appWrapper);
 // add it to the Relay network layer's middleware list
 ```
 
-## 7. Verify
+## 7. Product analytics
+
+`Openreplay.analytics` (also the named export `analytics`) records custom events with super properties, and user profiles, with the same API as the web tracker's `tracker.analytics`. The native SDKs send them to `/v1/sdk/i` under the session's token, so they show up in Product Analytics and on the session. Calls made before `startSession` are queued until the session runs.
+
+```ts
+import Openreplay from '@openreplay/react-native';
+const { analytics } = Openreplay;
+
+analytics.identify(user.id); // also sets the session's user ID
+analytics.people.set({ email: user.email, plan: 'pro' }); // or set('plan', 'pro')
+analytics.people.setOnce({ signup_source: 'ad' });
+analytics.people.increment('logins'); // increment(key, by = 1)
+
+// Added to every event and kept across app launches.
+analytics.events.register({ app_flavor: 'beta' });
+analytics.events.registerOnce({ first_open: new Date() });
+analytics.events.unregister('app_flavor');
+
+analytics.track('purchase', { sku: 'x1', price: 9.5 });
+analytics.track('checkout_failed', { reason }, { send_immediately: true }); // skips the 5 s batch
+
+analytics.reset(); // on logout
+```
+
+- `email`, `name`, `first_name`, `last_name`, `phone` and `avatar` fill the profile's fields; other keys become custom properties. Profile changes need an identified user: call `identify()` or `setUserID()` first, or they are dropped.
+- `reset()` forgets the user and the super properties, starts a new device id, and ends the running session, because the backend attributes events to the session's user. What was recorded before goes out with that session; the rest of the run is a new, anonymous session. Profiles are deleted from the dashboard; the SDK cannot delete them.
+- Properties are sent as JSON: dates become ISO strings, `undefined` and functions are left out. Keys the web SDK fills itself (`os`, `platform`, `user_id`, `timezone`, ...) are dropped from event and super properties.
+- The web tracker's method names work too: `events.setProperty`, `events.setPropertiesOnce`, `events.unsetProperties`, `people.setProperties`, `people.setPropertiesOnce`.
+- `tracker.event()` stays a replay event (shown in the session); use `analytics.track()` for product analytics.
+- Needs iOS SDK 1.0.27+ and Android SDK v1.1.18+ (pulled in by this package). After updating the package, rebuild the app: with an older native build the calls only log a warning.
+
+## 8. Verify
 
 1. Rebuild the native app (`npx react-native run-ios` / `run-android`, or `npx expo run:*`). A Metro reload is not enough after installing.
 2. Temporarily pass `debugLogs: true` (and `wifiOnly: false` on Android) and watch the Xcode console or `adb logcat` for OpenReplay output after start.
@@ -201,7 +234,7 @@ const openReplayRelayMiddleware = createRelayMiddleware()(appWrapper);
 4. Tap around, then open the project in the OpenReplay dashboard: the session appears under Sessions.
 5. Remove `debugLogs: true` before shipping.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 - `The package '@openreplay/react-native' doesn't seem to be linked` (thrown when rendering `ORTouchTrackingView` / `ORTrackedInput` / `ORSanitizedView` / `ORTrackedView`): run `pod install`, rebuild the app, and don't use Expo Go.
 - Gradle can't resolve `com.github.openreplay:android-tracker`: add `maven { url "https://jitpack.io" }` to the app's repositories (`settings.gradle` `dependencyResolutionManagement`, or `allprojects` in the root `build.gradle`).

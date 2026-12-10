@@ -13,6 +13,14 @@ import {
 import type { TurboModule } from 'react-native';
 import network from './network';
 import type { Options as NetworkOptions } from './network';
+import { createAnalytics } from './analytics';
+import type { AnalyticsBridge } from './analytics';
+
+export type {
+  Analytics,
+  AnalyticsEvents,
+  AnalyticsPeople,
+} from './analytics';
 
 const LINKING_ERROR =
   `The package '@openreplay/react-native' doesn't seem to be linked. Make sure: \n\n` +
@@ -34,7 +42,7 @@ interface Options {
   screenshotQuality?: 'low' | 'standard' | 'high';
 }
 
-interface IORTrackerConnector extends TurboModule {
+interface IORTrackerConnector extends TurboModule, AnalyticsBridge {
   startSession: (
     projectKey: string,
     optionsDict: Options,
@@ -208,6 +216,13 @@ const ORTrackedView = React.forwardRef<View, ORTrackedViewProps>(
 );
 ORTrackedView.displayName = 'ORTrackedView';
 
+/**
+ * Product analytics: custom events with super properties, and user profiles.
+ * Same API as the web tracker's `tracker.analytics`. Not the `analytics`
+ * start option, which turns on `ORTrackedView` events.
+ */
+export const analytics = createAnalytics(ORTrackerConnector);
+
 export function setMetadata(key: string, value: string) {
   ORTrackerConnector.setMetadata(key, value);
 }
@@ -259,6 +274,7 @@ const patchNetwork = (
 
 export default {
   tracker: ORTrackerConnector as IORTrackerConnector,
+  analytics,
   sendCustomMessage: sendMessage,
   patchNetwork: patchNetwork,
   ORTouchTrackingView: RnTrackerTouchTrackingView,

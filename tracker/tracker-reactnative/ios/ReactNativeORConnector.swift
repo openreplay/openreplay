@@ -87,4 +87,59 @@ public class ORTrackerConnector: NSObject {
     open func sendMessage(_ msgType: String, msg: String) {
         Openreplay.shared.sendMessage(msgType, msg)
     }
+
+    // MARK: Product analytics; properties come as JSON from src/analytics.ts
+
+    @objc(analyticsTrack:propertiesJSON:sendImmediately:)
+    open func analyticsTrack(_ name: String, propertiesJSON: String, sendImmediately: Bool) {
+        Openreplay.shared.analytics.track(name, properties: jsonObject(propertiesJSON), sendImmediately: sendImmediately)
+    }
+
+    @objc(analyticsIdentify:)
+    open func analyticsIdentify(_ userID: String) {
+        Openreplay.shared.analytics.identify(userID)
+    }
+
+    @objc open func analyticsReset() {
+        Openreplay.shared.analytics.reset()
+    }
+
+    @objc(analyticsRegister:)
+    open func analyticsRegister(_ propertiesJSON: String) {
+        Openreplay.shared.analytics.events.register(jsonObject(propertiesJSON))
+    }
+
+    @objc(analyticsRegisterOnce:)
+    open func analyticsRegisterOnce(_ propertiesJSON: String) {
+        Openreplay.shared.analytics.events.registerOnce(jsonObject(propertiesJSON))
+    }
+
+    @objc(analyticsUnregister:)
+    open func analyticsUnregister(_ keysJSON: String) {
+        let keys = (try? JSONSerialization.jsonObject(with: Data(keysJSON.utf8))) as? [String] ?? []
+        Openreplay.shared.analytics.events.unregister(keys)
+    }
+
+    @objc open func analyticsResetSuperProperties() {
+        Openreplay.shared.analytics.events.reset()
+    }
+
+    @objc(analyticsPeopleSet:)
+    open func analyticsPeopleSet(_ propertiesJSON: String) {
+        Openreplay.shared.analytics.people.set(jsonObject(propertiesJSON))
+    }
+
+    @objc(analyticsPeopleSetOnce:)
+    open func analyticsPeopleSetOnce(_ propertiesJSON: String) {
+        Openreplay.shared.analytics.people.setOnce(jsonObject(propertiesJSON))
+    }
+
+    @objc(analyticsPeopleIncrement:by:)
+    open func analyticsPeopleIncrement(_ key: String, by: NSNumber) {
+        Openreplay.shared.analytics.people.increment(key, by: by.doubleValue)
+    }
+
+    private func jsonObject(_ json: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+    }
 }
