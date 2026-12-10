@@ -64,10 +64,12 @@ labelled `View`, or with the `viewName` of an `ORTrackedView` around it.
 
 To hide all text without wrapping each widget, set `maskAllText: true`. Every
 `Text`, `RichText` and text field is covered with an opaque grey box, and touch
-labels no longer read text from the screen. Icons drawn from an icon font are
-text too, so they are covered as well. Text painted straight onto a canvas (a
-`CustomPainter` using `TextPainter`, as most chart packages do for axis and
-value labels) is not detected: wrap those widgets in `ORSanitizedView`.
+labels no longer read text from the screen; `observeInput` values are sent
+masked. Icons drawn from an icon font are text too, so they are covered as
+well. Text painted straight onto a canvas (a `CustomPainter` using
+`TextPainter`, as most chart packages do for axis and value labels) is not
+detected, and text that overflows its box (`overflow: TextOverflow.visible`)
+shows past the edge: wrap those widgets in `ORSanitizedView`.
 
 ```dart
 await OpenReplay.instance.start(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openreplay/openreplay.dart';
 import 'package:openreplay/src/analytics/batcher.dart';
@@ -544,6 +545,42 @@ void main() {
           .expand((b) => ((b.$2['data']! as Map)['user_actions']! as List))
           .map((a) => (a as Map)['user_id']);
       expect(ids, ['team_alice']);
+    });
+
+    testWidgets('maskAllText keeps screen text out of clicks and inputs',
+        (tester) async {
+      await tester.pumpWidget(const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: Text('Balance 1,234,567')),
+      ));
+      await tester.runAsync(() => OpenReplay.instance.start(
+            projectKey: 'key',
+            serverUrl: 'http://127.0.0.1:${server.port}',
+            options: const OROptions(
+              logs: false,
+              crashes: false,
+              performances: false,
+              screen: false,
+              maskAllText: true,
+            ),
+          ));
+      final controller = TextEditingController();
+      final unobserve =
+          OpenReplay.instance.observeInput(controller, label: 'Card');
+      addTearDown(controller.dispose);
+      addTearDown(unobserve);
+
+      await tester.tap(find.text('Balance 1,234,567'));
+      controller.text = '4242 4242 4242 4242';
+      // Past the input debounce.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.runAsync(MessageCollector.shared.flush);
+
+      final sent = ingest.map((i) => i.$2).join();
+      expect(sent, contains('View'));
+      expect(sent, contains('****'));
+      expect(sent, isNot(contains('Balance')));
+      expect(sent, isNot(contains('4242')));
     });
   });
 }

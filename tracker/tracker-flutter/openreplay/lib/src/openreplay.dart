@@ -442,13 +442,18 @@ class OpenReplay with WidgetsBindingObserver {
   /// ```dart
   /// OpenReplay.instance.observeInput(controller, label: 'Email');
   /// ```
+  ///
+  /// Values are sent masked when [masked] or [OROptions.maskAllText] is set.
   VoidCallback observeInput(
     TextEditingController controller, {
     required String label,
     bool masked = false,
   }) {
-    void listener() => Analytics.shared
-        .sendInput(value: controller.text, label: label, masked: masked);
+    void listener() => Analytics.shared.sendInput(
+          value: controller.text,
+          label: label,
+          masked: masked || options.maskAllText,
+        );
     controller.addListener(listener);
     return () => controller.removeListener(listener);
   }

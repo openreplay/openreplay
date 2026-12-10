@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,17 +8,16 @@ import 'package:openreplay/src/capture/mask.dart';
 import 'package:openreplay/src/capture/screenshot_manager.dart';
 import 'package:openreplay/src/options.dart';
 
+/// Reads a pixel of a captured frame: RGB at fractions of its width and
+/// height.
+typedef Frame = List<int> Function(double x, double y);
+
 void main() {
-  // RGB at the centre of the text, of the text field and of an empty area,
-  // for every frame handed to the native encoder.
-  final text = <List<int>>[];
-  final field = <List<int>>[];
-  final blank = <List<int>>[];
+  // Every frame handed to the native encoder.
+  final frames = <Frame>[];
 
   setUp(() {
-    text.clear();
-    field.clear();
-    blank.clear();
+    frames.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('openreplay'),
             (call) async {
@@ -25,26 +26,29 @@ void main() {
       final rgba = args['rgba']! as Uint8List;
       final width = args['width']! as int;
       final height = args['height']! as int;
-      List<int> rgbAt(int x, int y) {
-        final i = (y * width + x) * 4;
+      frames.add((x, y) {
+        final i = ((height * y).floor() * width + (width * x).floor()) * 4;
         return rgba.sublist(i, i + 3);
-      }
-
-      // The app below puts the text in the top-left quarter of the screen and
-      // the field in the bottom-left one.
-      text.add(rgbAt(width ~/ 4, height ~/ 4));
-      field.add(rgbAt(width ~/ 4, height * 3 ~/ 4));
-      blank.add(rgbAt(width * 3 ~/ 4, height * 3 ~/ 4));
+      });
       return <String, Object?>{
         'bytes': Uint8List.fromList([1, 2, 3]),
-        'hash': text.length,
+        'hash': frames.length,
       };
     });
   });
 
-  // The test font draws every glyph as a solid square, so the centre of each
-  // quarter is covered by black glyphs on white.
+  // The test font draws every glyph as a solid square: two of them fill most
+  // of a quarter of the screen with black.
   const style = TextStyle(fontSize: 200, color: Color(0xFF000000));
+  const quarterText = Align(
+    alignment: Alignment.topLeft,
+    child: FractionallySizedBox(
+      widthFactor: 0.5,
+      heightFactor: 0.5,
+      alignment: Alignment.topLeft,
+      child: Text('XX', style: style),
+    ),
+  );
   final controller = TextEditingController(text: 'XX');
   final focusNode = FocusNode();
   tearDownAll(() {
@@ -52,46 +56,25 @@ void main() {
     focusNode.dispose();
   });
 
-  Widget app() => OpenReplayWidget(
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: ColoredBox(
-            color: const Color(0xFFFFFFFF),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  child: FractionallySizedBox(
-                    alignment: Alignment.topLeft,
-                    widthFactor: 0.5,
-                    child: Text('XX', style: style),
-                  ),
-                ),
-                Expanded(
-                  child: FractionallySizedBox(
-                    alignment: Alignment.topLeft,
-                    widthFactor: 0.5,
-                    child: EditableText(
-                      controller: controller,
-                      focusNode: focusNode,
-                      style: style,
-                      cursorColor: const Color(0xFF000000),
-                      backgroundCursorColor: const Color(0xFF000000),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-  Future<void> captureOnce(WidgetTester tester, OROptions options) async {
+  /// Captures one frame of [screen] on a white background. [then] runs after
+  /// the first pump, to change the screen before the capture.
+  Future<Frame> captureOnce(
+    WidgetTester tester,
+    OROptions options,
+    Widget screen, {
+    Future<void> Function()? then,
+  }) async {
     ScreenshotManager.shared
       ..setOptions(options)
       ..setSettings(ORCaptureSettings.fromServer(fps: 1, quality: 'low'));
     try {
-      await tester.pumpWidget(app());
+      await tester.pumpWidget(OpenReplayWidget(
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ColoredBox(color: const Color(0xFFFFFFFF), child: screen),
+        ),
+      ));
+      await then?.call();
       // The throttle reads the wall clock and the manager is a singleton, so
       // step past the interval of whichever test captured before this one.
       await tester.runAsync(
@@ -109,6 +92,8 @@ void main() {
     } finally {
       ScreenshotManager.shared.stop();
     }
+    expect(frames, hasLength(1));
+    return frames.single;
   }
 
   final grey = [
@@ -118,21 +103,110 @@ void main() {
   ];
   const black = [0, 0, 0];
   const white = [255, 255, 255];
+  const masked = OROptions(dedupeFrames: false, maskAllText: true);
+
+  /// Text in the top-left quarter, a text field in the bottom-left one.
+  Widget textAndField() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Expanded(
+            child: FractionallySizedBox(
+              alignment: Alignment.topLeft,
+              widthFactor: 0.5,
+              child: Text('XX', style: style),
+            ),
+          ),
+          Expanded(
+            child: FractionallySizedBox(
+              alignment: Alignment.topLeft,
+              widthFactor: 0.5,
+              child: EditableText(
+                controller: controller,
+                focusNode: focusNode,
+                style: style,
+                cursorColor: const Color(0xFF000000),
+                backgroundCursorColor: const Color(0xFF000000),
+              ),
+            ),
+          ),
+        ],
+      );
 
   testWidgets('maskAllText covers text and text fields with an opaque box',
       (tester) async {
     // isBlur is on by default: text gets the box regardless.
-    await captureOnce(
-        tester, const OROptions(dedupeFrames: false, maskAllText: true));
-    expect(text, [grey]);
-    expect(field, [grey]);
-    expect(blank, [white]);
+    final frame = await captureOnce(tester, masked, textAndField());
+    expect(frame(0.25, 0.25), grey);
+    expect(frame(0.25, 0.75), grey);
+    expect(frame(0.75, 0.75), white);
   });
 
   testWidgets('by default text is recorded as is', (tester) async {
-    await captureOnce(tester, const OROptions(dedupeFrames: false));
-    expect(text, [black]);
-    expect(field, [black]);
-    expect(blank, [white]);
+    final frame = await captureOnce(
+        tester, const OROptions(dedupeFrames: false), textAndField());
+    expect(frame(0.25, 0.25), black);
+    expect(frame(0.25, 0.75), black);
+    expect(frame(0.75, 0.75), white);
+  });
+
+  testWidgets('nothing is masked for a route covered by an opaque one',
+      (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    Route<void> route(Widget page) => PageRouteBuilder<void>(
+          pageBuilder: (_, __, ___) => page,
+          transitionDuration: Duration.zero,
+        );
+    final frame = await captureOnce(
+      tester,
+      const OROptions(dedupeFrames: false, maskAllText: true, isBlur: false),
+      Navigator(
+        key: navigator,
+        onGenerateRoute: (_) =>
+            route(const ORSanitizedView(child: quarterText)),
+      ),
+      then: () async {
+        // The first route stays in the overlay, laid out but not painted.
+        unawaited(navigator.currentState!
+            .push(route(const ColoredBox(color: Color(0xFFFFFFFF)))));
+        await tester.pumpAndSettle();
+      },
+    );
+    expect(frame(0.25, 0.25), white);
+  });
+
+  testWidgets('nothing is masked for children that are not painted',
+      (tester) async {
+    final frame = await captureOnce(
+      tester,
+      masked,
+      const Stack(children: [
+        IndexedStack(index: 1, children: [quarterText, SizedBox()]),
+        Offstage(child: quarterText),
+        Opacity(opacity: 0, child: quarterText),
+      ]),
+    );
+    expect(frame(0.25, 0.25), white);
+  });
+
+  testWidgets('text is masked only where its scroll view shows it',
+      (tester) async {
+    final frame = await captureOnce(
+      tester,
+      masked,
+      Align(
+        alignment: Alignment.topLeft,
+        child: FractionallySizedBox(
+          heightFactor: 0.5,
+          // The second item starts below the list, in its cache extent: laid
+          // out and painted, but clipped by the viewport.
+          child: ListView(children: [
+            const SizedBox(height: 200),
+            const Text('XX', style: style),
+          ]),
+        ),
+      ),
+    );
+    expect(frame(0.1, 0.4), grey);
+    expect(frame(0.1, 0.6), white);
   });
 }
