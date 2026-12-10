@@ -31,6 +31,7 @@ class OROptions {
     this.dedupeFrames = true,
     this.maskPlatformViews = true,
     this.isBlur = true,
+    this.maskAllText = false,
   });
 
   /// Defaults for release builds.
@@ -75,6 +76,22 @@ class OROptions {
   /// A blur keeps the outline of what is underneath; the box keeps nothing.
   final bool isBlur;
 
+  /// Cover all text on screen (`Text`, `RichText`, `TextField`) with an opaque
+  /// box, and keep it out of touch labels, without wrapping each widget in
+  /// `ORSanitizedView`.
+  ///
+  /// Meant for apps whose screens are full of financial or personal data. A
+  /// touch is then labelled with the `viewName` of an enclosing `ORTrackedView`,
+  /// or `View`, and `observeInput` sends its values masked. Icons drawn from an
+  /// icon font are text too, so they are covered as well.
+  ///
+  /// Only the text's layout box is covered. Text painted straight onto a
+  /// canvas (a `CustomPainter` or custom render object using `TextPainter`, as
+  /// most chart packages do for their labels) cannot be found this way, and
+  /// text that overflows its box (`overflow: TextOverflow.visible`) shows past
+  /// the edge: wrap such widgets in `ORSanitizedView`.
+  final bool maskAllText;
+
   OROptions copyWith({bool? screen, bool? analytics}) => OROptions(
         crashes: crashes,
         analytics: analytics ?? this.analytics,
@@ -89,6 +106,7 @@ class OROptions {
         dedupeFrames: dedupeFrames,
         maskPlatformViews: maskPlatformViews,
         isBlur: isBlur,
+        maskAllText: maskAllText,
       );
 }
 

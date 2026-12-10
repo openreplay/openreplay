@@ -270,7 +270,9 @@ class OpenReplay with WidgetsBindingObserver {
     if (options.logs) LogsListener.shared.start();
     if (options.crashes) Crashs.shared.start();
     if (options.performances) unawaited(PerformanceListener.shared.start());
-    if (options.analytics) Analytics.shared.start();
+    if (options.analytics) {
+      Analytics.shared.start(readText: !options.maskAllText);
+    }
     if (options.screen && _session?.framesSupport == true) {
       ScreenshotManager.shared.start(startTs: sessionStartTs);
     }
@@ -440,13 +442,18 @@ class OpenReplay with WidgetsBindingObserver {
   /// ```dart
   /// OpenReplay.instance.observeInput(controller, label: 'Email');
   /// ```
+  ///
+  /// Values are sent masked when [masked] or [OROptions.maskAllText] is set.
   VoidCallback observeInput(
     TextEditingController controller, {
     required String label,
     bool masked = false,
   }) {
-    void listener() => Analytics.shared
-        .sendInput(value: controller.text, label: label, masked: masked);
+    void listener() => Analytics.shared.sendInput(
+          value: controller.text,
+          label: label,
+          masked: masked || options.maskAllText,
+        );
     controller.addListener(listener);
     return () => controller.removeListener(listener);
   }

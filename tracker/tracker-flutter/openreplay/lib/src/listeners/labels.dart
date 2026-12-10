@@ -13,7 +13,10 @@ const int _maxLabelLength = 80;
 /// builds: `--obfuscate` renames symbols, so `runtimeType.toString()` returns
 /// noise in exactly the builds that ship. Text content, found by walking the
 /// hit-tested subtree, is stable instead.
-String labelForHitTest(Iterable<HitTestEntry> path) {
+///
+/// With [readText] off (`OROptions.maskAllText`), only explicit labels are
+/// used.
+String labelForHitTest(Iterable<HitTestEntry> path, {bool readText = true}) {
   final targets = [
     for (final entry in path)
       if (entry.target case final RenderObject target) target,
@@ -24,6 +27,7 @@ String labelForHitTest(Iterable<HitTestEntry> path) {
     final explicit = _explicitLabel(target);
     if (explicit != null) return explicit;
   }
+  if (!readText) return 'View';
   // Text under an ORSanitizedView is hidden from the recording, so it must not
   // leave the device as a touch label either.
   if (targets.any((target) => target is RenderORSanitized)) return 'View';

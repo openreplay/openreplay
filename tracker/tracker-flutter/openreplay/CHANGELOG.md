@@ -1,3 +1,13 @@
+## Unreleased
+
+- New `OROptions.maskAllText` (default `false`). Covers all text on screen
+  (`Text`, `RichText`, `TextField`) with an opaque box and keeps it out of
+  touch labels and `observeInput` values, without wrapping each widget in
+  `ORSanitizedView`.
+- Fixed: masks no longer land on the visible screen for content that is laid
+  out but not shown: a route under the current one, the hidden children of an
+  `IndexedStack`, `Offstage`, list items scrolled out of view.
+
 ## 1.1.0
 
 - New `OpenReplay.instance.analytics`, with the same API as the web tracker's

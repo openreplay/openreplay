@@ -219,12 +219,12 @@ class ScreenshotManager {
       // toImageSync rasterises the existing layer without waiting for a frame.
       var image = boundary.toImageSync(pixelRatio: ratio);
       try {
+        final masks = _maskRects(boundary, ratio);
         image = maskFrame(
           source: image,
-          sensitive: _rects(boundary, ratio),
-          platformViews: _options.maskPlatformViews
-              ? _platformViewRects(boundary, ratio)
-              : const [],
+          sensitive: masks.sensitive,
+          platformViews: masks.platformViews,
+          text: masks.text,
           blurMode: _options.isBlur,
           debugOutlines: _options.debugImages,
         );
@@ -278,59 +278,139 @@ class ScreenshotManager {
     return (_options.targetLongEdge / longEdge).clamp(0.1, 3.0);
   }
 
-  List<Rect> _rects(RenderRepaintBoundary boundary, double ratio) {
-    final out = <Rect>[];
-    for (final node in _sanitized) {
-      if (!node.attached || !node.hasSize) continue;
-      final rect = _rectIn(node, boundary, ratio);
-      if (rect != null) out.add(rect);
-    }
-    return out;
-  }
-
-  /// Rect of [node] in the captured image's pixel space.
+  /// Regions to mask, in the captured image's pixel space, from one walk of
+  /// the render tree: [ORSanitizedView]s, platform views (with
+  /// [OROptions.maskPlatformViews]) and text (with [OROptions.maskAllText]).
   ///
-  /// Computed in the same frame as the snapshot: stale rects smear during
-  /// scrolling.
-  Rect? _rectIn(RenderBox node, RenderRepaintBoundary boundary, double ratio) {
-    try {
-      final transform = node.getTransformTo(boundary);
-      final local = Rect.fromLTWH(0, 0, node.size.width, node.size.height);
-      final global = MatrixUtils.transformRect(transform, local);
-      return Rect.fromLTRB(
-        global.left * ratio,
-        global.top * ratio,
-        global.right * ratio,
-        global.bottom * ratio,
-      );
-    } on Object {
-      // Detached mid-walk, or no common ancestor.
-      return null;
-    }
-  }
-
-  /// Platform views come back blank from toImage, so their rects get covered.
+  /// The walk only enters children that were painted, and clips each rect to
+  /// the clips of its ancestors. A route below an opaque one, the hidden
+  /// children of an `IndexedStack`, and list items in a scroll view's cache
+  /// extent are laid out but not on screen, and their rects would land on top
+  /// of what is.
   ///
   /// Matched with `is` checks, never on type names: `--obfuscate` renames
   /// symbols, so `runtimeType.toString()` would return noise in exactly the
   /// builds that ship.
-  List<Rect> _platformViewRects(RenderRepaintBoundary boundary, double ratio) {
-    final out = <Rect>[];
-    void visit(RenderObject node) {
-      final isPlatformView = node is PlatformViewRenderBox ||
-          node is RenderAndroidView ||
-          node is RenderUiKitView ||
-          node is TextureBox;
-      if (isPlatformView && node is RenderBox && node.hasSize) {
-        final rect = _rectIn(node, boundary, ratio);
-        if (rect != null) out.add(rect);
-        return;
-      }
-      node.visitChildren(visit);
+  ({List<Rect> sensitive, List<Rect> platformViews, List<Rect> text})
+      _maskRects(RenderRepaintBoundary boundary, double ratio) {
+    final sensitive = <Rect>[];
+    final platformViews = <Rect>[];
+    final text = <Rect>[];
+    final findSanitized = _sanitized.isNotEmpty;
+    final findPlatformViews = _options.maskPlatformViews;
+    final findText = _options.maskAllText;
+    if (!findSanitized && !findPlatformViews && !findText) {
+      return (sensitive: sensitive, platformViews: platformViews, text: text);
     }
 
-    boundary.visitChildren(visit);
-    return out;
+    void add(List<Rect> out, RenderBox node, Rect? clip) {
+      final rect = _rectIn(node, boundary, clip);
+      if (rect == null) return;
+      out.add(Rect.fromLTRB(rect.left * ratio, rect.top * ratio,
+          rect.right * ratio, rect.bottom * ratio));
+    }
+
+    void visit(RenderObject node, Rect? clip) {
+      if (node is RenderBox && node.hasSize) {
+        if (findSanitized && node is RenderORSanitized) {
+          add(sensitive, node, clip);
+        }
+        // Platform views come back blank from toImage, so they get covered.
+        final isPlatformView = node is PlatformViewRenderBox ||
+            node is RenderAndroidView ||
+            node is RenderUiKitView ||
+            node is TextureBox;
+        if (isPlatformView) {
+          if (findPlatformViews) add(platformViews, node, clip);
+          return;
+        }
+        // No return: WidgetSpan children hang off the paragraph, and an
+        // ORSanitizedView or platform view can be among them.
+        if (findText && (node is RenderParagraph || node is RenderEditable)) {
+          add(text, node, clip);
+        }
+      }
+      _visitPaintedChildren(node, (child) {
+        var childClip = clip;
+        // A viewport's described clip leaves out what a pinned header
+        // overlaps, but it paints slivers under its own box only: content
+        // under a translucent header still shows.
+        final local = node is RenderViewportBase
+            ? (node.clipBehavior == Clip.none || !node.hasSize
+                ? null
+                : Offset.zero & node.size)
+            : node.describeApproximatePaintClip(child);
+        if (local != null) {
+          try {
+            final inBoundary =
+                MatrixUtils.transformRect(node.getTransformTo(boundary), local);
+            childClip = clip?.intersect(inBoundary) ?? inBoundary;
+          } on Object {
+            // No common ancestor: keep the outer clip, which masks more.
+          }
+          // Nothing of this child is on screen.
+          if (childClip != null && childClip.isEmpty) return;
+        }
+        visit(child, childClip);
+      });
+    }
+
+    visit(boundary, null);
+    return (sensitive: sensitive, platformViews: platformViews, text: text);
+  }
+
+  /// Calls [visitor] on each child of [node] that was painted.
+  ///
+  /// `paintsChild` covers `Offstage`, `Opacity(0)` and kept-alive list items.
+  /// Two common parents paint fewer children than they report there:
+  /// `IndexedStack` paints only the one at `index`, and the `Overlay` skips the
+  /// entries below the topmost opaque route (`MaterialPageRoute` keeps them by
+  /// default). The Overlay's render object is private; it is the only
+  /// framework parent that lays children out with [StackParentData] without
+  /// being a [RenderStack], and it leaves the skipped entries out of
+  /// `visitChildrenForSemantics`.
+  static void _visitPaintedChildren(
+      RenderObject node, RenderObjectVisitor visitor) {
+    if (node is RenderIndexedStack) {
+      final index = node.index;
+      if (index == null) return;
+      RenderBox? child = node.firstChild;
+      for (var i = 0; i < index && child != null; i++) {
+        child = node.childAfter(child);
+      }
+      if (child != null) visitor(child);
+      return;
+    }
+    final isOverlay = node is! RenderStack &&
+        node is ContainerRenderObjectMixin<RenderBox, StackParentData>;
+    void visitIfPainted(RenderObject child) {
+      // The Overlay also visits OverlayPortal children, whose render parent
+      // is elsewhere; paintsChild asserts on those.
+      if (child.parent != node || node.paintsChild(child)) visitor(child);
+    }
+
+    if (isOverlay) {
+      node.visitChildrenForSemantics(visitIfPainted);
+    } else {
+      node.visitChildren(visitIfPainted);
+    }
+  }
+
+  /// Rect of [node] in [boundary]'s logical coordinates, cut to [clip].
+  ///
+  /// Computed in the same frame as the snapshot: stale rects smear during
+  /// scrolling.
+  Rect? _rectIn(RenderBox node, RenderRepaintBoundary boundary, Rect? clip) {
+    try {
+      final transform = node.getTransformTo(boundary);
+      final local = Rect.fromLTWH(0, 0, node.size.width, node.size.height);
+      var rect = MatrixUtils.transformRect(transform, local);
+      if (clip != null) rect = rect.intersect(clip);
+      return rect.isEmpty ? null : rect;
+    } on Object {
+      // Detached mid-walk, or no common ancestor.
+      return null;
+    }
   }
 
   void _enqueue(Uint8List jpeg, int ts) {
