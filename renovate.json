@@ -16,7 +16,20 @@
     "npm",
     "custom.regex"
   ],
+  "helm-values": {
+    "description": "Also scan override files such as values-redpanda.yaml; the default pattern only matches values.yaml.",
+    "managerFilePatterns": ["/(^|/)values[^/]*\\.ya?ml$/"]
+  },
   "customManagers": [
+    {
+      "description": "RustFS tag for docker-compose installs; compose cannot resolve ${MINIO_VERSION}, so read it from the env files. semver lets the 1.0.0-beta.1 prerelease move to a stable release.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/docker-compose/common\\.env$/", "/^min-stack/common\\.env\\.example$/"],
+      "matchStrings": ["(?:^|\\n)MINIO_VERSION=(?<currentValue>[^\\s#]+)"],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "docker.io/rustfs/rustfs",
+      "versioningTemplate": "semver"
+    },
     {
       "description": "nginx-ingress controller tag; the image repository is only set in the subchart, so helm-values cannot see it.",
       "customType": "regex",
