@@ -70,7 +70,7 @@ func main() {
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}
-	cacher, err := cacher.NewCacher(log, cfg, objStore, assetMetrics, urlResolver)
+	cacher, err := cacher.NewCacher(log, cfg, objStore, assetMetrics, rewriter, urlResolver)
 	if err != nil {
 		log.Fatal(ctx, "can't init cacher: %s", err)
 	}

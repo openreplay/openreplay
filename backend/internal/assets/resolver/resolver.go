@@ -3,6 +3,7 @@ package resolver
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -19,6 +20,8 @@ const (
 	localOnlyTTL    = 26 * time.Hour
 	negativeTTL     = 30 * time.Second
 	maxLocalEntries = 200_000
+	maxBatch        = 1000
+	breakerCooldown = 5 * time.Second
 )
 
 type entry struct {
@@ -39,6 +42,7 @@ type Resolver struct {
 	onLookup func(result string)
 	mu       sync.RWMutex
 	m        map[string]entry
+	retryAt  atomic.Int64 // unix nanos; redis is not called before it
 }
 
 func New(log logger.Logger, connectionURL string, onLookup func(result string)) (*Resolver, error) {
@@ -65,45 +69,74 @@ func (r *Resolver) positiveTTL() time.Duration {
 }
 
 func (r *Resolver) Lookup(fullURL string) (string, bool) {
-	hash, result := r.lookup(fullURL)
-	if r.onLookup != nil {
-		r.onLookup(result)
-	}
-	return hash, result == ResolveHit
+	hash, ok := r.LookupMany([]string{fullURL})[fullURL]
+	return hash, ok
 }
 
-func (r *Resolver) lookup(fullURL string) (string, string) {
-	if len(fullURL) >= assets.MaxCachePathLen {
-		return "", ResolveMiss
-	}
+func (r *Resolver) LookupMany(fullURLs []string) map[string]string {
+	found := make(map[string]string)
 	now := time.Now()
+	var unknown []string
+	seen := make(map[string]struct{}, len(fullURLs))
 	r.mu.RLock()
-	e, found := r.m[fullURL]
-	r.mu.RUnlock()
-	if found && now.Before(e.exp) {
-		if e.ok {
-			return e.hash, ResolveHit
+	for _, u := range fullURLs {
+		if _, dup := seen[u]; dup {
+			continue
 		}
-		return "", ResolveMiss
+		seen[u] = struct{}{}
+		e, cached := r.m[u]
+		switch {
+		case cached && now.Before(e.exp) && e.ok:
+			found[u] = e.hash
+			r.report(ResolveHit)
+		case cached && now.Before(e.exp), len(u) >= assets.MaxCachePathLen, len(unknown) == maxBatch:
+			r.report(ResolveMiss)
+		default:
+			unknown = append(unknown, u)
+		}
 	}
-	if r.rdb == nil {
-		return "", ResolveMiss
+	r.mu.RUnlock()
+	if len(unknown) == 0 {
+		return found
+	}
+	if r.rdb == nil || now.UnixNano() < r.retryAt.Load() {
+		for range unknown {
+			r.report(ResolveMiss)
+		}
+		return found
 	}
 
+	keys := make([]string, len(unknown))
+	for i, u := range unknown {
+		keys[i] = redisKeyPrefix + u
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
-	hash, err := r.rdb.Get(ctx, redisKeyPrefix+fullURL).Result()
-	switch {
-	case err == nil:
-		r.store(fullURL, entry{hash: hash, ok: true, exp: now.Add(positiveTTL)})
-		return hash, ResolveHit
-	case err == redis.Nil:
-		r.store(fullURL, entry{exp: now.Add(negativeTTL)})
-		return "", ResolveMiss
-	default:
-		r.store(fullURL, entry{exp: now.Add(negativeTTL)})
+	values, err := r.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		r.retryAt.Store(now.Add(breakerCooldown).UnixNano())
 		r.log.Warn(context.Background(), "assets resolver lookup failed: %s", err)
-		return "", ResolveError
+		for range unknown {
+			r.report(ResolveError)
+		}
+		return found
+	}
+	for i, u := range unknown {
+		if hash, ok := values[i].(string); ok {
+			found[u] = hash
+			r.store(u, entry{hash: hash, ok: true, exp: now.Add(positiveTTL)})
+			r.report(ResolveHit)
+		} else {
+			r.store(u, entry{exp: now.Add(negativeTTL)})
+			r.report(ResolveMiss)
+		}
+	}
+	return found
+}
+
+func (r *Resolver) report(result string) {
+	if r.onLookup != nil {
+		r.onLookup(result)
 	}
 }
 

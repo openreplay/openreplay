@@ -32,6 +32,8 @@ const MAX_CACHE_DEPTH = 5
 
 const hostDeferDelay = 250 * time.Millisecond
 
+const maxNestedPerCSS = 1000
+
 type cacher struct {
 	log            logger.Logger
 	timeoutMap     *timeoutMap                 // Concurrency implemented
@@ -40,6 +42,7 @@ type cacher struct {
 	rewriter       *assets.Rewriter            // Read only
 	metrics        metrics.Assets
 	sizeLimit      int
+	memory         *memoryBudget
 	maxAttempts    int
 	retryBase      time.Duration
 	retryCap       time.Duration
@@ -57,52 +60,39 @@ type cacher struct {
 	samplerDone    chan struct{}
 }
 
-func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.ObjectStorage, metrics metrics.Assets, urlResolver *resolver.Resolver) (*cacher, error) {
+func newTLSConfig(cfg *config.Config) (*tls.Config, error) {
+	tlsConfig := &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify}
+	if cfg.ClientCertFilePath == "" || cfg.ClientKeyFilePath == "" || cfg.CaCertFilePath == "" {
+		return tlsConfig, nil
+	}
+	cert, err := tls.LoadX509KeyPair(cfg.ClientCertFilePath, cfg.ClientKeyFilePath)
+	if err != nil {
+		return nil, fmt.Errorf("error creating x509 keypair from the client cert file %s and client key file %s , Error: %s",
+			cfg.ClientCertFilePath, cfg.ClientKeyFilePath, err)
+	}
+	caCert, err := os.ReadFile(cfg.CaCertFilePath)
+	if err != nil {
+		return nil, fmt.Errorf("error opening cert file %s, Error: %s", cfg.CaCertFilePath, err)
+	}
+	tlsConfig.Certificates = []tls.Certificate{cert}
+	tlsConfig.RootCAs = x509.NewCertPool()
+	tlsConfig.RootCAs.AppendCertsFromPEM(caCert)
+	return tlsConfig, nil
+}
+
+func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.ObjectStorage, metrics metrics.Assets, rewriter *assets.Rewriter, urlResolver *resolver.Resolver) (*cacher, error) {
 	switch {
 	case cfg == nil:
 		return nil, errors.New("config is nil")
 	case store == nil:
 		return nil, errors.New("object storage is nil")
+	case rewriter == nil:
+		return nil, errors.New("rewriter is nil")
 	}
-
-	var rewriterResolver assets.Resolver
-	if urlResolver != nil {
-		rewriterResolver = urlResolver
-	}
-	rewriter, err := assets.NewRewriterWithScheme(cfg.AssetsOrigin, cfg.KeyScheme, rewriterResolver)
+	tlsConfig, err := newTLSConfig(cfg)
 	if err != nil {
-		return nil, errors.Wrap(err, "can't create rewriter")
+		return nil, err
 	}
-
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: cfg.InsecureSkipVerify,
-	}
-
-	if cfg.ClientCertFilePath != "" && cfg.ClientKeyFilePath != "" && cfg.CaCertFilePath != "" {
-
-		var cert tls.Certificate
-		var err error
-
-		cert, err = tls.LoadX509KeyPair(cfg.ClientCertFilePath, cfg.ClientKeyFilePath)
-		if err != nil {
-			return nil, fmt.Errorf("error creating x509 keypair from the client cert file %s and client key file %s , Error: %s",
-				err, cfg.ClientCertFilePath, cfg.ClientKeyFilePath)
-		}
-
-		caCert, err := os.ReadFile(cfg.CaCertFilePath)
-		if err != nil {
-			return nil, fmt.Errorf("error opening cert file %s, Error: %s", cfg.CaCertFilePath, err)
-		}
-		caCertPool := x509.NewCertPool()
-		caCertPool.AppendCertsFromPEM(caCert)
-		tlsConfig = &tls.Config{
-			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			Certificates:       []tls.Certificate{cert},
-			RootCAs:            caCertPool,
-		}
-
-	}
-
 	origins, err := parseOrigins(cfg.AssetsAllowedOrigins)
 	if err != nil {
 		return nil, errors.Wrap(err, "ASSETS_ALLOWED_GLOBAL_ORIGINS")
@@ -129,6 +119,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		},
 		rewriter:       rewriter,
 		sizeLimit:      cfg.AssetsSizeLimit,
+		memory:         &memoryBudget{limit: max(cfg.AssetsMemoryLimit, 2*int64(cfg.AssetsSizeLimit))},
 		maxAttempts:    cfg.AssetsRetries,
 		retryBase:      time.Duration(cfg.AssetsRetryBaseMs) * time.Millisecond,
 		retryCap:       time.Duration(cfg.AssetsRetryMaxMs) * time.Millisecond,
@@ -144,7 +135,7 @@ func NewCacher(log logger.Logger, cfg *config.Config, store objectstorage.Object
 		origins:        origins,
 	}
 	c.httpClient.CheckRedirect = c.checkRedirect
-	c.workers = NewPool(cfg.AssetsWorkerCount, cfg.AssetsQueueSize, c.CacheFile)
+	c.workers = NewPool(cfg.AssetsWorkerCount, cfg.AssetsQueueSize, c.cacheURL)
 	c.scheduler = newScheduler(cfg.AssetsRetryHeapLimit, c.workers.tryAddTask, func(n int) {
 		c.metrics.RecordRetryQueueSize(float64(n))
 	})
@@ -166,42 +157,71 @@ func (c *cacher) samplePoolQueue() {
 	}
 }
 
-func (c *cacher) CacheFile(task *Task) {
-	c.cacheURL(task)
-}
-
 func (c *cacher) cacheURL(t *Task) {
 	ctx := context.WithValue(context.Background(), "sessionID", t.sessionID)
+
+	if !t.freshnessChecked {
+		t.freshnessChecked = true
+		crTime := c.objStorage.GetCreationTime(t.cachePath)
+		if crTime != nil && crTime.After(time.Now().Add(-MAX_STORAGE_TIME)) {
+			c.metrics.IncreaseTasks(metrics.TaskFreshSkip)
+			c.timeoutMap.addFor(t.cachePath, time.Until(crTime.Add(MAX_STORAGE_TIME)))
+			return
+		}
+	}
 
 	// Per-host throttle: this is NOT a retry — the attempt counter is untouched.
 	if !c.hosts.tryAcquire(t.host) {
 		c.scheduleThrottle(ctx, t)
 		return
 	}
-	defer c.hosts.release(t.host)
-
-	crTime := c.objStorage.GetCreationTime(t.cachePath)
-	if crTime != nil && crTime.After(time.Now().Add(-MAX_STORAGE_TIME)) {
-		c.metrics.IncreaseTasks(metrics.TaskFreshSkip)
-		c.timeoutMap.addFor(t.cachePath, time.Until(crTime.Add(MAX_STORAGE_TIME)))
+	mem := c.memory.reserve()
+	defer mem.release()
+	asset, ok := c.fetch(ctx, t, mem)
+	c.hosts.release(t.host)
+	if !ok {
 		return
 	}
+
+	stored := asset.body
+	var nested []string
+	if asset.mediaType == "text/css" {
+		if !mem.grow(len(asset.body)) {
+			c.retry(ctx, t, 0, "memory_budget", errMemoryBudget)
+			return
+		}
+		stored, nested = c.rewriter.RewriteCSSAndExtract(t.sessionID, t.requestURL, asset.body)
+	}
+	if !c.upload(ctx, t, asset, stored) {
+		return
+	}
+	c.cacheNested(ctx, t, nested)
+}
+
+type download struct {
+	body            string
+	contentType     string
+	mediaType       string
+	contentEncoding string
+}
+
+func (c *cacher) fetch(ctx context.Context, t *Task, mem *reservation) (download, bool) {
 	start := time.Now()
 	reqCtx, cancel := context.WithTimeout(ctx, c.httpTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, "GET", t.requestURL, nil)
 	if err != nil {
 		c.permanent(ctx, t, "bad_url", err)
-		return
+		return download{}, false
 	}
 	if err := checkScheme(req.URL); err != nil {
 		c.permanent(ctx, t, "bad_url", err)
-		return
+		return download{}, false
 	}
 	sendDialedHost(req)
 	if !c.origins.allows(req.URL) {
 		c.permanent(ctx, t, "origin_not_allowed", &originNotAllowedError{origin: originKey(req.URL)})
-		return
+		return download{}, false
 	}
 	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36")
@@ -223,7 +243,7 @@ func (c *cacher) cacheURL(t *Task) {
 		default:
 			c.retry(ctx, t, 0, "network", err)
 		}
-		return
+		return download{}, false
 	}
 	c.metrics.RecordDownloadDuration(float64(time.Now().Sub(start).Milliseconds()), res.StatusCode)
 	defer res.Body.Close()
@@ -235,121 +255,123 @@ func (c *cacher) cacheURL(t *Task) {
 		} else {
 			c.permanent(ctx, t, reason, cause)
 		}
-		return
+		return download{}, false
+	}
+	if res.ContentLength > int64(c.sizeLimit) {
+		c.permanent(ctx, t, "size_exceeded", fmt.Errorf("content length %d exceeds the maximum size", res.ContentLength))
+		return download{}, false
 	}
 	ext := strings.ToLower(filepath.Ext(res.Request.URL.Path))
-	contentType, mediaType := resolveContentType(res.Header.Get("Content-Type"), ext)
-	contentEncoding := res.Header.Get("Content-Encoding")
-
-	if !isAllowedContentType(mediaType, ext) {
-		c.permanent(ctx, t, "content_type", fmt.Errorf("content type %q is not cacheable", contentType))
-		return
+	asset := download{contentEncoding: res.Header.Get("Content-Encoding")}
+	asset.contentType, asset.mediaType = resolveContentType(res.Header.Get("Content-Type"), ext)
+	if !isAllowedContentType(asset.mediaType, ext) {
+		c.permanent(ctx, t, "content_type", fmt.Errorf("content type %q is not cacheable", asset.contentType))
+		return download{}, false
 	}
 
 	var body io.Reader = res.Body
-	if strings.EqualFold(contentEncoding, "gzip") {
+	switch {
+	case strings.EqualFold(asset.contentEncoding, "gzip"):
 		wire := &countingReader{r: res.Body}
 		zr, err := gzip.NewReader(wire)
 		if err != nil {
 			c.permanent(ctx, t, "bad_encoding", err)
-			return
+			return download{}, false
 		}
 		defer zr.Close()
 		body = &inflateLimitReader{r: zr, wire: wire}
-		contentEncoding = ""
+		asset.contentEncoding = ""
+	case strings.EqualFold(asset.contentEncoding, "identity"):
+		asset.contentEncoding = ""
+	case asset.contentEncoding != "" && asset.mediaType == "text/css":
+		c.permanent(ctx, t, "bad_encoding", fmt.Errorf("unsupported content encoding %q", asset.contentEncoding))
+		return download{}, false
 	}
-	data, err := io.ReadAll(io.LimitReader(body, int64(c.sizeLimit+1)))
-	if errors.Is(err, errCompressionRatio) {
+	var data strings.Builder
+	_, err = io.Copy(&data, io.LimitReader(&reservedReader{r: body, mem: mem}, int64(c.sizeLimit)+1))
+	switch {
+	case err == nil:
+	case errors.Is(err, errCompressionRatio):
 		c.permanent(ctx, t, "compression_ratio", err)
-		return
-	}
-	if err != nil {
+		return download{}, false
+	case errors.Is(err, errMemoryBudget):
+		c.retry(ctx, t, 0, "memory_budget", err)
+		return download{}, false
+	case errors.Is(err, context.DeadlineExceeded):
+		c.giveUp(ctx, t, "body_timeout", err)
+		return download{}, false
+	default:
 		c.retry(ctx, t, 0, "read_body", err)
-		return
+		return download{}, false
 	}
-	c.metrics.RecordDownloadBytes(float64(len(data)))
-	if len(data) > c.sizeLimit {
+	c.metrics.RecordDownloadBytes(float64(data.Len()))
+	if data.Len() > c.sizeLimit {
 		c.permanent(ctx, t, "size_exceeded", errors.New("maximum size exceeded"))
-		return
+		return download{}, false
+	}
+	asset.body = data.String()
+	return asset, true
+}
+
+func (c *cacher) upload(ctx context.Context, t *Task, asset download, stored string) bool {
+	open := func() io.Reader { return strings.NewReader(stored) }
+	size := len(stored)
+	compression, encoding := objectstorage.NoCompression, "identity"
+	if c.gzipAssets && asset.contentEncoding == "" && isCompressibleType(asset.mediaType) {
+		gzipped := gzipString(stored)
+		open = func() io.Reader { return bytes.NewReader(gzipped) }
+		size = len(gzipped)
+		compression, encoding = objectstorage.Gzip, "gzip"
 	}
 
-	isCSS := mediaType == "text/css"
-
-	uploadBody := data
-	var cssURLs []string
-	if isCSS {
-		var rewritten string
-		rewritten, cssURLs = c.rewriter.RewriteCSSAndExtract(t.sessionID, t.requestURL, string(data))
-		uploadBody = []byte(rewritten)
-	}
-
-	compression := objectstorage.NoCompression
-	encoding := "identity"
-	if shouldCompress(c.gzipAssets, contentType, contentEncoding) {
-		if gzipped, err := gzipBytes(uploadBody); err == nil {
-			uploadBody = gzipped
-			compression = objectstorage.Gzip
-			encoding = "gzip"
-		} else {
-			c.log.Warn(ctx, "asset gzip failed, storing uncompressed: %s", err)
-		}
-	}
-
-	start = time.Now()
-	puts := 1
+	paths := []string{t.cachePath}
+	var hash string
 	if c.hashKeys {
-		puts = 2
-		hash := assets.HashBody(data)
-		contentPath := assets.GetCachePathWithHash(t.requestURL, hash)
-		if err := c.objStorage.Upload(bytes.NewReader(uploadBody), contentPath, contentType, contentEncoding, compression); err != nil {
+		hash = assets.HashBody(asset.body)
+		paths = []string{assets.GetCachePathWithHash(t.requestURL, hash), t.cachePath}
+	}
+	start := time.Now()
+	for _, path := range paths {
+		if err := c.objStorage.Upload(open(), path, asset.contentType, asset.contentEncoding, compression); err != nil {
 			c.retry(ctx, t, 0, "upload", err)
-			return
+			return false
 		}
-		if err := c.objStorage.Upload(bytes.NewReader(uploadBody), t.cachePath, contentType, contentEncoding, compression); err != nil {
-			c.retry(ctx, t, 0, "upload", err)
-			return
-		}
-		if c.resolver != nil {
-			c.resolver.Set(t.requestURL, hash)
-		}
-	} else {
-		if err := c.objStorage.Upload(bytes.NewReader(uploadBody), t.cachePath, contentType, contentEncoding, compression); err != nil {
-			c.retry(ctx, t, 0, "upload", err)
-			return
-		}
+	}
+	if c.hashKeys && c.resolver != nil {
+		c.resolver.Set(t.requestURL, hash)
 	}
 	c.metrics.RecordUploadDuration(float64(time.Now().Sub(start).Milliseconds()))
-	c.metrics.RecordStoredBytes(float64(len(uploadBody)*puts), encoding)
+	c.metrics.RecordStoredBytes(float64(size*len(paths)), encoding)
 	c.metrics.IncreaseTasks(metrics.TaskUploaded)
+	return true
+}
 
-	if isCSS {
-		if t.depth > 0 {
-			for _, extractedURL := range cssURLs {
-				if fullURL, cachable := assets.GetFullCachableURL(t.requestURL, extractedURL); cachable {
-					c.checkTask(&Task{
-						requestURL: fullURL,
-						sessionID:  t.sessionID,
-						depth:      t.depth - 1,
-						urlContext: t.urlContext + "\n  -> " + fullURL,
-					}, false)
-				}
-			}
-		} else {
-			c.log.Error(ctx, "Error while caching: %s", errors.Wrap(errors.New("Maximum recursion cache depth exceeded"), t.urlContext))
-			return
-		}
+func (c *cacher) cacheNested(ctx context.Context, t *Task, urls []string) {
+	if len(urls) == 0 {
+		return
 	}
-	return
+	if t.depth == 0 {
+		c.log.Error(ctx, "Error while caching: %s", errors.Wrap(errors.New("Maximum recursion cache depth exceeded"), t.urlContext))
+		return
+	}
+	if len(urls) > maxNestedPerCSS {
+		c.log.Warn(ctx, "caching the first %d of %d assets of %s", maxNestedPerCSS, len(urls), t.requestURL)
+		urls = urls[:maxNestedPerCSS]
+	}
+	for _, nestedURL := range urls {
+		c.checkTask(&Task{
+			requestURL: nestedURL,
+			sessionID:  t.sessionID,
+			depth:      t.depth - 1,
+			urlContext: t.urlContext + "\n  -> " + nestedURL,
+		})
+	}
 }
 
 func (c *cacher) retry(ctx context.Context, t *Task, explicitDelay time.Duration, reason string, cause error) {
 	t.attempt++
 	if t.attempt >= c.maxAttempts {
-		// final try: drop, record, and evict the dedup entry so a future asset can re-trigger the download.
-		c.timeoutMap.addFor(t.cachePath, c.failureTTL)
-		c.metrics.IncreaseTerminalFailures(reason)
-		c.metrics.IncreaseTasks(metrics.TaskTerminal)
-		c.log.Error(ctx, "Error while caching (terminal, attempts=%d, reason=%s): %s", t.attempt, reason, errors.Wrap(cause, t.urlContext))
+		c.giveUp(ctx, t, reason, cause)
 		return
 	}
 	delay := explicitDelay
@@ -364,6 +386,13 @@ func (c *cacher) retry(ctx context.Context, t *Task, explicitDelay time.Duration
 		c.metrics.IncreaseTasks(metrics.TaskDropped)
 		c.log.Warn(ctx, "retry queue full, dropping asset: %s", errors.Wrap(cause, t.urlContext))
 	}
+}
+
+func (c *cacher) giveUp(ctx context.Context, t *Task, reason string, cause error) {
+	c.timeoutMap.addFor(t.cachePath, c.failureTTL)
+	c.metrics.IncreaseTerminalFailures(reason)
+	c.metrics.IncreaseTasks(metrics.TaskTerminal)
+	c.log.Error(ctx, "Error while caching (terminal, attempts=%d, reason=%s): %s", t.attempt, reason, errors.Wrap(cause, t.urlContext))
 }
 
 func (c *cacher) permanent(ctx context.Context, t *Task, reason string, cause error) {
@@ -438,10 +467,6 @@ func parseRetryAfter(h string) (time.Duration, bool) {
 	return 0, false
 }
 
-func shouldCompress(gzipEnabled bool, contentType, contentEncoding string) bool {
-	return gzipEnabled && contentEncoding == "" && isCompressibleType(contentType)
-}
-
 var extContentTypes = map[string]string{
 	".css":   "text/css",
 	".woff":  "font/woff",
@@ -486,9 +511,10 @@ func isAllowedContentType(mediaType, ext string) bool {
 	if isGenericType(mediaType) {
 		return ext == ".ashx"
 	}
-	if mediaType == "text/css" {
-		return true
-	}
+	return mediaType == "text/css" || isFontType(mediaType)
+}
+
+func isFontType(mediaType string) bool {
 	if strings.HasSuffix(mediaType, "+xml") {
 		return false
 	}
@@ -506,23 +532,17 @@ func isAllowedContentType(mediaType, ext string) bool {
 	return false
 }
 
-func isCompressibleType(contentType string) bool {
-	return strings.HasPrefix(contentType, "text/") ||
-		strings.HasPrefix(contentType, "application/javascript") ||
-		strings.HasPrefix(contentType, "application/json") ||
-		strings.HasPrefix(contentType, "image/svg")
+func isCompressibleType(mediaType string) bool {
+	return strings.HasPrefix(mediaType, "text/") ||
+		(isFontType(mediaType) && !strings.Contains(mediaType, "woff"))
 }
 
-func gzipBytes(data []byte) ([]byte, error) {
+func gzipString(data string) []byte {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write(data); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	io.WriteString(zw, data)
+	zw.Close()
+	return buf.Bytes()
 }
 
 func hostOf(rawURL string) string {
@@ -534,9 +554,8 @@ func hostOf(rawURL string) string {
 }
 
 // checkTask never blocks: the consumer also forwards every session's batches and SessionEnd.
-// On a full pool, deferrable tasks are parked in the bounded retry heap, others are dropped.
-func (c *cacher) checkTask(newTask *Task, deferrable bool) {
-	// check if file was recently uploaded
+// On a full pool the task is parked in the bounded retry heap, and dropped when that is full too.
+func (c *cacher) checkTask(newTask *Task) {
 	cachePath := c.rewriter.CachePathForAssets(newTask.sessionID, newTask.requestURL)
 	if len(cachePath) > assets.MaxCachePathLen {
 		c.metrics.IncreaseTerminalFailures("url_too_long")
@@ -554,7 +573,7 @@ func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	if c.workers.tryAddTask(newTask) {
 		return
 	}
-	if deferrable && c.scheduler.schedule(newTask, time.Now().Add(poolFullRetryDelay)) {
+	if c.scheduler.schedule(newTask, time.Now().Add(poolFullRetryDelay)) {
 		return
 	}
 	c.timeoutMap.delete(cachePath)
@@ -569,7 +588,7 @@ func (c *cacher) CacheURL(sessionID uint64, fullURL string) {
 		sessionID:  sessionID,
 		depth:      MAX_CACHE_DEPTH,
 		urlContext: fullURL,
-	}, true)
+	})
 }
 
 func (c *cacher) UpdateTimeouts() {
@@ -582,7 +601,7 @@ func (c *cacher) Stop() {
 	c.workers.Stop()
 }
 
-// We inflate gzip ourselves so ASSETS_SIZE_LIMIT is not reached from a tiny gzip bomb: real CSS/JS compress ~5-10x.
+// We inflate gzip ourselves so ASSETS_SIZE_LIMIT is not reached from a tiny gzip bomb: real CSS compresses ~5-10x.
 const (
 	maxInflateRatio = 100
 	inflateSlack    = 64 << 10

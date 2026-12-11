@@ -240,9 +240,8 @@ func (e *AssetsCache) ParseAssets(msg messages.Message) messages.Message {
 	return msg
 }
 
-func (e *AssetsCache) sendAssetForCache(sessionID uint64, baseURL string, relativeURL string) bool {
-	fullURL, cacheable := assets.GetFullCachableURL(baseURL, relativeURL)
-	if !cacheable || !e.claimQueued(xxhash.Sum64String(e.rewriter.CachePathForAssets(sessionID, fullURL))) {
+func (e *AssetsCache) sendAssetForCache(sessionID uint64, fullURL string) bool {
+	if !e.claimQueued(xxhash.Sum64String(e.rewriter.CachePathForAssets(sessionID, fullURL))) {
 		return false
 	}
 	assetMessage := &messages.AssetCache{URL: fullURL}
@@ -265,12 +264,14 @@ func (e *AssetsCache) rewriteCSS(sessionID uint64, baseURL string, css string) (
 }
 
 func (e *AssetsCache) handleURL(sessionID uint64, baseURL string, urlVal string) string {
-	if e.cfg.CacheAssets {
-		e.sendAssetForCache(sessionID, baseURL, urlVal)
-		return e.rewriter.RewriteURL(sessionID, baseURL, urlVal)
-	} else {
+	if !e.cfg.CacheAssets {
 		return assets.ResolveURL(baseURL, urlVal)
 	}
+	rewritten, cacheURL := e.rewriter.RewriteURL(sessionID, baseURL, urlVal)
+	if cacheURL != "" {
+		e.sendAssetForCache(sessionID, cacheURL)
+	}
+	return rewritten
 }
 
 func (e *AssetsCache) handleCSS(sessionID uint64, baseURL string, css string) string {
@@ -305,7 +306,7 @@ func (e *AssetsCache) handleCSS(sessionID uint64, baseURL string, css string) st
 			capped = true
 			break
 		}
-		if e.sendAssetForCache(sessionID, baseURL, u) {
+		if e.sendAssetForCache(sessionID, u) {
 			sent++
 		}
 	}

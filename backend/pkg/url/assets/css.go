@@ -226,10 +226,10 @@ func rewritePseudoclasses(css string) string {
 	return applyEdits(css, nil, nil, scanCSS(css, 0).pseudos)
 }
 
-func rewriteCSS(baseURL string, css string, rewrite func(t target) string) (string, []target) {
+func rewriteCSS(baseURL string, css string, prepare func(targets []target), rewrite func(t target) string) string {
 	scan := scanCSS(css, maxCSSURLs)
 	if len(scan.refs) == 0 {
-		return applyEdits(css, nil, nil, scan.pseudos), nil
+		return applyEdits(css, nil, nil, scan.pseudos)
 	}
 	base := parseBase(baseURL)
 	budget := max(cssRewriteBudgetMin, cssRewriteBudgetFactor*len(css))
@@ -240,34 +240,41 @@ func rewriteCSS(baseURL string, css string, rewrite func(t target) string) (stri
 		targets[i] = resolve(base, css[ref[0]:ref[1]])
 		resolveBudget -= max(len(baseURL), len(targets[i].url))
 		if resolveBudget < 0 {
-			return applyEdits(css, nil, nil, scan.pseudos), nil
+			return applyEdits(css, nil, nil, scan.pseudos)
 		}
+	}
+	if prepare != nil {
+		prepare(targets)
 	}
 	replacements := make([]string, len(targets))
 	for i, t := range targets {
 		replacements[i] = rewrite(t)
 		budget -= len(replacements[i])
 		if budget < 0 {
-			return applyEdits(css, nil, nil, scan.pseudos), nil
+			return applyEdits(css, nil, nil, scan.pseudos)
 		}
 	}
-	return applyEdits(css, scan.refs, replacements, scan.pseudos), targets
+	return applyEdits(css, scan.refs, replacements, scan.pseudos)
 }
 
 func ResolveCSS(baseURL string, css string) string {
-	out, _ := rewriteCSS(baseURL, css, func(t target) string { return t.url + t.fragment })
-	return out
+	return rewriteCSS(baseURL, css, nil, func(t target) string { return t.url + t.fragment })
 }
 
 func (r *Rewriter) RewriteCSSAndExtract(sessionID uint64, baseURL string, css string) (string, []string) {
-	out, targets := rewriteCSS(baseURL, css, func(t target) string {
-		return r.rewrite(sessionID, t)
-	})
 	var cacheURLs []string
-	for _, t := range targets {
-		if t.cachable {
-			cacheURLs = append(cacheURLs, t.url)
+	var hashes map[string]string
+	out := rewriteCSS(baseURL, css, func(targets []target) {
+		for _, t := range targets {
+			if t.cachable {
+				cacheURLs = append(cacheURLs, t.url)
+			}
 		}
-	}
+		if r.scheme == KeySchemeHash && r.resolver != nil && len(cacheURLs) > 0 {
+			hashes = r.resolver.LookupMany(cacheURLs)
+		}
+	}, func(t target) string {
+		return r.rewrite(sessionID, t, hashes)
+	})
 	return out, cacheURLs
 }
