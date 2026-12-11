@@ -33,7 +33,8 @@ type Config struct {
 	AssetsOrigin         string            `env:"ASSETS_ORIGIN,required"`
 	AssetsSizeLimit      int               `env:"ASSETS_SIZE_LIMIT,required"`
 	AssetsRequestHeaders map[string]string `env:"ASSETS_REQUEST_HEADERS"`
-	AssetsCompression    string            `env:"ASSETS_COMPRESSION,default=none"` // none|gzip
+	AssetsMemoryLimit    int64             `env:"ASSETS_MEMORY_LIMIT,default=536870912"` // bytes of asset bodies all workers may hold at once
+	AssetsCompression    string            `env:"ASSETS_COMPRESSION,default=gzip"`       // none|gzip
 	AssetsRetries        int               `env:"ASSETS_RETRIES,default=5"`
 	AssetsRetryBaseMs    int               `env:"ASSETS_RETRY_BASE_MS,default=2000"`
 	AssetsRetryMaxMs     int               `env:"ASSETS_RETRY_MAX_MS,default=60000"`

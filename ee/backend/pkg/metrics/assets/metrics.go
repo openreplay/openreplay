@@ -30,7 +30,6 @@ type Assets interface {
 	IncreaseTerminalFailures(reason string)
 	RecordRetryQueueSize(size float64)
 	RecordPoolQueueSize(size float64)
-	IncreaseConsumePausedTime(seconds float64)
 	RecordDownloadDuration(durMillis float64, code int)
 	RecordDownloadBytes(size float64)
 	RecordUploadDuration(durMillis float64)
@@ -40,18 +39,17 @@ type Assets interface {
 }
 
 type assetsImpl struct {
-	tasks                *prometheus.CounterVec
-	throttled            prometheus.Counter
-	retries              *prometheus.CounterVec
-	terminalFailures     *prometheus.CounterVec
-	retryQueueSize       prometheus.Gauge
-	poolQueueSize        prometheus.Gauge
-	consumePausedSeconds prometheus.Counter
-	downloadDuration     *prometheus.HistogramVec
-	downloadBytes        prometheus.Counter
-	uploadDuration       prometheus.Histogram
-	storedBytes          *prometheus.CounterVec
-	resolves             *prometheus.CounterVec
+	tasks            *prometheus.CounterVec
+	throttled        prometheus.Counter
+	retries          *prometheus.CounterVec
+	terminalFailures *prometheus.CounterVec
+	retryQueueSize   prometheus.Gauge
+	poolQueueSize    prometheus.Gauge
+	downloadDuration *prometheus.HistogramVec
+	downloadBytes    prometheus.Counter
+	uploadDuration   prometheus.Histogram
+	storedBytes      *prometheus.CounterVec
+	resolves         *prometheus.CounterVec
 }
 
 func New(serviceName string) Assets {
@@ -99,13 +97,6 @@ func New(serviceName string) Assets {
 				Namespace: serviceName,
 				Name:      "pool_queue_size",
 				Help:      "A gauge displaying the current depth of the download worker pool queue.",
-			},
-		),
-		consumePausedSeconds: prometheus.NewCounter(
-			prometheus.CounterOpts{
-				Namespace: serviceName,
-				Name:      "consume_paused_seconds_total",
-				Help:      "A counter displaying total time message consumption was paused because the worker pool was full.",
 			},
 		),
 		downloadDuration: prometheus.NewHistogramVec(
@@ -159,7 +150,6 @@ func (a *assetsImpl) List() []prometheus.Collector {
 		a.terminalFailures,
 		a.retryQueueSize,
 		a.poolQueueSize,
-		a.consumePausedSeconds,
 		a.downloadDuration,
 		a.downloadBytes,
 		a.uploadDuration,
@@ -190,10 +180,6 @@ func (a *assetsImpl) RecordRetryQueueSize(size float64) {
 
 func (a *assetsImpl) RecordPoolQueueSize(size float64) {
 	a.poolQueueSize.Set(size)
-}
-
-func (a *assetsImpl) IncreaseConsumePausedTime(seconds float64) {
-	a.consumePausedSeconds.Add(seconds)
 }
 
 func (a *assetsImpl) RecordDownloadDuration(durMillis float64, code int) {
