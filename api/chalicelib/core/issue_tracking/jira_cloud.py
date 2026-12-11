@@ -2,8 +2,13 @@ import schemas
 from chalicelib.core.issue_tracking import base
 from chalicelib.core.issue_tracking.jira_cloud_issue import JIRACloudIntegrationIssue
 from chalicelib.utils import pg_client, helper
+from chalicelib.utils.jira_client import is_valid_jira_url
 
 PROVIDER = schemas.IntegrationType.JIRA
+
+
+def is_valid_url(url) -> bool:
+    return is_valid_jira_url(url)
 
 
 def obfuscate_string(string):
@@ -24,7 +29,7 @@ class JIRAIntegration(base.BaseIntegration):
 
     @staticmethod
     def __is_valid_url(url):
-        return url.endswith('atlassian.net') or url.endswith('atlassian.net/')
+        return is_valid_url(url)
 
     @property
     def provider(self):

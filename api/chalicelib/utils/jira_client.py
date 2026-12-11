@@ -1,6 +1,8 @@
 import logging
+import re
 import time
 from datetime import datetime
+from urllib.parse import urlparse
 
 import requests
 from fastapi import HTTPException, status
@@ -8,18 +10,60 @@ from jira import JIRA
 from jira.exceptions import JIRAError
 from requests.auth import HTTPBasicAuth
 
+from chalicelib.utils import ssrf
+
 logger = logging.getLogger(__name__)
 fields = "id, summary, description, creator, reporter, created, assignee, status, updated, comment, issuetype, labels"
+
+# timeout (seconds) for the direct REST v3 calls
+REQUEST_TIMEOUT = 10
+# a JIRA cloud site: <site>.atlassian.net (the leading dot matters, "evilatlassian.net" must not match)
+_JIRA_CLOUD_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.atlassian\.net")
+
+
+def is_valid_jira_url(url) -> bool:
+    """Syntactic check of a JIRA cloud URL: https://<site>.atlassian.net,
+    default port, no embedded credentials."""
+    try:
+        p = urlparse(str(url))
+        port = p.port
+    except ValueError:
+        return False
+    if p.scheme != "https" or p.username or p.password or port not in (None, 443):
+        return False
+    return _JIRA_CLOUD_HOST.fullmatch((p.hostname or "").lower()) is not None
+
+
+def _jira_error(e: JIRAError) -> HTTPException:
+    """The upstream response body is logged by the caller, it must not be echoed to the client."""
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                         detail=f"JIRA: request failed (status {e.status_code})")
+
+
+class _NoRedirectJIRA(JIRA):
+    """JIRA client that never follows redirects, so a validated host
+    can't bounce the request to another (internal) destination."""
+
+    def _create_http_basic_session(self, username: str, password: str):
+        super()._create_http_basic_session(username, password)
+        # requests raises TooManyRedirects instead of following the first redirect
+        self._session.max_redirects = 0
 
 
 class JiraManager:
     retries = 0
 
     def __init__(self, url, username, password, project_id=None):
+        if not is_valid_jira_url(url):
+            raise ValueError("invalid JIRA URL")
+        if not ssrf.is_public_host(urlparse(url).hostname, 443):
+            raise ValueError("JIRA URL does not resolve to a public address")
+        url = url.rstrip("/")
         self._config = {"JIRA_PROJECT_ID": project_id, "JIRA_URL": url, "JIRA_USERNAME": username,
                         "JIRA_PASSWORD": password}
         try:
-            self._jira = JIRA(url, basic_auth=(username, password), logging=True, max_retries=0, timeout=3)
+            self._jira = _NoRedirectJIRA(url, basic_auth=(username, password), logging=True, max_retries=0,
+                                         timeout=3)
         except Exception as e:
             logger.warning("!!! JIRA AUTH ERROR")
             logger.error(e)
@@ -37,7 +81,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_projects()
             logger.error(f"=>JIRA Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         projects_dict_list = []
         for project in projects:
             projects_dict_list.append(self.__parser_project_info(project))
@@ -53,7 +97,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_project()
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         return self.__parser_project_info(project)
 
     def get_issues(self, sql: str, offset: int = 0):
@@ -69,7 +113,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_issues(sql, offset)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
 
         issue_dict_list = []
         for issue in issues:
@@ -88,7 +132,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_issue(issue_id)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         return self.__parser_issue_info(issue)
 
     def get_issue_v3(self, issue_id: str):
@@ -100,8 +144,11 @@ class JiraManager:
                 headers={
                     "Accept": "application/json"
                 },
-                auth=auth
+                auth=auth,
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False
             )
+            issue.raise_for_status()
         except Exception as e:
             self.retries -= 1
             if self.retries > 0:
@@ -122,7 +169,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.create_issue(issue_dict)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
 
     def close_issue(self, issue):
         try:
@@ -134,7 +181,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.close_issue(issue)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
 
     def assign_issue(self, issue_id, account_id) -> bool:
         try:
@@ -145,7 +192,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.assign_issue(issue_id, account_id)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
 
     def add_comment(self, issue_id: str, comment: str):
         try:
@@ -156,7 +203,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.add_comment(issue_id, comment)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         return self.__parser_comment_info(comment)
 
     def add_comment_v3(self, issue_id: str, comment: str):
@@ -169,6 +216,8 @@ class JiraManager:
                     "Accept": "application/json"
                 },
                 auth=auth,
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
                 json={
                     "body": {
                         "type": "doc",
@@ -187,6 +236,7 @@ class JiraManager:
                     }
                 }
             )
+            comment_response.raise_for_status()
         except Exception as e:
             self.retries -= 1
             if self.retries > 0:
@@ -209,7 +259,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_comments(issueKey)
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
 
     def get_meta(self):
         meta = {}
@@ -228,7 +278,7 @@ class JiraManager:
             logger.error(f"=>Exception {e.text}")
             if e.status_code == 401:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="JIRA: 401 Unauthorized")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         users_dict = []
         for user in users:
             users_dict.append({
@@ -249,7 +299,7 @@ class JiraManager:
                 time.sleep(1)
                 return self.get_issue_types()
             logger.error(f"=>Exception {e.text}")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"JIRA: {e.text}")
+            raise _jira_error(e)
         types_dict = []
         for type in types:
             if not type.subtask and not type.name.lower() == "epic":
