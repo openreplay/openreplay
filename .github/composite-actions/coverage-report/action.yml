@@ -28,7 +28,7 @@ runs:
 
     - name: Upload dev baseline
       if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.name }}-coverage-summary
         path: coverage-summary/
@@ -73,7 +73,7 @@ runs:
 
     - name: Comment on PR
       if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      uses: marocchino/sticky-pull-request-comment@v2
+      uses: marocchino/sticky-pull-request-comment@v4.0.0
       with:
         header: ${{ inputs.name }}-coverage
         path: coverage-report.md
