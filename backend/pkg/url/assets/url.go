@@ -89,10 +89,6 @@ func getCachePathWithKey(sessionID uint64, rawurl string) string {
 	return getCachePath(rawurl) + "." + getSessionKey(sessionID) // Be carefull with slashes
 }
 
-func GetCachePathForJS(rawurl string) string {
-	return getCachePath(rawurl)
-}
-
 func HashBody(body []byte) string {
 	return strconv.FormatUint(xxhash.Sum64(body), 16)
 }
