@@ -18,8 +18,8 @@ WHERE event_properties.project_id = ?
   AND event_properties.event_name = ?
   AND event_properties.auto_captured_property = ?
   AND (all_properties_customized.project_id = 0
-           AND or_property_visibility(property_name) = 'visible'
-           AND event_properties.auto_captured_property
+           AND (NOT event_properties.auto_captured_property 
+                    OR or_property_visibility(property_name) = 'visible')
     OR (all_properties_customized.project_id = ?
         AND all_properties_customized.status = 'visible'))
 GROUP BY ALL
