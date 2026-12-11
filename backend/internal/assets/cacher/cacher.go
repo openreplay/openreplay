@@ -186,13 +186,14 @@ func (c *cacher) cacheURL(t *Task) {
 	stored := asset.body
 	var nested []string
 	if asset.mediaType == "text/css" {
-		if !mem.grow(len(asset.body)) {
+		var fits bool
+		stored, nested, fits = c.rewriter.RewriteCSSAndExtract(t.sessionID, t.requestURL, asset.body, mem.grow)
+		if !fits {
 			c.retry(ctx, t, 0, "memory_budget", errMemoryBudget)
 			return
 		}
-		stored, nested = c.rewriter.RewriteCSSAndExtract(t.sessionID, t.requestURL, asset.body)
 	}
-	if !c.upload(ctx, t, asset, stored) {
+	if !c.upload(ctx, t, asset, stored, mem) {
 		return
 	}
 	c.cacheNested(ctx, t, nested)
@@ -298,7 +299,7 @@ func (c *cacher) fetch(ctx context.Context, t *Task, mem *reservation) (download
 		c.retry(ctx, t, 0, "memory_budget", err)
 		return download{}, false
 	case errors.Is(err, context.DeadlineExceeded):
-		c.giveUp(ctx, t, "body_timeout", err)
+		c.retry(ctx, t, 0, "body_timeout", err)
 		return download{}, false
 	default:
 		c.retry(ctx, t, 0, "read_body", err)
@@ -313,11 +314,15 @@ func (c *cacher) fetch(ctx context.Context, t *Task, mem *reservation) (download
 	return asset, true
 }
 
-func (c *cacher) upload(ctx context.Context, t *Task, asset download, stored string) bool {
+func (c *cacher) upload(ctx context.Context, t *Task, asset download, stored string, mem *reservation) bool {
 	open := func() io.Reader { return strings.NewReader(stored) }
 	size := len(stored)
 	compression, encoding := objectstorage.NoCompression, "identity"
 	if c.gzipAssets && asset.contentEncoding == "" && isCompressibleType(asset.mediaType) {
+		if !mem.grow(gzipBound(len(stored))) {
+			c.retry(ctx, t, 0, "memory_budget", errMemoryBudget)
+			return false
+		}
 		gzipped := gzipString(stored)
 		open = func() io.Reader { return bytes.NewReader(gzipped) }
 		size = len(gzipped)
@@ -354,6 +359,15 @@ func (c *cacher) cacheNested(ctx context.Context, t *Task, urls []string) {
 		c.log.Error(ctx, "Error while caching: %s", errors.Wrap(errors.New("Maximum recursion cache depth exceeded"), t.urlContext))
 		return
 	}
+	seen := make(map[string]struct{}, len(urls))
+	unique := urls[:0]
+	for _, u := range urls {
+		if _, ok := seen[u]; !ok {
+			seen[u] = struct{}{}
+			unique = append(unique, u)
+		}
+	}
+	urls = unique
 	if len(urls) > maxNestedPerCSS {
 		c.log.Warn(ctx, "caching the first %d of %d assets of %s", maxNestedPerCSS, len(urls), t.requestURL)
 		urls = urls[:maxNestedPerCSS]
@@ -537,8 +551,13 @@ func isCompressibleType(mediaType string) bool {
 		(isFontType(mediaType) && !strings.Contains(mediaType, "woff"))
 }
 
+func gzipBound(n int) int {
+	return n + n/1000 + 64
+}
+
 func gzipString(data string) []byte {
 	var buf bytes.Buffer
+	buf.Grow(gzipBound(len(data)))
 	zw := gzip.NewWriter(&buf)
 	io.WriteString(zw, data)
 	zw.Close()

@@ -260,7 +260,8 @@ func (e *AssetsCache) rewriteCSS(sessionID uint64, baseURL string, css string) (
 	if !e.cfg.CacheAssets {
 		return assets.ResolveCSS(baseURL, css), nil
 	}
-	return e.rewriter.RewriteCSSAndExtract(sessionID, baseURL, css)
+	out, urls, _ := e.rewriter.RewriteCSSAndExtract(sessionID, baseURL, css, nil)
+	return out, urls
 }
 
 func (e *AssetsCache) handleURL(sessionID uint64, baseURL string, urlVal string) string {
