@@ -1,46 +1,10 @@
 package assets
 
 import (
-	"regexp"
-	"sort"
 	"strings"
 )
 
-// TODO: ignore  data: , escaped quotes , spaces between brackets?
-var cssURLs = regexp.MustCompile(`url\(("[^"]*"|'[^']*'|[^)]*)\)`)
-var cssImports = regexp.MustCompile(`@import "(.*?)"`)
-
-var pseudoClasses = regexp.MustCompile(`(?s)/\*.*?\*/|@(?i:media|custom-media|import)[^{;]*|\\.|:(?:hover|focus)`)
-
 const maxCSSURLs = 50_000
-
-func cssUrlsIndex(css string) [][]int {
-	var idxs [][]int
-	for _, match := range cssURLs.FindAllStringSubmatchIndex(css, maxCSSURLs) {
-		idxs = append(idxs, match[2:])
-	}
-	for _, match := range cssImports.FindAllStringSubmatchIndex(css, maxCSSURLs) {
-		idxs = append(idxs, match[2:])
-	}
-	sort.Slice(idxs, func(i, j int) bool {
-		return idxs[i][0] < idxs[j][0]
-	})
-	return idxs
-}
-
-func unquote(str string) (string, string) {
-	str = strings.TrimSpace(str)
-	if len(str) <= 2 {
-		return str, ""
-	}
-	if str[0] == '"' && str[len(str)-1] == '"' {
-		return str[1 : len(str)-1], "\""
-	}
-	if str[0] == '\'' && str[len(str)-1] == '\'' {
-		return str[1 : len(str)-1], "'"
-	}
-	return str, ""
-}
 
 // each url() may parse and copy the untrusted base url, so the rewrite is budgeted relative to the css size
 const (
@@ -48,73 +12,262 @@ const (
 	cssRewriteBudgetMin    = 64 << 10
 )
 
-func rewriteAndCollect(baseURL string, css string, rewrite func(rawurl string) string, collect bool) (string, []string) {
-	indexes := cssUrlsIndex(css)
-	if len(indexes) == 0 {
-		return rewritePseudoclasses(css), nil
-	}
+const pseudoPrefix = ".-openreplay-"
 
-	budget := max(cssRewriteBudgetMin, cssRewriteBudgetFactor*len(css))
-	var b strings.Builder
-	b.Grow(len(css))
-	var urls []string
-	if collect {
-		urls = make([]string, 0, len(indexes))
+type cssScan struct {
+	refs    [][2]int // bounds of every url the css references
+	pseudos []int    // positions of the ':' of every :hover / :focus in a selector
+}
+
+const (
+	preludeNone = iota
+	preludePlain
+	preludeImport
+)
+
+var cssSpecial = func() (t [256]bool) {
+	for _, c := range []byte("\\/\"'@;{}():uUiI") {
+		t[c] = true
 	}
-	last := 0
-	for _, idx := range indexes {
-		f := idx[0]
-		t := idx[1]
-		if f < last { // skip overlapping/nested matches
+	return t
+}()
+
+func isIdentByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-' || c >= 0x80
+}
+
+func isCSSSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}
+
+func stringEnd(css string, start int, quote byte) (end int, clean bool) {
+	clean = true
+	for i := start; i < len(css); i++ {
+		switch css[i] {
+		case quote:
+			return i, clean
+		case '\n':
+			return i, false
+		case '\\':
+			clean = false
+			i++
+		}
+	}
+	return len(css), false
+}
+
+func scanCSS(css string, refLimit int) cssScan {
+	var s cssScan
+	addRef := func(start, end int) {
+		if start < end && len(s.refs) < refLimit {
+			s.refs = append(s.refs, [2]int{start, end})
+		}
+	}
+	wantPseudos := strings.Contains(css, ":hover") || strings.Contains(css, ":focus")
+	prelude := preludeNone
+	selectorStart := 0
+	importURLPending := false
+	imageSetDepth := 0
+	n := len(css)
+	for i := 0; i < n; {
+		c := css[i]
+		if !cssSpecial[c] {
+			i++
 			continue
 		}
-		rawurl, q := unquote(css[f:t])
-		if collect {
-			urls = append(urls, rawurl)
+		switch c {
+		case '\\':
+			i += 2
+		case '/':
+			if i+1 < n && css[i+1] == '*' {
+				end := strings.Index(css[i+2:], "*/")
+				if end < 0 {
+					end = n
+				}
+				i += end + 4
+			} else {
+				i++
+			}
+		case '"', '\'':
+			end, clean := stringEnd(css, i+1, c)
+			if clean && (importURLPending || imageSetDepth == 1) {
+				addRef(i+1, end)
+			}
+			importURLPending = false
+			i = end + 1
+		case '@':
+			j := i + 1
+			for j < n && isIdentByte(css[j]) {
+				j++
+			}
+			switch name := css[i+1 : j]; {
+			case strings.EqualFold(name, "import"):
+				prelude, importURLPending = preludeImport, true
+			case strings.EqualFold(name, "media"), strings.EqualFold(name, "custom-media"):
+				prelude, importURLPending = preludePlain, false
+			}
+			i = j
+		case ';', '{', '}':
+			if c == '{' {
+				selectorStart = len(s.pseudos)
+			}
+			s.pseudos = s.pseudos[:selectorStart]
+			prelude, importURLPending, imageSetDepth = preludeNone, false, 0
+			i++
+		case '(':
+			if imageSetDepth > 0 {
+				imageSetDepth++
+			}
+			i++
+		case ')':
+			if imageSetDepth > 0 {
+				imageSetDepth--
+			}
+			i++
+		case ':':
+			if wantPseudos && prelude == preludeNone &&
+				(strings.HasPrefix(css[i+1:], "hover") || strings.HasPrefix(css[i+1:], "focus")) {
+				s.pseudos = append(s.pseudos, i)
+				i += 6
+			} else {
+				i++
+			}
+		case 'u', 'U':
+			if i+4 <= n && css[i+3] == '(' && css[i+1]|0x20 == 'r' && css[i+2]|0x20 == 'l' &&
+				(i == 0 || !isIdentByte(css[i-1])) {
+				importURLPending = false
+				i = scanURLFunc(css, i+4, addRef)
+			} else {
+				i++
+			}
+		case 'i', 'I':
+			if imageSetDepth == 0 && i+10 <= n && css[i+9] == '(' && strings.EqualFold(css[i:i+9], "image-set") {
+				imageSetDepth = 1
+				i += 10
+			} else {
+				i++
+			}
 		}
-		rewritten := rewrite(rawurl)
-		budget -= max(len(baseURL), len(rewritten))
-		if budget < 0 {
-			return rewritePseudoclasses(css), nil
+	}
+	s.pseudos = s.pseudos[:selectorStart]
+	return s
+}
+
+func scanURLFunc(css string, start int, addRef func(start, end int)) int {
+	n := len(css)
+	i := start
+	for i < n && isCSSSpace(css[i]) {
+		i++
+	}
+	if i < n && (css[i] == '"' || css[i] == '\'') {
+		end, clean := stringEnd(css, i+1, css[i])
+		if clean {
+			addRef(i+1, end)
 		}
-		b.WriteString(css[last:f])
-		b.WriteString(q)
-		b.WriteString(rewritten)
-		b.WriteString(q)
-		last = t
+		if end >= n {
+			return n
+		}
+		closing := strings.IndexByte(css[end+1:], ')')
+		if closing < 0 {
+			return n
+		}
+		return end + closing + 2
+	}
+	end, clean := i, true
+	for end < n && css[end] != ')' {
+		if css[end] == '\\' {
+			clean = false
+			end++
+		}
+		end++
+	}
+	if end > n {
+		end = n
+	}
+	if clean {
+		last := end
+		for last > i && isCSSSpace(css[last-1]) {
+			last--
+		}
+		addRef(i, last)
+	}
+	return end + 1
+}
+
+func applyEdits(css string, refs [][2]int, replacements []string, pseudos []int) string {
+	if len(refs) == 0 && len(pseudos) == 0 {
+		return css
+	}
+	size := len(css) + len(pseudos)*len(pseudoPrefix)
+	for i, ref := range refs {
+		size += len(replacements[i]) - (ref[1] - ref[0])
+	}
+	var b strings.Builder
+	b.Grow(size)
+	last, r, p := 0, 0, 0
+	for r < len(refs) || p < len(pseudos) {
+		if p == len(pseudos) || (r < len(refs) && refs[r][0] < pseudos[p]) {
+			b.WriteString(css[last:refs[r][0]])
+			b.WriteString(replacements[r])
+			last = refs[r][1]
+			r++
+		} else {
+			b.WriteString(css[last:pseudos[p]])
+			b.WriteString(pseudoPrefix)
+			last = pseudos[p] + 1
+			p++
+		}
 	}
 	b.WriteString(css[last:])
-	return rewritePseudoclasses(b.String()), urls
-}
-
-func ResolveCSS(baseURL string, css string) string {
-	out, _ := rewriteAndCollect(baseURL, css, func(rawurl string) string {
-		return ResolveURL(baseURL, rawurl)
-	}, false)
-	return out
-}
-
-func (r *Rewriter) RewriteCSS(sessionID uint64, baseurl string, css string) string {
-	out, _ := rewriteAndCollect(baseurl, css, func(rawurl string) string {
-		return r.RewriteURL(sessionID, baseurl, rawurl)
-	}, false)
-	return out
-}
-
-func (r *Rewriter) RewriteCSSAndExtract(sessionID uint64, baseurl string, css string) (string, []string) {
-	return rewriteAndCollect(baseurl, css, func(rawurl string) string {
-		return r.RewriteURL(sessionID, baseurl, rawurl)
-	}, true)
+	return b.String()
 }
 
 func rewritePseudoclasses(css string) string {
-	if !strings.Contains(css, ":hover") && !strings.Contains(css, ":focus") {
-		return css
+	return applyEdits(css, nil, nil, scanCSS(css, 0).pseudos)
+}
+
+func rewriteCSS(baseURL string, css string, rewrite func(t target) string) (string, []target) {
+	scan := scanCSS(css, maxCSSURLs)
+	if len(scan.refs) == 0 {
+		return applyEdits(css, nil, nil, scan.pseudos), nil
 	}
-	return pseudoClasses.ReplaceAllStringFunc(css, func(m string) string {
-		if m[0] != ':' {
-			return m
+	base := parseBase(baseURL)
+	budget := max(cssRewriteBudgetMin, cssRewriteBudgetFactor*len(css))
+
+	targets := make([]target, len(scan.refs))
+	resolveBudget := budget
+	for i, ref := range scan.refs {
+		targets[i] = resolve(base, css[ref[0]:ref[1]])
+		resolveBudget -= max(len(baseURL), len(targets[i].url))
+		if resolveBudget < 0 {
+			return applyEdits(css, nil, nil, scan.pseudos), nil
 		}
-		return ".-openreplay-" + m[1:]
+	}
+	replacements := make([]string, len(targets))
+	for i, t := range targets {
+		replacements[i] = rewrite(t)
+		budget -= len(replacements[i])
+		if budget < 0 {
+			return applyEdits(css, nil, nil, scan.pseudos), nil
+		}
+	}
+	return applyEdits(css, scan.refs, replacements, scan.pseudos), targets
+}
+
+func ResolveCSS(baseURL string, css string) string {
+	out, _ := rewriteCSS(baseURL, css, func(t target) string { return t.url + t.fragment })
+	return out
+}
+
+func (r *Rewriter) RewriteCSSAndExtract(sessionID uint64, baseURL string, css string) (string, []string) {
+	out, targets := rewriteCSS(baseURL, css, func(t target) string {
+		return r.rewrite(sessionID, t)
 	})
+	var cacheURLs []string
+	for _, t := range targets {
+		if t.cachable {
+			cacheURLs = append(cacheURLs, t.url)
+		}
+	}
+	return out, cacheURLs
 }

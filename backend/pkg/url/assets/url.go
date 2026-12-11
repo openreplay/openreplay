@@ -2,7 +2,7 @@ package assets
 
 import (
 	"net/url"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -34,53 +34,80 @@ func getSessionKey(sessionID uint64) string {
 	)
 }
 
-func ResolveURL(baseurl string, rawurl string) string {
-	rawurl = strings.Trim(rawurl, " ")
-	if !isRelativeCachable(rawurl) {
-		return rawurl
-	}
-	baseurl = strings.Split(baseurl, "#")[0] // remove #fragment suffix if present
-	base, _ := url.ParseRequestURI(baseurl)  // fn Only for base urls
-	u, _ := url.Parse(rawurl)                // TODO: handle errors ?
-	if base == nil || u == nil {
-		return rawurl
-	}
-	return base.ResolveReference(u).String() // ResolveReference same as base.Parse(rawurl)
+// target is a reference resolved against its base url.
+type target struct {
+	url      string
+	fragment string // the fragment is never sent to the origin, so it must not name a separate object
+	cachable bool   // a cachable target keeps the fragment apart
 }
 
-func isRelativeCachable(relativeURL string) bool {
-	if len(relativeURL) == 0 || relativeURL[0] == '#' {
-		return false
+func parseBase(baseurl string) *url.URL {
+	if i := strings.IndexByte(baseurl, '#'); i >= 0 {
+		baseurl = baseurl[:i]
 	}
-	return true
+	base, _ := url.ParseRequestURI(baseurl)
+	return base
 }
-func isCachable(rawurl string) bool {
-	u, _ := url.Parse(rawurl)
-	if u == nil || u.User != nil {
+
+func resolve(base *url.URL, ref string) target {
+	ref = strings.Trim(ref, " ")
+	if ref == "" || ref[0] == '#' || hasForeignScheme(ref) {
+		return target{url: ref}
+	}
+	u, _ := url.Parse(ref)
+	if u == nil {
+		return target{url: ref}
+	}
+	full := ref
+	if base != nil {
+		u = base.ResolveReference(u)
+		full = u.String()
+	}
+	if !isCachable(u) {
+		return target{url: full}
+	}
+	t := target{url: full, cachable: true}
+	if i := strings.IndexByte(full, '#'); i >= 0 {
+		t.url, t.fragment = full[:i], full[i:]
+	}
+	return t
+}
+
+func hasForeignScheme(ref string) bool {
+	for i := 0; i < len(ref); i++ {
+		c := ref[i]
+		switch {
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+		case i > 0 && ('0' <= c && c <= '9' || c == '+' || c == '-' || c == '.'):
+		case c == ':' && i > 0:
+			return !strings.EqualFold(ref[:i], "http") && !strings.EqualFold(ref[:i], "https")
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func isCachable(u *url.URL) bool {
+	if u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return false
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".css", ".woff", ".woff2", ".ttf", ".otf", ".eot",
+		".ashx": // ASP .NET
+		return true
 	}
-	ext := filepath.Ext(u.Path)
-	return ext == ".css" ||
-		ext == ".ashx" || // ASP .NET
-		ext == ".woff" ||
-		ext == ".woff2" ||
-		ext == ".ttf" ||
-		ext == ".otf" ||
-		ext == ".eot"
+	return false
+}
+
+func ResolveURL(baseurl string, rawurl string) string {
+	t := resolve(parseBase(baseurl), rawurl)
+	return t.url + t.fragment
 }
 
 func GetFullCachableURL(baseURL string, relativeURL string) (string, bool) {
-	if !isRelativeCachable(relativeURL) {
-		return relativeURL, false
-	}
-	fullURL := ResolveURL(baseURL, relativeURL)
-	if !isCachable(fullURL) {
-		return fullURL, false
-	}
-	return fullURL, true
+	t := resolve(parseBase(baseURL), relativeURL)
+	return t.url, t.cachable
 }
 
 func getCachePath(rawurl string) string {
@@ -118,16 +145,18 @@ func (r *Rewriter) rewritePath(sessionID uint64, fullURL string) string {
 	return getCachePathWithKey(sessionID, fullURL)
 }
 
-func (r *Rewriter) RewriteURL(sessionID uint64, baseURL string, relativeURL string) string {
-	fullURL, cachable := GetFullCachableURL(baseURL, relativeURL)
-	if !cachable {
-		return fullURL
+func (r *Rewriter) rewrite(sessionID uint64, t target) string {
+	if !t.cachable {
+		return t.url
 	}
-
 	u := url.URL{
-		Path:   r.assetsURL.Path + r.rewritePath(sessionID, fullURL),
+		Path:   r.assetsURL.Path + r.rewritePath(sessionID, t.url),
 		Host:   r.assetsURL.Host,
 		Scheme: r.assetsURL.Scheme,
 	}
-	return u.String()
+	return u.String() + t.fragment
+}
+
+func (r *Rewriter) RewriteURL(sessionID uint64, baseURL string, relativeURL string) string {
+	return r.rewrite(sessionID, resolve(parseBase(baseURL), relativeURL))
 }
