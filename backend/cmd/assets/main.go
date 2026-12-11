@@ -7,7 +7,6 @@ import (
 	"syscall"
 	"time"
 
-	"openreplay/backend/internal/assets"
 	"openreplay/backend/internal/assets/cacher"
 	config "openreplay/backend/internal/config/assets"
 	"openreplay/backend/pkg/logger"
@@ -41,15 +40,6 @@ func main() {
 		case *messages.AssetCache:
 			cacher.CacheURL(m.SessionID(), m.URL)
 			assetMetrics.IncreaseProcessesSessions()
-		case *messages.JSException:
-			sourceList, err := assets.ExtractJSExceptionSources(&m.Payload)
-			if err != nil {
-				log.Error(ctx, "Error on source extraction: %s", err)
-				return
-			}
-			for _, source := range sourceList {
-				cacher.CacheJSFile(source)
-			}
 		}
 	}
 
@@ -57,7 +47,7 @@ func main() {
 		log,
 		cfg.GroupCache,
 		[]string{cfg.TopicCache},
-		messages.NewMessageIterator(log, msgHandler, []int{messages.MsgAssetCache, messages.MsgJSException}, true),
+		messages.NewMessageIterator(log, msgHandler, []int{messages.MsgAssetCache}, true),
 		true,
 		cfg.MessageSizeLimit,
 		nil,

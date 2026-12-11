@@ -233,7 +233,6 @@ func (c *cacher) cacheURL(t *Task) {
 						sessionID:  t.sessionID,
 						depth:      t.depth - 1,
 						urlContext: t.urlContext + "\n  -> " + fullURL,
-						isJS:       false,
 						retries:    setRetries(),
 					})
 				}
@@ -252,12 +251,7 @@ func (c *cacher) cacheURL(t *Task) {
 
 func (c *cacher) checkTask(newTask *Task) {
 	// check if file was recently uploaded
-	var cachePath string
-	if newTask.isJS {
-		cachePath = assets.GetCachePathForJS(newTask.requestURL)
-	} else {
-		cachePath = assets.GetCachePathForAssets(newTask.sessionID, newTask.requestURL)
-	}
+	cachePath := assets.GetCachePathForAssets(newTask.sessionID, newTask.requestURL)
 	if c.timeoutMap.contains(cachePath) {
 		return
 	}
@@ -271,24 +265,12 @@ func (c *cacher) checkTask(newTask *Task) {
 	c.workers.AddTask(newTask)
 }
 
-func (c *cacher) CacheJSFile(sourceURL string) {
-	c.checkTask(&Task{
-		requestURL: sourceURL,
-		sessionID:  0,
-		depth:      0,
-		urlContext: sourceURL,
-		isJS:       true,
-		retries:    setRetries(),
-	})
-}
-
 func (c *cacher) CacheURL(sessionID uint64, fullURL string) {
 	c.checkTask(&Task{
 		requestURL: fullURL,
 		sessionID:  sessionID,
 		depth:      MAX_CACHE_DEPTH,
 		urlContext: fullURL,
-		isJS:       false,
 		retries:    setRetries(),
 	})
 }

@@ -9,7 +9,6 @@ type Task struct {
 	sessionID  uint64
 	depth      byte
 	urlContext string
-	isJS       bool
 	cachePath  string
 	retries    int
 }
