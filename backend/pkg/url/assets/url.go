@@ -36,9 +36,10 @@ func getSessionKey(sessionID uint64) string {
 
 // target is a reference resolved against its base url.
 type target struct {
-	url      string
-	fragment string // the fragment is never sent to the origin, so it must not name a separate object
-	cachable bool   // a cachable target keeps the fragment apart
+	url       string
+	fragment  string // the fragment is never sent to the origin, so it must not name a separate object
+	cachable  bool   // a cachable target keeps the fragment apart
+	allocated bool   // url is a new string, not a slice of the input
 }
 
 func parseBase(baseurl string) *url.URL {
@@ -58,15 +59,15 @@ func resolve(base *url.URL, ref string) target {
 	if u == nil {
 		return target{url: ref}
 	}
-	full := ref
+	full, allocated := ref, false
 	if base != nil {
 		u = base.ResolveReference(u)
-		full = u.String()
+		full, allocated = u.String(), true
 	}
 	if !isCachable(u) {
-		return target{url: full}
+		return target{url: full, allocated: allocated}
 	}
-	t := target{url: full, cachable: true}
+	t := target{url: full, cachable: true, allocated: allocated}
 	if i := strings.IndexByte(full, '#'); i >= 0 {
 		t.url, t.fragment = full[:i], full[i:]
 	}

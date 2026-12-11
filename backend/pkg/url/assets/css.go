@@ -248,7 +248,7 @@ func rewriteCSS(baseURL string, css string, prepare func(targets []target), rewr
 		if resolveBudget < 0 {
 			return applyEdits(css, nil, nil, scan.pseudos, grow)
 		}
-		if !grow(len(targets[i].url)) {
+		if t := targets[i]; t.allocated && !grow(len(t.url)+len(t.fragment)) {
 			return css, false
 		}
 	}
@@ -262,7 +262,7 @@ func rewriteCSS(baseURL string, css string, prepare func(targets []target), rewr
 		if budget < 0 {
 			return applyEdits(css, nil, nil, scan.pseudos, grow)
 		}
-		if !grow(len(replacements[i])) {
+		if r := replacements[i]; r != t.url && !grow(len(r)) {
 			return css, false
 		}
 	}
