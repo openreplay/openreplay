@@ -302,7 +302,6 @@ func (c *cacher) cacheURL(t *Task) {
 						sessionID:  t.sessionID,
 						depth:      t.depth - 1,
 						urlContext: t.urlContext + "\n  -> " + fullURL,
-						isJS:       false,
 					}, false)
 				}
 			}
@@ -429,12 +428,7 @@ func hostOf(rawURL string) string {
 // worker-originated callers (CSS recursion) pass false to avoid deadlocking the pool.
 func (c *cacher) checkTask(newTask *Task, blocking bool) {
 	// check if file was recently uploaded
-	var cachePath string
-	if newTask.isJS {
-		cachePath = assets.GetCachePathForJS(newTask.requestURL)
-	} else {
-		cachePath = assets.GetCachePathForAssets(newTask.sessionID, newTask.requestURL)
-	}
+	cachePath := assets.GetCachePathForAssets(newTask.sessionID, newTask.requestURL)
 	if !c.timeoutMap.claim(cachePath) {
 		return
 	}
@@ -451,23 +445,12 @@ func (c *cacher) checkTask(newTask *Task, blocking bool) {
 	}
 }
 
-func (c *cacher) CacheJSFile(sourceURL string) {
-	c.checkTask(&Task{
-		requestURL: sourceURL,
-		sessionID:  0,
-		depth:      0,
-		urlContext: sourceURL,
-		isJS:       true,
-	}, true)
-}
-
 func (c *cacher) CacheURL(sessionID uint64, fullURL string) {
 	c.checkTask(&Task{
 		requestURL: fullURL,
 		sessionID:  sessionID,
 		depth:      MAX_CACHE_DEPTH,
 		urlContext: fullURL,
-		isJS:       false,
 	}, true)
 }
 

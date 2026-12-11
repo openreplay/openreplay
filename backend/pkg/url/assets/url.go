@@ -76,10 +76,6 @@ func getCachePathWithKey(sessionID uint64, rawurl string) string {
 	return getCachePath(rawurl) + "." + getSessionKey(sessionID) // Be carefull with slashes
 }
 
-func GetCachePathForJS(rawurl string) string {
-	return getCachePath(rawurl)
-}
-
 func GetCachePathForAssets(sessionID uint64, rawurl string) string {
 	return getCachePathWithKey(sessionID, rawurl)
 }
