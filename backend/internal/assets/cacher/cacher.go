@@ -241,7 +241,7 @@ func (c *cacher) cacheURL(t *Task) {
 	contentType, mediaType := resolveContentType(res.Header.Get("Content-Type"), ext)
 	contentEncoding := res.Header.Get("Content-Encoding")
 
-	if !isAllowedContentType(mediaType, ext, t.isJS) {
+	if !isAllowedContentType(mediaType, ext) {
 		c.permanent(ctx, t, "content_type", fmt.Errorf("content type %q is not cacheable", contentType))
 		return
 	}
@@ -285,7 +285,7 @@ func (c *cacher) cacheURL(t *Task) {
 
 	compression := objectstorage.NoCompression
 	encoding := "identity"
-	if shouldCompress(c.gzipAssets, contentType, contentEncoding, t.isJS) {
+	if shouldCompress(c.gzipAssets, contentType, contentEncoding) {
 		if gzipped, err := gzipBytes(uploadBody); err == nil {
 			uploadBody = gzipped
 			compression = objectstorage.Gzip
@@ -297,7 +297,7 @@ func (c *cacher) cacheURL(t *Task) {
 
 	start = time.Now()
 	puts := 1
-	if c.hashKeys && !t.isJS {
+	if c.hashKeys {
 		puts = 2
 		hash := assets.HashBody(data)
 		contentPath := assets.GetCachePathWithHash(t.requestURL, hash)
@@ -331,7 +331,6 @@ func (c *cacher) cacheURL(t *Task) {
 						sessionID:  t.sessionID,
 						depth:      t.depth - 1,
 						urlContext: t.urlContext + "\n  -> " + fullURL,
-						isJS:       false,
 					}, false)
 				}
 			}
@@ -439,14 +438,12 @@ func parseRetryAfter(h string) (time.Duration, bool) {
 	return 0, false
 }
 
-func shouldCompress(gzipEnabled bool, contentType, contentEncoding string, isJS bool) bool {
-	return gzipEnabled && !isJS && contentEncoding == "" && isCompressibleType(contentType)
+func shouldCompress(gzipEnabled bool, contentType, contentEncoding string) bool {
+	return gzipEnabled && contentEncoding == "" && isCompressibleType(contentType)
 }
 
 var extContentTypes = map[string]string{
 	".css":   "text/css",
-	".js":    "text/javascript",
-	".mjs":   "text/javascript",
 	".woff":  "font/woff",
 	".woff2": "font/woff2",
 	".ttf":   "font/ttf",
@@ -485,17 +482,9 @@ func resolveContentType(header, ext string) (contentType, mediaType string) {
 	return contentType, mediaType
 }
 
-func isAllowedContentType(mediaType, ext string, isJS bool) bool {
+func isAllowedContentType(mediaType, ext string) bool {
 	if isGenericType(mediaType) {
-		return !isJS && ext == ".ashx"
-	}
-	if isJS {
-		switch mediaType {
-		case "text/javascript", "application/javascript", "application/x-javascript",
-			"text/x-javascript", "text/ecmascript", "application/ecmascript":
-			return true
-		}
-		return false
+		return ext == ".ashx"
 	}
 	if mediaType == "text/css" {
 		return true
@@ -548,12 +537,7 @@ func hostOf(rawURL string) string {
 // On a full pool, deferrable tasks are parked in the bounded retry heap, others are dropped.
 func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	// check if file was recently uploaded
-	var cachePath string
-	if newTask.isJS {
-		cachePath = assets.GetCachePathForJS(newTask.requestURL)
-	} else {
-		cachePath = c.rewriter.CachePathForAssets(newTask.sessionID, newTask.requestURL)
-	}
+	cachePath := c.rewriter.CachePathForAssets(newTask.sessionID, newTask.requestURL)
 	if len(cachePath) > assets.MaxCachePathLen {
 		c.metrics.IncreaseTerminalFailures("url_too_long")
 		c.metrics.IncreaseTasks(metrics.TaskTerminal)
@@ -579,23 +563,12 @@ func (c *cacher) checkTask(newTask *Task, deferrable bool) {
 	c.log.Warn(ctx, "cacher queue full, dropping asset task: %s", newTask.requestURL)
 }
 
-func (c *cacher) CacheJSFile(sourceURL string) {
-	c.checkTask(&Task{
-		requestURL: sourceURL,
-		sessionID:  0,
-		depth:      0,
-		urlContext: sourceURL,
-		isJS:       true,
-	}, true)
-}
-
 func (c *cacher) CacheURL(sessionID uint64, fullURL string) {
 	c.checkTask(&Task{
 		requestURL: fullURL,
 		sessionID:  sessionID,
 		depth:      MAX_CACHE_DEPTH,
 		urlContext: fullURL,
-		isJS:       false,
 	}, true)
 }
 
