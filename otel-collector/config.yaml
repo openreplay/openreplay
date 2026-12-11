@@ -1,5 +1,5 @@
-# Collector config for the OpenReplay logs pipeline: receives OTLP logs from the
-# `http` gateway and writes them to ClickHouse (default), a JSONL file or stdout.
+# Collector config for the OpenReplay logs and traces pipelines: receives OTLP from
+# the `http` gateway and writes it to ClickHouse (default), a JSONL file or stdout.
 #
 #   OTLP_CLICKHOUSE_ENDPOINT=tcp://localhost:9001 otelcol-openreplay --config otel-collector/config.yaml
 #   OTLP_LOGS_EXPORTER=file otelcol-openreplay --config otel-collector/config.yaml
@@ -7,8 +7,8 @@
 #
 # The gateway (OTLP_COLLECTOR_URL, default http://localhost:4318) validates the
 # ingest key and sets X-Project-Id, X-Tenant-Id and X-Retention-Days; the
-# attributes/project processor turns them into openreplay.* log attributes,
-# from which otel.logs materializes ProjectId, TenantId and _retention_days.
+# attributes/project processor turns them into openreplay.* log and span attributes,
+# from which otel.logs and otel.traces materialize ProjectId, TenantId and _retention_days.
 
 receivers:
   otlp:
@@ -46,6 +46,9 @@ processors:
     error_mode: ignore
     logs:
       log_record:
+        - attributes["openreplay.project_id"] == nil
+    traces:
+      span:
         - attributes["openreplay.project_id"] == nil
 
   # JSON body parsing and severity inference, copied from HyperDX
@@ -168,6 +171,7 @@ exporters:
     password: ${env:OTLP_CLICKHOUSE_PASSWORD:-}
     database: otel
     logs_table_name: logs
+    traces_table_name: traces
     create_schema: false
     timeout: 5s
     retry_on_failure:
@@ -196,3 +200,8 @@ service:
       processors: [memory_limiter, transform, attributes/project, filter/no_project, batch]
       exporters:
         - ${env:OTLP_LOGS_EXPORTER:-clickhouse}
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/project, filter/no_project, batch]
+      exporters:
+        - ${env:OTLP_TRACES_EXPORTER:-clickhouse}

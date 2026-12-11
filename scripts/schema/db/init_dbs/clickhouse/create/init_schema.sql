@@ -1055,6 +1055,78 @@ CREATE TABLE IF NOT EXISTS otel.logs_attribute_values
         TTL Day + INTERVAL 1 MONTH
         SETTINGS ttl_only_drop_parts = 1;
 
+CREATE TABLE IF NOT EXISTS otel.traces
+(
+    Timestamp          DateTime64(9) CODEC (Delta(8), ZSTD(1)),
+    TraceId            String CODEC (ZSTD(1)),
+    SpanId             String CODEC (ZSTD(1)),
+    ParentSpanId       String CODEC (ZSTD(1)),
+    TraceState         String CODEC (ZSTD(1)),
+    SpanName           LowCardinality(String) CODEC (ZSTD(1)),
+    SpanKind           LowCardinality(String) CODEC (ZSTD(1)),
+    ServiceName        LowCardinality(String) CODEC (ZSTD(1)),
+    ResourceAttributes Map(LowCardinality(String), String) CODEC (ZSTD(1)),
+    ScopeName          String CODEC (ZSTD(1)),
+    ScopeVersion       LowCardinality(String) CODEC (ZSTD(1)),
+    SpanAttributes     Map(LowCardinality(String), String) CODEC (ZSTD(1)),
+    Duration           UInt64 CODEC (T64, ZSTD(1)),
+    StatusCode         LowCardinality(String) CODEC (ZSTD(1)),
+    StatusMessage      String CODEC (ZSTD(1)),
+    Events Nested
+    (
+        Timestamp DateTime64(9),
+        Name LowCardinality(String),
+        Attributes Map(LowCardinality(String), String)
+    ) CODEC (ZSTD(1)),
+    Links Nested
+    (
+        TraceId String,
+        SpanId String,
+        TraceState String,
+        Attributes Map(LowCardinality(String), String)
+    ) CODEC (ZSTD(1)),
+    ProjectId          UInt32 MATERIALIZED toUInt32OrZero(SpanAttributes['openreplay.project_id']),
+    TenantId           UInt32 MATERIALIZED toUInt32OrZero(SpanAttributes['openreplay.tenant_id']),
+    _retention_days    UInt16 MATERIALIZED toUInt16OrZero(SpanAttributes['openreplay.retention_days']),
+    `__otel_materialized_k8s.cluster.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.cluster.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.container.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.container.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.deployment.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.deployment.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.namespace.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.namespace.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.node.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.node.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.pod.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.pod.name'] CODEC (ZSTD(1)),
+    `__otel_materialized_k8s.pod.uid` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.pod.uid'] CODEC (ZSTD(1)),
+    `__otel_materialized_deployment.environment.name` LowCardinality(String) MATERIALIZED ResourceAttributes['deployment.environment.name'] CODEC (ZSTD(1)),
+    SessionId          UInt64 MATERIALIZED toUInt64OrZero(if(mapContains(SpanAttributes, 'openreplay.session.id'),
+                                                             SpanAttributes['openreplay.session.id'],
+                                                             ResourceAttributes['openreplay.session.id'])),
+    _timestamp         DateTime DEFAULT now(),
+    INDEX idx_trace_id TraceId TYPE text(tokenizer = 'array'),
+    INDEX idx_session_id SessionId TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX idx_res_attr_key mapKeys(ResourceAttributes) TYPE text(tokenizer = 'array'),
+    INDEX idx_res_attr_kv ResourceAttributes TYPE text(tokenizer = 'keyValuePairs'),
+    INDEX idx_span_attr_key mapKeys(SpanAttributes) TYPE text(tokenizer = 'array'),
+    INDEX idx_span_attr_kv SpanAttributes TYPE text(tokenizer = 'keyValuePairs'),
+    INDEX idx_lower_span_name lower(SpanName) TYPE text(tokenizer = 'splitByNonAlpha'),
+    INDEX idx_duration Duration TYPE minmax GRANULARITY 1
+) ENGINE = MergeTree
+      PARTITION BY (toDate(Timestamp), _retention_days)
+      ORDER BY (ProjectId, toStartOfFiveMinutes(Timestamp), ServiceName, SpanName, Timestamp)
+      TTL toDateTime(Timestamp) + toIntervalDay(_retention_days) DELETE WHERE _retention_days > 0
+      SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, enable_block_number_column = 1, enable_block_offset_column = 1;
+
+CREATE TABLE IF NOT EXISTS otel.traces_trace_id_ts
+(
+    ProjectId       UInt32,
+    TraceId         String CODEC (ZSTD(1)),
+    Start           SimpleAggregateFunction(min, DateTime64(9)),
+    End             SimpleAggregateFunction(max, DateTime64(9)),
+    _retention_days UInt16
+) ENGINE = AggregatingMergeTree
+      PARTITION BY (toDate(Start), _retention_days)
+      ORDER BY (ProjectId, TraceId)
+      TTL toDateTime(Start) + toIntervalDay(_retention_days) DELETE WHERE _retention_days > 0
+      SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
+
 
 
 -- =====================================================================================
@@ -1120,6 +1192,17 @@ FROM otel.logs
                     ) AS Attr
 WHERE notEmpty(Attr.3) AND NOT startsWith(AttributeKey, 'openreplay.')
 GROUP BY Day, ProjectId, Source, AttributeKey, ValueType, AttributeValue;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS otel.traces_trace_id_ts_mv TO otel.traces_trace_id_ts
+AS
+SELECT ProjectId,
+       TraceId,
+       min(Timestamp) AS Start,
+       max(Timestamp) AS End,
+       _retention_days
+FROM otel.traces
+WHERE TraceId != ''
+GROUP BY ProjectId, TraceId, _retention_days;
 
 CREATE OR REPLACE FUNCTION openreplay_migration_state AS() ->
     -1;
