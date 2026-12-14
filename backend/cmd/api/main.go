@@ -15,6 +15,7 @@ import (
 	"openreplay/backend/pkg/metrics"
 	assistMetrics "openreplay/backend/pkg/metrics/assist"
 	"openreplay/backend/pkg/metrics/database"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	"openreplay/backend/pkg/metrics/web"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/projects"
@@ -35,7 +36,8 @@ func main() {
 	webMetrics := web.New("api")
 	dbMetric := database.New("api")
 	assistMetric := assistMetrics.New("assist")
-	metrics.New(log, append(append(webMetrics.List(), dbMetric.List()...), assistMetric.List()...))
+	storageMetrics := objMetrics.New("api")
+	metrics.New(log, append(append(append(webMetrics.List(), dbMetric.List()...), assistMetric.List()...), storageMetrics.List()...))
 
 	pgPool, err := pool.New(dbMetric, cfg.Postgres.String())
 	if err != nil {
@@ -70,7 +72,7 @@ func main() {
 		log.Fatal(ctx, "can't init clickhouse session factory: %s", err)
 	}
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}

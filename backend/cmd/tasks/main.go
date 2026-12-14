@@ -11,6 +11,7 @@ import (
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/metrics"
 	"openreplay/backend/pkg/metrics/database"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	schedulerMetrics "openreplay/backend/pkg/metrics/scheduler"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/scheduler"
@@ -34,7 +35,8 @@ func main() {
 
 	dbMetric := database.New("tasks")
 	schedMetric := schedulerMetrics.New("tasks")
-	metrics.New(log, append(schedMetric.List(), dbMetric.List()...))
+	storageMetrics := objMetrics.New("tasks")
+	metrics.New(log, append(append(schedMetric.List(), dbMetric.List()...), storageMetrics.List()...))
 
 	var pgConn pool.Pool
 	pgConn, err = pool.New(dbMetric, cfg.Postgres.String())
@@ -56,7 +58,7 @@ func main() {
 		return chConn.Ping(ctx)
 	})
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}

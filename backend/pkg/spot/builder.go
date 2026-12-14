@@ -5,6 +5,7 @@ import (
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/flakeid"
 	"openreplay/backend/pkg/logger"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	spotMetrics "openreplay/backend/pkg/metrics/spot"
 	"openreplay/backend/pkg/metrics/web"
 	"openreplay/backend/pkg/objectstorage/store"
@@ -23,8 +24,8 @@ func (b *serviceBuilder) Handlers() []api.Handlers {
 	return []api.Handlers{b.spotsAPI}
 }
 
-func NewServiceBuilder(log logger.Logger, cfg *spot.Config, webMetrics web.Web, spotMetrics spotMetrics.Spot, pgconn pool.Pool, keys keys.Keys) (api.ServiceBuilder, error) {
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+func NewServiceBuilder(log logger.Logger, cfg *spot.Config, webMetrics web.Web, spotMetrics spotMetrics.Spot, storageMetrics objMetrics.ObjectStorage, pgconn pool.Pool, keys keys.Keys) (api.ServiceBuilder, error) {
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		return nil, err
 	}

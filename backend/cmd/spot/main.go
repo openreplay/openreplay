@@ -9,6 +9,7 @@ import (
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/metrics"
 	databaseMetrics "openreplay/backend/pkg/metrics/database"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	spotMetrics "openreplay/backend/pkg/metrics/spot"
 	"openreplay/backend/pkg/metrics/web"
 	"openreplay/backend/pkg/server"
@@ -28,7 +29,8 @@ func main() {
 	webMetrics := web.New("spot")
 	spotMetric := spotMetrics.New("spot")
 	dbMetric := databaseMetrics.New("spot")
-	metrics.New(log, append(webMetrics.List(), append(spotMetric.List(), dbMetric.List()...)...))
+	storageMetrics := objMetrics.New("spot")
+	metrics.New(log, append(append(webMetrics.List(), append(spotMetric.List(), dbMetric.List()...)...), storageMetrics.List()...))
 
 	pgPool, err := pool.New(dbMetric, cfg.Postgres.String())
 	if err != nil {
@@ -40,7 +42,7 @@ func main() {
 	})
 
 	keys := keys.NewKeys(log, pgPool)
-	services, err := spot.NewServiceBuilder(log, cfg, webMetrics, spotMetric, pgPool, keys)
+	services, err := spot.NewServiceBuilder(log, cfg, webMetrics, spotMetric, storageMetrics, pgPool, keys)
 	if err != nil {
 		log.Fatal(ctx, "can't init services: %s", err)
 	}

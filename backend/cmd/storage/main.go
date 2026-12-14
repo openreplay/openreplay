@@ -13,6 +13,7 @@ import (
 	"openreplay/backend/pkg/logger"
 	"openreplay/backend/pkg/messages"
 	"openreplay/backend/pkg/metrics"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	storageMetrics "openreplay/backend/pkg/metrics/storage"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/queue"
@@ -28,9 +29,10 @@ func main() {
 	h := health.New()
 
 	storageMetric := storageMetrics.New("storage")
-	metrics.New(log, storageMetric.List())
+	objStoreMetrics := objMetrics.New("storage")
+	metrics.New(log, append(storageMetric.List(), objStoreMetrics.List()...))
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, objStoreMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}

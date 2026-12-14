@@ -18,6 +18,7 @@ import (
 	"openreplay/backend/pkg/messages"
 	"openreplay/backend/pkg/metrics"
 	assetsMetrics "openreplay/backend/pkg/metrics/assets"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	sinkMetrics "openreplay/backend/pkg/metrics/sink"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/queue"
@@ -34,7 +35,8 @@ func main() {
 
 	assetMetrics := assetsMetrics.New("assets")
 	assetCacheMetrics := sinkMetrics.New("assets_cache")
-	metrics.New(log, append(assetMetrics.List(), assetCacheMetrics.List()...))
+	storageMetrics := objMetrics.New("assets")
+	metrics.New(log, append(append(assetMetrics.List(), assetCacheMetrics.List()...), storageMetrics.List()...))
 
 	producer := queue.NewProducer(cfg.MessageSizeLimit, true)
 	defer producer.Close(cfg.ProducerCloseTimeout)
@@ -66,7 +68,7 @@ func main() {
 
 	assetMessageHandler := assetscache.New(log, &cfg.Cache, rewriter, producer, assetCacheMetrics)
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}

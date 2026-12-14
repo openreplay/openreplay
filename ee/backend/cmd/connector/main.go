@@ -17,6 +17,7 @@ import (
 	"openreplay/backend/pkg/metrics"
 	connectorMetrics "openreplay/backend/pkg/metrics/connector"
 	"openreplay/backend/pkg/metrics/database"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/projects"
 	"openreplay/backend/pkg/queue"
@@ -31,9 +32,10 @@ func main() {
 	// Observability
 	dbMetrics := database.New("connector")
 	connMetrics := connectorMetrics.New("connector")
-	metrics.New(log, append(connMetrics.List(), dbMetrics.List()...))
+	storageMetrics := objMetrics.New("connector")
+	metrics.New(log, append(append(connMetrics.List(), dbMetrics.List()...), storageMetrics.List()...))
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}

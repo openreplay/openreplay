@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go/service/s3/s3manager"
 
 	objConfig "openreplay/backend/internal/config/objectstorage"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	"openreplay/backend/pkg/objectstorage"
 )
 
@@ -30,9 +31,10 @@ type storageImpl struct {
 	svc      *s3.S3
 	bucket   *string
 	fileTag  *string
+	metrics  objMetrics.ObjectStorage
 }
 
-func NewS3(cfg *objConfig.ObjectsConfig) (objectstorage.ObjectStorage, error) {
+func NewS3(cfg *objConfig.ObjectsConfig, metrics objMetrics.ObjectStorage) (objectstorage.ObjectStorage, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("s3 config is nil")
 	}
@@ -61,12 +63,30 @@ func NewS3(cfg *objConfig.ObjectsConfig) (objectstorage.ObjectStorage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("AWS session error: %v", err)
 	}
+	bucket := cfg.BucketName
+	sess.Handlers.Complete.PushBack(func(r *request.Request) { recordRequest(metrics, bucket, r) })
 	return &storageImpl{
 		uploader: s3manager.NewUploader(sess),
 		svc:      s3.New(sess), // AWS Docs: "These clients are safe to use concurrently."
 		bucket:   &cfg.BucketName,
 		fileTag:  tagging(cfg.UseS3Tags),
+		metrics:  metrics,
 	}, nil
+}
+
+func recordRequest(metrics objMetrics.ObjectStorage, bucket string, r *request.Request) {
+	operation := r.Operation.Name
+	code := "error"
+	if r.HTTPResponse.StatusCode != 0 {
+		code = strconv.Itoa(r.HTTPResponse.StatusCode)
+	}
+	metrics.RecordRequest(operation, bucket, code, time.Since(r.Time), r.RetryCount)
+	if n := r.HTTPRequest.ContentLength; n > 0 {
+		metrics.RecordBytes(operation, bucket, objMetrics.DirectionUpload, n)
+	}
+	if n := r.HTTPResponse.ContentLength; n > 0 && r.HTTPRequest.Method != http.MethodHead {
+		metrics.RecordBytes(operation, bucket, objMetrics.DirectionDownload, n)
+	}
 }
 
 func (s *storageImpl) Upload(reader io.Reader, key string, contentType, contentEncoding string, compression objectstorage.CompressionType) error {
@@ -219,6 +239,7 @@ func (s *storageImpl) GetPreSignedUploadUrl(key, contentType string) (string, er
 	if err != nil {
 		return "", err
 	}
+	s.metrics.IncreasePresignedURLs("PutObject", *s.bucket)
 	return urlStr, nil
 }
 
@@ -232,6 +253,7 @@ func (s *storageImpl) GetPreSignedDownloadUrl(key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	s.metrics.IncreasePresignedURLs("GetObject", *s.bucket)
 	return urlStr, nil
 }
 
@@ -244,6 +266,7 @@ func (s *storageImpl) GetPreSignedDownloadUrlFromBucket(bucket, key string) (str
 	if err != nil {
 		return "", err
 	}
+	s.metrics.IncreasePresignedURLs("GetObject", bucket)
 	return urlStr, nil
 }
 

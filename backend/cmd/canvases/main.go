@@ -18,6 +18,7 @@ import (
 	"openreplay/backend/pkg/metrics"
 	canvasesMetrics "openreplay/backend/pkg/metrics/canvas"
 	"openreplay/backend/pkg/metrics/database"
+	objMetrics "openreplay/backend/pkg/metrics/objectstorage"
 	"openreplay/backend/pkg/metrics/web"
 	"openreplay/backend/pkg/objectstorage/store"
 	"openreplay/backend/pkg/queue"
@@ -37,7 +38,8 @@ func main() {
 	canvasMetrics := canvasesMetrics.New("canvases")
 	webMetrics := web.New("canvases")
 	dbMetric := database.New("canvases")
-	metrics.New(log, append(canvasMetrics.List(), append(webMetrics.List(), dbMetric.List()...)...))
+	storageMetrics := objMetrics.New("canvases")
+	metrics.New(log, append(append(canvasMetrics.List(), append(webMetrics.List(), dbMetric.List()...)...), storageMetrics.List()...))
 
 	pgConn, err := pool.New(dbMetric, cfg.Postgres.String())
 	if err != nil {
@@ -51,7 +53,7 @@ func main() {
 	}
 	defer redisConn.Close()
 
-	objStore, err := store.NewStore(&cfg.ObjectsConfig)
+	objStore, err := store.NewStore(&cfg.ObjectsConfig, storageMetrics)
 	if err != nil {
 		log.Fatal(ctx, "can't init object storage: %s", err)
 	}
