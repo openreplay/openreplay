@@ -2,6 +2,7 @@ import json
 
 from scim2_models import Resource
 
+from chalicelib.core import users
 from chalicelib.utils import SAML2_helper
 from chalicelib.utils import pg_client
 
@@ -103,10 +104,15 @@ def delete_resource(resource_id: str, tenatn_id: int) -> None:
                 WHERE user_id = %(user_id)s
                   AND tenant_id = %(tenant_id)s
                   AND role!='owner'
+                RETURNING user_id
                 """,
                 {"user_id": resource_id, "tenant_id": tenatn_id},
             )
         )
+        deleted = cur.fetchone()
+    # a deleted user must not be served from the cache until it expires
+    if deleted is not None:
+        users.remove_from_cache(user_id=deleted["user_id"], tenant_id=tenatn_id)
 
 
 def search_existing(tenant_id: int, resource: Resource) -> dict | None:
@@ -158,7 +164,10 @@ def restore_resource(tenant_id: int, resource: Resource) -> dict | None:
             )
         )
         item = cur.fetchone()
-        return convert_provider_resource_to_client_resource(item)
+    # the user was cached as missing while deleted
+    if item is not None:
+        users.remove_from_cache(user_id=item["user_id"], tenant_id=tenant_id)
+    return convert_provider_resource_to_client_resource(item)
 
 
 def create_resource(tenant_id: int, resource: Resource) -> dict:
@@ -237,4 +246,7 @@ def update_resource(tenant_id: int, resource: Resource) -> dict | None:
             )
         )
         item = cur.fetchone()
-        return convert_provider_resource_to_client_resource(item)
+    # a deactivated (deleted) user must not be served from the cache until it expires
+    if item is not None and resource.active is False:
+        users.remove_from_cache(user_id=item["user_id"], tenant_id=tenant_id)
+    return convert_provider_resource_to_client_resource(item)

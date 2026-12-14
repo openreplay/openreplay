@@ -39,6 +39,8 @@ def update(tenant_id, user_id, changes, output=True):
                 sub_query_users.append(f"data = data || %({(key)})s")
             else:
                 sub_query_users.append(f"{helper.key_to_snake_case(key)} = %({key})s")
+    # the cached user holds the role and the permissions of its role_id
+    role_changed = any(helper.key_to_snake_case(key) in ("role", "role_id") for key in changes.keys())
     changes["role_id"] = changes.get("roleId", changes.get("role_id"))
     if "data" in changes:
         changes["data"] = Json(changes["data"])
@@ -62,12 +64,14 @@ def update(tenant_id, user_id, changes, output=True):
                 {"tenant_id": tenant_id, "user_id": user_id, **changes}
             )
             cur.execute(query)
+    if role_changed:
+        remove_from_cache(user_id=user_id, tenant_id=tenant_id)
     if not output:
         return None
     return get_user(user_id=user_id, tenant_id=tenant_id)
 
 
-@cached(cache)
+@cached(cache, lock=cache_lock)
 def get_user(user_id, tenant_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
@@ -634,4 +638,7 @@ def restore_sso_user(
             },
         )
         cur.execute(query)
-        return helper.dict_to_camel_case(cur.fetchone())
+        restored = helper.dict_to_camel_case(cur.fetchone())
+    # the user comes back with a new role and role_id (and was cached as missing while deleted)
+    remove_from_cache(user_id=user_id, tenant_id=tenant_id)
+    return restored

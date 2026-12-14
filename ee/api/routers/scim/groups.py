@@ -6,6 +6,7 @@ from psycopg2.extensions import AsIs
 from scim2_models import Error, Resource, SCIMException
 
 import schemas
+from chalicelib.core import users
 from chalicelib.utils import pg_client
 from routers.scim import helpers
 
@@ -212,10 +213,15 @@ def _set_users_role(tenant_id: int, user_ids: list[int], new_role_id: int | None
                 SET updated_at = now(),
                     role_id    = %(new_role_id)s
                 WHERE {" AND ".join(constraints)}
+                RETURNING user_id
                 """,
                 params
             )
         )
+        changed = cur.fetchall()
+    # the cached user holds the permissions of its role_id
+    for u in changed:
+        users.remove_from_cache(user_id=u["user_id"], tenant_id=tenant_id)
 
 
 def _set_users_admin_privilege(tenant_id: int, user_ids: list[int],
@@ -244,10 +250,15 @@ def _set_users_admin_privilege(tenant_id: int, user_ids: list[int],
                     role = %(role)s,
                     admin_privilege_role_id = %(new_role_id)s
                 WHERE {" AND ".join(constraints)}
+                RETURNING user_id
                 """,
                 params
             )
         )
+        changed = cur.fetchall()
+    # the cached user holds the role
+    for u in changed:
+        users.remove_from_cache(user_id=u["user_id"], tenant_id=tenant_id)
 
 
 def _update_resource_sql(
