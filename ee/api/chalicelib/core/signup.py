@@ -13,6 +13,9 @@ from chalicelib.utils.log import sanitize
 
 logger = logging.getLogger(__name__)
 
+# arbitrary constant, only signup takes this advisory lock
+SIGNUP_LOCK_KEY = 7461697
+
 
 async def create_tenant(data: schemas.UserSignupSchema):
     logger.info(f"==== Signup started at {TimeUTC.to_human_readable(TimeUTC.now())} UTC")
@@ -80,9 +83,21 @@ async def create_tenant(data: schemas.UserSignupSchema):
                  VALUES ((SELECT t.tenant_id FROM t), %(projectName)s, TRUE)
                  RETURNING tenant_id,project_id, (SELECT api_key FROM t) AS api_key;"""
 
+    single_tenant = not config("MULTI_TENANTS", cast=bool, default=False)
     with pg_client.PostgresClient() as cur:
-        cur.execute(cur.mogrify(query, params))
-        t = cur.fetchone()
+        if single_tenant:
+            # the check at the top of this function runs in another transaction: 2 signups sent together both pass it.
+            # The lock is held until the end of this transaction, so the second signup waits here then sees the first tenant.
+            cur.execute("SELECT pg_advisory_xact_lock(%(key)s)", {"key": SIGNUP_LOCK_KEY})
+            cur.execute("SELECT EXISTS(SELECT 1 FROM public.tenants) AS exists")
+            tenant_exists = cur.fetchone()["exists"]
+        else:
+            tenant_exists = False
+        if not tenant_exists:
+            cur.execute(cur.mogrify(query, params))
+            t = cur.fetchone()
+    if tenant_exists:
+        return {"errors": ["tenants already registered"]}
 
     telemetry.new_client(tenant_id=t["tenant_id"])
     r = users.authenticate(email, password)
