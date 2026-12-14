@@ -1,6 +1,7 @@
 import json
 import logging
 import secrets
+import threading
 from typing import Optional
 
 from cachetools import TTLCache, cached
@@ -85,6 +86,9 @@ def update(tenant_id, user_id, changes, output=True):
                 {"user_id": user_id, **changes}
             )
             cur.execute(query)
+    # the cached user holds the role
+    if any(key == "role" for key in changes.keys()):
+        remove_from_cache(user_id=user_id, tenant_id=tenant_id)
     if not output:
         return None
     return get_user(user_id=user_id, tenant_id=tenant_id)
@@ -109,9 +113,18 @@ def allow_password_change(user_id, delta_min=10):
 
 
 cache = TTLCache(maxsize=5000, ttl=config("USERS_CACHE_TTL_S", cast=int, default=60))
+# TTLCache is not thread-safe: every access goes through this lock
+cache_lock = threading.Lock()
 
 
-@cached(cache)
+def remove_from_cache(user_id, tenant_id):
+    """Drops the cached get_user() of that user, so a change is seen by the next request instead of after the TTL.
+    Only this process is concerned: other workers keep their copy until it expires."""
+    with cache_lock:
+        cache.pop(get_user.cache_key(user_id=user_id, tenant_id=tenant_id), None)
+
+
+@cached(cache, lock=cache_lock)
 def get_user(user_id, tenant_id):
     with pg_client.PostgresClient() as cur:
         cur.execute(
