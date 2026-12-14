@@ -3,6 +3,7 @@ import logging
 from typing import Callable
 
 from fastapi import Depends, Security
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.security import SecurityScopes
@@ -25,6 +26,22 @@ async def OR_context(request: Request) -> schemas.CurrentContext:
         raise Exception("currentContext not found")
 
 
+MAX_VALIDATION_ERRORS = 20
+
+
+def validation_errors(exc: RequestValidationError) -> list:
+    # "input"/"ctx" hold the raw request payload (before SecretStr wrapping): never log or return them,
+    # a "missing" error would repeat the whole body once per missing field.
+    # The number of errors is limited too, a list of invalid items gives several errors per item.
+    return [{k: v for k, v in e.items() if k not in ("input", "ctx")}
+            for e in exc.errors()[:MAX_VALIDATION_ERRORS]]
+
+
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        content={"detail": jsonable_encoder(validation_errors(exc))})
+
+
 class ORRoute(APIRoute):
     def get_route_handler(self) -> Callable:
         original_route_handler = super().get_route_handler()
@@ -36,13 +53,13 @@ class ORRoute(APIRoute):
                 # 422 validation exception
                 logger.warning(
                     f"!!! 422 exception when calling: {sanitize(request.method, max_length=16)} {sanitize(str(request.url))}")
-                # "input"/"ctx" hold the raw request payload (before SecretStr wrapping), never log them
-                logger.warning([{k: v for k, v in e.items() if k not in ("input", "ctx")}
-                                for e in exc.errors()])
+                errors = validation_errors(exc)
+                logger.warning(errors)
                 for e in exc.errors():
                     if e.get("msg", "").endswith("must be alphanumeric"):
                         return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                                            content={"errors": [e["msg"][18:]], "detail": str(exc)})
+                                            content={"errors": [e["msg"][18:]], "detail": errors})
+                # handled by validation_exception_handler
                 raise exc
             except HTTPException as e:
                 if e.status_code // 100 == 4:
