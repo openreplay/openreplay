@@ -7,6 +7,7 @@ import psycopg_pool
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from decouple import config
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.wsgi import WSGIMiddleware
@@ -20,6 +21,7 @@ from chalicelib.utils import helper
 from chalicelib.utils import pg_client, ch_client
 from chalicelib.utils import env_secrets
 from chalicelib.utils.log import sanitize
+from or_dependencies import validation_exception_handler
 from crons import core_crons
 from routers import core, core_dynamic
 from routers import ee
@@ -108,6 +110,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
 IGNORE_ENDPOINT_LOG = ["/"]
 

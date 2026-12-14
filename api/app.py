@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import psycopg_pool
 from decouple import config
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from psycopg import AsyncConnection
@@ -15,6 +16,7 @@ from chalicelib.utils import helper
 from chalicelib.utils import pg_client, ch_client
 from chalicelib.utils import env_secrets
 from chalicelib.utils.log import sanitize
+from or_dependencies import validation_exception_handler
 from routers import core, core_dynamic
 from routers.subs import health, spot, mcp
 
@@ -72,6 +74,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
 IGNORE_ENDPOINT_LOG = ["/"]
 
