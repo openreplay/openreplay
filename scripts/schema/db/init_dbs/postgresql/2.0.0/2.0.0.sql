@@ -34,6 +34,33 @@ ALTER TABLE public.saved_searches
 ALTER TABLE public.users
     ADD COLUMN IF NOT EXISTS mcp_jwt_iat timestamp without time zone NULL DEFAULT NULL;
 
+-- public.tenants must hold a single row: onerow_uni only checks the value of tenant_id, it does not stop a second row.
+-- If several rows exist, only the oldest one is kept (the table has no key, so rows are identified by ctid)
+DO
+$$
+    DECLARE
+        deleted_count integer;
+    BEGIN
+        IF NOT EXISTS (SELECT 1
+                       FROM pg_constraint
+                       WHERE conname = 'tenants_tenant_id_key'
+                         AND conrelid = 'public.tenants'::regclass) THEN
+            DELETE
+            FROM public.tenants
+            WHERE ctid <> (SELECT ctid
+                           FROM public.tenants
+                           ORDER BY created_at, ctid
+                           LIMIT 1);
+            GET DIAGNOSTICS deleted_count = ROW_COUNT;
+            IF deleted_count > 0 THEN
+                RAISE WARNING 'public.tenants had % extra row(s), only the oldest one was kept', deleted_count;
+            END IF;
+            ALTER TABLE public.tenants
+                ADD CONSTRAINT tenants_tenant_id_key UNIQUE (tenant_id);
+        END IF;
+    END
+$$;
+
 COMMIT;
 
 \elif :is_next

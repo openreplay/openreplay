@@ -104,7 +104,9 @@ CREATE TABLE public.tenants
     t_integrations integer                     NOT NULL DEFAULT 0,
     last_telemetry bigint                      NOT NULL DEFAULT CAST(EXTRACT(epoch FROM date_trunc('day', now())) * 1000 AS BIGINT),
     scope_state    smallint                    NOT NULL DEFAULT 2,
-    CONSTRAINT onerow_uni CHECK (tenant_id = 1)
+    CONSTRAINT onerow_uni CHECK (tenant_id = 1),
+    -- with the check above, this allows a single row
+    CONSTRAINT tenants_tenant_id_key UNIQUE (tenant_id)
 );
 
 CREATE TYPE user_role AS ENUM ('owner', 'admin', 'member');
