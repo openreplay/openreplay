@@ -376,7 +376,11 @@ def auth_exists(user_id, jwt_iat, mcp: bool = False) -> bool:
     return r is not None and r.get("jwt_iat") is not None and abs(jwt_iat - r["jwt_iat"]) <= 1
 
 
-def refresh_auth_exists(user_id, jwt_jti=None):
+def refresh_auth_exists(user_id, jwt_jti, jwt_iat):
+    # jwt_refresh_iat is set at login and kept by every refresh: it ties the token to its login,
+    # the counter alone does not (it restarts at each login)
+    if jwt_jti is None or jwt_iat is None:
+        return False
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(f"""SELECT user_id 
@@ -384,8 +388,9 @@ def refresh_auth_exists(user_id, jwt_jti=None):
                             WHERE user_id = %(userId)s 
                                 AND deleted_at IS NULL
                                 AND jwt_refresh_jti = %(jwt_jti)s
+                                AND EXTRACT(epoch FROM jwt_refresh_iat)::BIGINT = %(jwt_iat)s
                             LIMIT 1;""",
-                        {"userId": user_id, "jwt_jti": jwt_jti})
+                        {"userId": user_id, "jwt_jti": jwt_jti, "jwt_iat": jwt_iat})
         )
         r = cur.fetchone()
     return r is not None
@@ -421,16 +426,19 @@ class RefreshSpotJWTs(FullLoginJWTs):
     jwt_refresh_iat: Optional[int] = None
 
 
+REFRESH_JTI_START_MAX = 2 ** 20
+
+
 def change_jwt_iat_jti(user_id):
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(
             # @formatter:off
             """UPDATE public.users
                SET jwt_iat              = timezone('utc'::text, now() - INTERVAL '10s'),
-                   jwt_refresh_jti      = 0,
+                   jwt_refresh_jti      = %(jwt_refresh_jti)s,
                    jwt_refresh_iat      = timezone('utc'::text, now() - INTERVAL '10s'),
                    spot_jwt_iat         = timezone('utc'::text, now() - INTERVAL '10s'),
-                   spot_jwt_refresh_jti = 0,
+                   spot_jwt_refresh_jti = %(spot_jwt_refresh_jti)s,
                    spot_jwt_refresh_iat = timezone('utc'::text, now() - INTERVAL '10s')
                WHERE user_id = %(user_id)s 
                RETURNING EXTRACT (epoch FROM jwt_iat)::BIGINT AS jwt_iat,
@@ -440,7 +448,11 @@ def change_jwt_iat_jti(user_id):
                          spot_jwt_refresh_jti,
                          EXTRACT (epoch FROM spot_jwt_refresh_iat)::BIGINT AS spot_jwt_refresh_iat;""",
             # @formatter:on
-            {"user_id": user_id},
+            # the counters start at a random value, so a token of a previous login
+            # does not match the new one, even when both logins happen in the same second
+            {"user_id": user_id,
+             "jwt_refresh_jti": secrets.randbelow(REFRESH_JTI_START_MAX),
+             "spot_jwt_refresh_jti": secrets.randbelow(REFRESH_JTI_START_MAX)},
         )
         cur.execute(query)
         row = cur.fetchone()
