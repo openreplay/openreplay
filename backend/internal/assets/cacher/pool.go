@@ -5,13 +5,14 @@ import (
 )
 
 type Task struct {
-	requestURL string
-	host       string
-	sessionID  uint64
-	depth      byte
-	urlContext string
-	cachePath  string
-	attempt    int
+	requestURL       string
+	host             string
+	sessionID        uint64
+	depth            byte
+	urlContext       string
+	cachePath        string
+	attempt          int
+	freshnessChecked bool
 }
 
 type WorkerPool struct {

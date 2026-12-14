@@ -26,7 +26,6 @@ type Assets interface {
 	IncreaseTerminalFailures(reason string)
 	RecordRetryQueueSize(size float64)
 	RecordPoolQueueSize(size float64)
-	IncreaseConsumePausedTime(seconds float64)
 	RecordDownloadDuration(durMillis float64, code int)
 	RecordDownloadBytes(size float64)
 	RecordUploadDuration(durMillis float64)
@@ -46,7 +45,6 @@ func (a *assetsImpl) IncreaseRetries(reason string)                      {}
 func (a *assetsImpl) IncreaseTerminalFailures(reason string)             {}
 func (a *assetsImpl) RecordRetryQueueSize(size float64)                  {}
 func (a *assetsImpl) RecordPoolQueueSize(size float64)                   {}
-func (a *assetsImpl) IncreaseConsumePausedTime(seconds float64)          {}
 func (a *assetsImpl) RecordDownloadDuration(durMillis float64, code int) {}
 func (a *assetsImpl) RecordDownloadBytes(size float64)                   {}
 func (a *assetsImpl) RecordUploadDuration(durMillis float64)             {}

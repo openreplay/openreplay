@@ -7,17 +7,13 @@ import (
 
 type Resolver interface {
 	Lookup(fullURL string) (hash string, ok bool)
+	LookupMany(fullURLs []string) map[string]string
 }
 
 type Rewriter struct {
 	assetsURL *url.URL
 	scheme    string
 	resolver  Resolver
-}
-
-// NewRewriter keeps the legacy behavior: daily key scheme.
-func NewRewriter(baseOrigin string) (*Rewriter, error) {
-	return NewRewriterWithScheme(baseOrigin, KeySchemeDaily, nil)
 }
 
 func NewRewriterWithScheme(baseOrigin string, scheme string, resolver Resolver) (*Rewriter, error) {

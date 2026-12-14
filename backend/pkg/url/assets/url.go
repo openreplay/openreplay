@@ -36,9 +36,10 @@ func getSessionKey(sessionID uint64) string {
 
 // target is a reference resolved against its base url.
 type target struct {
-	url      string
-	fragment string // the fragment is never sent to the origin, so it must not name a separate object
-	cachable bool   // a cachable target keeps the fragment apart
+	url       string
+	fragment  string // the fragment is never sent to the origin, so it must not name a separate object
+	cachable  bool   // a cachable target keeps the fragment apart
+	allocated bool   // url is a new string, not a slice of the input
 }
 
 func parseBase(baseurl string) *url.URL {
@@ -58,15 +59,15 @@ func resolve(base *url.URL, ref string) target {
 	if u == nil {
 		return target{url: ref}
 	}
-	full := ref
+	full, allocated := ref, false
 	if base != nil {
 		u = base.ResolveReference(u)
-		full = u.String()
+		full, allocated = u.String(), true
 	}
 	if !isCachable(u) {
-		return target{url: full}
+		return target{url: full, allocated: allocated}
 	}
-	t := target{url: full, cachable: true}
+	t := target{url: full, cachable: true, allocated: allocated}
 	if i := strings.IndexByte(full, '#'); i >= 0 {
 		t.url, t.fragment = full[:i], full[i:]
 	}
@@ -105,11 +106,6 @@ func ResolveURL(baseurl string, rawurl string) string {
 	return t.url + t.fragment
 }
 
-func GetFullCachableURL(baseURL string, relativeURL string) (string, bool) {
-	t := resolve(parseBase(baseURL), relativeURL)
-	return t.url, t.cachable
-}
-
 func getCachePath(rawurl string) string {
 	return "/" + strings.ReplaceAll(url.QueryEscape(rawurl), "%", "!") // s3 keys are ok with "!"
 }
@@ -118,8 +114,8 @@ func getCachePathWithKey(sessionID uint64, rawurl string) string {
 	return getCachePath(rawurl) + "." + getSessionKey(sessionID) // Be carefull with slashes
 }
 
-func HashBody(body []byte) string {
-	return strconv.FormatUint(xxhash.Sum64(body), 16)
+func HashBody(body string) string {
+	return strconv.FormatUint(xxhash.Sum64String(body), 16)
 }
 
 func GetCachePathWithHash(rawurl string, hash string) string {
@@ -133,30 +129,36 @@ func (r *Rewriter) CachePathForAssets(sessionID uint64, rawurl string) string {
 	return getCachePathWithKey(sessionID, rawurl)
 }
 
-func (r *Rewriter) rewritePath(sessionID uint64, fullURL string) string {
-	if r.scheme == KeySchemeHash {
-		if r.resolver != nil {
-			if hash, ok := r.resolver.Lookup(fullURL); ok {
-				return GetCachePathWithHash(fullURL, hash)
-			}
-		}
-		return getCachePath(fullURL) // mapping cold: fall back to the current-version pointer
+func (r *Rewriter) rewritePath(sessionID uint64, fullURL string, hashes map[string]string) string {
+	if r.scheme != KeySchemeHash {
+		return getCachePathWithKey(sessionID, fullURL)
 	}
-	return getCachePathWithKey(sessionID, fullURL)
+	hash, ok := hashes[fullURL]
+	if hashes == nil && r.resolver != nil {
+		hash, ok = r.resolver.Lookup(fullURL)
+	}
+	if ok {
+		return GetCachePathWithHash(fullURL, hash)
+	}
+	return getCachePath(fullURL) // mapping cold: fall back to the current-version pointer
 }
 
-func (r *Rewriter) rewrite(sessionID uint64, t target) string {
+func (r *Rewriter) rewrite(sessionID uint64, t target, hashes map[string]string) string {
 	if !t.cachable {
 		return t.url
 	}
 	u := url.URL{
-		Path:   r.assetsURL.Path + r.rewritePath(sessionID, t.url),
+		Path:   r.assetsURL.Path + r.rewritePath(sessionID, t.url, hashes),
 		Host:   r.assetsURL.Host,
 		Scheme: r.assetsURL.Scheme,
 	}
 	return u.String() + t.fragment
 }
 
-func (r *Rewriter) RewriteURL(sessionID uint64, baseURL string, relativeURL string) string {
-	return r.rewrite(sessionID, resolve(parseBase(baseURL), relativeURL))
+func (r *Rewriter) RewriteURL(sessionID uint64, baseURL string, relativeURL string) (rewritten string, cacheURL string) {
+	t := resolve(parseBase(baseURL), relativeURL)
+	if !t.cachable {
+		return t.url, ""
+	}
+	return r.rewrite(sessionID, t, nil), t.url
 }
