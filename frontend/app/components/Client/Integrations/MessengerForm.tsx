@@ -47,7 +47,9 @@ function MessengerForm({
 }) {
   const { t } = useTranslation();
   const { hideModal } = useModal();
-  const { integrationsStore } = useStore();
+  const { integrationsStore, userStore } = useStore();
+  // only owners and admins can add, edit or delete a channel
+  const canManage = userStore.account.admin || userStore.account.superAdmin;
   const store = integrationsStore[kind];
   const { list, instance, loading, errors } = store;
   const [editing, setEditing] = React.useState(false);
@@ -112,7 +114,8 @@ function MessengerForm({
             </p>
           }
           actions={
-            !editing && (
+            !editing &&
+            canManage && (
               <Button size="sm" onClick={() => (onAdd ? onAdd() : open({}))}>
                 <Plus size={14} />
                 {t('Add channel')}
@@ -143,8 +146,12 @@ function MessengerForm({
                 {(id) => (
                   <Input
                     id={id}
-                    value={instance.endpoint}
-                    placeholder={copy.placeholder}
+                    value={instance.endpoint || ''}
+                    placeholder={
+                      instance.exists()
+                        ? t('Leave empty to keep the current URL')
+                        : copy.placeholder
+                    }
                     onChange={(e) => store.edit({ endpoint: e.target.value })}
                   />
                 )}
@@ -163,17 +170,21 @@ function MessengerForm({
           <ul className="m-msgr__list">
             {list.map((c: any) => (
               <li key={c.webhookId}>
-                <button
-                  type="button"
-                  className="m-msgr__row"
-                  onClick={() => open(c.toData())}
-                >
-                  <span className="m-msgr__name">{c.name}</span>
-                  <span className="m-msgr__url m-mono m-truncate">
-                    {c.endpoint}
-                  </span>
-                  <Pencil size={13} aria-hidden="true" />
-                </button>
+                {canManage ? (
+                  <button
+                    type="button"
+                    className="m-msgr__row"
+                    onClick={() => open(c.toData())}
+                  >
+                    <span className="m-msgr__name">{c.name}</span>
+                    <span aria-hidden="true" />
+                    <Pencil size={13} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <div className="m-msgr__row">
+                    <span className="m-msgr__name">{c.name}</span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

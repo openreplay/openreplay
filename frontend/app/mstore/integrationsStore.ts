@@ -244,7 +244,8 @@ class MessengerIntegrationStore {
         );
         return false;
       }
-      this.instance.edit({ webhookId: response.data.webhookId });
+      // like the API, the list does not keep the URL once the channel is saved
+      this.instance.edit({ webhookId: response.data.webhookId, endpoint: '' });
       this.setList([...this.list, this.instance]);
       return true;
     } catch (e) {
@@ -316,6 +317,7 @@ class MessengerIntegrationStore {
         );
         return false;
       }
+      this.instance.edit({ endpoint: '' });
       this.setList(
         this.list.map((int) =>
           int.webhookId === this.instance?.webhookId ? this.instance : int,

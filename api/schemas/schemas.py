@@ -117,6 +117,15 @@ class AddCollaborationSchema(BaseModel):
 
 class EditCollaborationSchema(AddCollaborationSchema):
     name: Optional[str] = Field(default=None, pattern=NAME_PATTERN)
+    # the stored URL is never sent to the dashboard: an omitted or empty url keeps it
+    url: Optional[HttpUrl] = Field(default=None)
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _empty_url_is_none(cls, value):
+        if isinstance(value, str) and len(value.strip()) == 0:
+            return None
+        return value
 
 
 class _TimedSchema(BaseModel):

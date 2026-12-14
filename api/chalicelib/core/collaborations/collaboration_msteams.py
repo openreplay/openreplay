@@ -127,7 +127,9 @@ class MSTeams(BaseCollaboration):
             return webhook.get_webhook(tenant_id=tenant_id, webhook_id=integration_id,
                                        webhook_type=schemas.WebhookType.MSTEAMS)
 
-        integrations = webhook.get_by_type(tenant_id=tenant_id, webhook_type=schemas.WebhookType.MSTEAMS)
+        # the endpoint is needed here to post the message
+        integrations = webhook.get_by_type(tenant_id=tenant_id, webhook_type=schemas.WebhookType.MSTEAMS,
+                                           redact=False)
         if integrations is None or len(integrations) == 0:
             return None
         return integrations[0]

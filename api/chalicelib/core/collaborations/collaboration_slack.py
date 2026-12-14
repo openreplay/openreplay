@@ -89,7 +89,9 @@ class Slack(BaseCollaboration):
             return webhook.get_webhook(tenant_id=tenant_id, webhook_id=integration_id,
                                        webhook_type=schemas.WebhookType.SLACK)
 
-        integrations = webhook.get_by_type(tenant_id=tenant_id, webhook_type=schemas.WebhookType.SLACK)
+        # the endpoint is needed here to post the message
+        integrations = webhook.get_by_type(tenant_id=tenant_id, webhook_type=schemas.WebhookType.SLACK,
+                                           redact=False)
         if integrations is None or len(integrations) == 0:
             return None
         return integrations[0]

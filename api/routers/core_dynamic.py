@@ -15,7 +15,7 @@ from chalicelib.core.errors import errors, errors_details
 from chalicelib.core.sessions import sessions_assignments
 from chalicelib.utils import captcha, smtp
 from chalicelib.utils import helper
-from or_dependencies import OR_context
+from or_dependencies import OR_context, OR_role
 from routers.base import get_routers
 from routers.subs import spot
 
@@ -120,8 +120,8 @@ def change_client_password(resqponse: JSONResponse, data: schemas.EditUserPasswo
     return r
 
 
-@app.post('/integrations/slack', tags=['integrations'])
-@app.put('/integrations/slack', tags=['integrations'])
+@app.post('/integrations/slack', tags=['integrations'], dependencies=[OR_role("owner", "admin")])
+@app.put('/integrations/slack', tags=['integrations'], dependencies=[OR_role("owner", "admin")])
 def add_slack_integration(data: schemas.AddCollaborationSchema,
                           context: schemas.CurrentContext = Depends(OR_context)):
     n = Slack.add(tenant_id=context.tenant_id, data=data)
@@ -129,24 +129,36 @@ def add_slack_integration(data: schemas.AddCollaborationSchema,
         return {
             "errors": ["We couldn't send you a test message on your Slack channel. Please verify your webhook url."]
         }
-    return {"data": n}
+    return {"data": webhook.redacted(n)}
 
 
-@app.post('/integrations/slack/{integrationId}', tags=['integrations'])
+@app.post('/integrations/slack/{integrationId}', tags=['integrations'],
+          dependencies=[OR_role("owner", "admin")])
 def edit_slack_integration(integrationId: int, data: schemas.EditCollaborationSchema = Body(...),
                            context: schemas.CurrentContext = Depends(OR_context)):
-    if len(data.url) > 0:
-        old = Slack.get_integration(tenant_id=context.tenant_id, integration_id=integrationId)
-        if not old:
-            return {"errors": ["Slack integration not found."]}
-        if old["endpoint"] != data.url:
-            if not Slack.say_hello(data.url):
-                return {
-                    "errors": [
-                        "We couldn't send you a test message on your Slack channel. Please verify your webhook url."]
-                }
-    return {"data": webhook.update(tenant_id=context.tenant_id, webhook_id=integrationId,
-                                   changes={"name": data.name, "endpoint": data.url.unicode_string()})}
+    old = Slack.get_integration(tenant_id=context.tenant_id, integration_id=integrationId)
+    if not old:
+        return {"errors": ["Slack integration not found."]}
+    changes = {}
+    if data.name is not None:
+        changes["name"] = data.name
+    # an omitted or empty url keeps the stored one
+    url = data.url.unicode_string() if data.url is not None else None
+    if url is not None and url != old["endpoint"]:
+        try:
+            hello = Slack.say_hello(url)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        if not hello:
+            return {
+                "errors": [
+                    "We couldn't send you a test message on your Slack channel. Please verify your webhook url."]
+            }
+        changes["endpoint"] = url
+    if len(changes) == 0:
+        return {"data": webhook.redacted(old)}
+    return {"data": webhook.redacted(webhook.update(tenant_id=context.tenant_id, webhook_id=integrationId,
+                                                    changes=changes))}
 
 
 @public_app.get('/users/invitation', tags=['users'])
