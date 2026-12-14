@@ -157,6 +157,7 @@ await OpenReplay.instance.stop();
 | `maskPlatformViews` | `true` | Placeholder over platform views |
 | `isBlur` | `true` | Blur masked regions; `false` covers them with a solid box |
 | `maskAllText` | `false` | Covers all text with a box and keeps it out of touch labels |
+| `captureWhileScrolling` | `true` | `false` skips capture while scrolling and records where the scroll stops |
 | `screenshotBatchSize` | `normal` | Frames per upload (10/20/30) |
 | `wifiOnly` | `true` | Reserved; not yet enforced |
 | `debugLogs` | `false` | SDK's own logging |

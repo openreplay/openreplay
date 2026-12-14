@@ -32,6 +32,7 @@ class OROptions {
     this.maskPlatformViews = true,
     this.isBlur = true,
     this.maskAllText = false,
+    this.captureWhileScrolling = true,
   });
 
   /// Defaults for release builds.
@@ -92,6 +93,15 @@ class OROptions {
   /// the edge: wrap such widgets in `ORSanitizedView`.
   final bool maskAllText;
 
+  /// Capture frames while a scroll view is scrolling.
+  ///
+  /// Each capture rasterises the screen a second time and reads it back from
+  /// the GPU, a few times a second for as long as the screen keeps changing.
+  /// Set to `false` to skip that while scrolling: the frame is captured once
+  /// the scroll has been still for 250 ms, so the replay jumps to where the
+  /// scroll ended instead of showing it move.
+  final bool captureWhileScrolling;
+
   OROptions copyWith({bool? screen, bool? analytics}) => OROptions(
         crashes: crashes,
         analytics: analytics ?? this.analytics,
@@ -107,6 +117,7 @@ class OROptions {
         maskPlatformViews: maskPlatformViews,
         isBlur: isBlur,
         maskAllText: maskAllText,
+        captureWhileScrolling: captureWhileScrolling,
       );
 }
 

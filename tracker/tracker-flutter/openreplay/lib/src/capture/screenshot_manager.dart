@@ -41,6 +41,10 @@ class ScreenshotManager {
   /// flush as well.
   static const _flushInterval = Duration(seconds: 5);
 
+  /// How long a scroll has to be still before it is captured, with
+  /// [OROptions.captureWhileScrolling] off.
+  static const _scrollSettle = Duration(milliseconds: 250);
+
   /// Set by [OpenReplayWidget]; the boundary wrapping the host app.
   GlobalKey? boundaryKey;
 
@@ -63,6 +67,7 @@ class ScreenshotManager {
   /// must not enqueue into the next one.
   int _generation = 0;
   int _lastCaptureMs = 0;
+  int _scrollSettledAtMs = 0;
   int _lastTs = 0;
   int _tick = 0;
   int? _previousHash;
@@ -74,6 +79,13 @@ class ScreenshotManager {
 
   void setSettings(ORCaptureSettings settings) => _settings = settings;
   void setOptions(OROptions options) => _options = options;
+
+  /// Called by [OpenReplayWidget] for every scroll notification in the app.
+  void noteScroll() {
+    if (_options.captureWhileScrolling) return;
+    _scrollSettledAtMs =
+        DateTime.now().millisecondsSinceEpoch + _scrollSettle.inMilliseconds;
+  }
 
   void addSanitized(RenderORSanitized node) => _sanitized.add(node);
   void removeSanitized(RenderORSanitized node) => _sanitized.remove(node);
@@ -190,6 +202,12 @@ class ScreenshotManager {
     final sinceLast = now - _lastCaptureMs;
     if (_capturing || sinceLast < rate) {
       _scheduleTrailingCapture(sinceLast < rate ? rate - sinceLast : rate);
+      return;
+    }
+    // Still scrolling: the trailing capture records where it stops.
+    final settlesIn = _scrollSettledAtMs - now;
+    if (settlesIn > 0) {
+      _scheduleTrailingCapture(settlesIn);
       return;
     }
 
