@@ -9,7 +9,13 @@ const dns = require('dns');
 const net = require('net');
 
 const FETCH_TIMEOUT_MS = parseInt(process.env.SOURCEMAP_FETCH_TIMEOUT_MS) || 15000;
+// FETCH_TIMEOUT_MS only limits the idle time of the connection, a slow server could keep a download open for hours:
+// this one limits the whole download.
+const FETCH_TOTAL_TIMEOUT_MS = parseInt(process.env.SOURCEMAP_FETCH_TOTAL_TIMEOUT_MS) || 30000;
 const MAX_SOURCEMAP_SIZE_BYTES = (parseInt(process.env.SOURCEMAP_MAX_SIZE_MB) || 100) * 1024 * 1024;
+// The mappings are parsed into WebAssembly memory, which takes several times their size and never shrinks,
+// even after the consumer is destroyed: larger ones are rejected before parsing.
+const MAX_MAPPINGS_SIZE_BYTES = (parseInt(process.env.SOURCEMAP_MAX_MAPPINGS_SIZE_MB) || 50) * 1024 * 1024;
 // The positions come from error stack frames and the sourcemap may be served by any site,
 // so both are untrusted. These three limits bound the size of the response:
 // positions * (2 * padding) lines * line length.
@@ -27,6 +33,40 @@ function truncateContextLine(line, column) {
         start = Math.min(start, line.length - MAX_CONTEXT_LINE_LENGTH);
     }
     return line.slice(start, start + MAX_CONTEXT_LINE_LENGTH);
+}
+
+// Returns the lines around `line` (1-based) as [[lineNumber, text], ...].
+// The source is walked line by line up to the last needed one: splitting it would create
+// an array of all its lines, hundreds of MB for a source made of line breaks.
+function contextLines(source, line, column, padding) {
+    const first = line < padding ? 0 : line - padding;
+    const last = line + padding;
+    const result = [];
+    let index = 0;
+    let pos = 0;
+    while (index < last && pos <= source.length) {
+        let end = source.indexOf("\n", pos);
+        if (end === -1) end = source.length;
+        if (index >= first) {
+            result.push([index + 1,
+                truncateContextLine(source.slice(pos, end), index + 1 === line ? column : null)]);
+        }
+        pos = end + 1;
+        index++;
+    }
+    return result;
+}
+
+// Total length of the "mappings" of a sourcemap, including the ones of the sections of an indexed sourcemap.
+function mappingsSize(sourcemap) {
+    if (sourcemap === null || typeof sourcemap !== 'object') return 0;
+    let size = typeof sourcemap.mappings === 'string' ? sourcemap.mappings.length : 0;
+    if (Array.isArray(sourcemap.sections)) {
+        for (const section of sourcemap.sections) {
+            size += mappingsSize(section && section.map);
+        }
+    }
+    return size;
 }
 
 function isPublicIPv4(address) {
@@ -100,55 +140,61 @@ function parseSourcemap(sourcemap, event, options, resolve, reject) {
     const padding = Math.min(Number.isInteger(event.padding) && event.padding > 0 ? event.padding : MAX_PADDING,
         MAX_PADDING);
     try {
+        // files from the storage arrive as text
+        if (typeof sourcemap === 'string') {
+            sourcemap = JSON.parse(sourcemap);
+        }
+        const size = mappingsSize(sourcemap);
+        if (size > MAX_MAPPINGS_SIZE_BYTES) {
+            return reject(new Error(`Sourcemap mappings exceed maximum allowed size of ${MAX_MAPPINGS_SIZE_BYTES} bytes: ${size}`));
+        }
         return new sourceMap.SourceMapConsumer(sourcemap)
             .then(consumer => {
-                let results = [];
-                for (let i = 0; i < event.positions.length; i++) {
-                    let original = consumer.originalPositionFor({
-                        line: event.positions[i].line,
-                        column: event.positions[i].column
-                    });
-                    let url = URL.parse("");
-                    let preview = [];
-                    if (original.source) {
-                        preview = consumer.sourceContentFor(original.source, true);
-                        if (preview !== null) {
-                            const start = original.line < padding ? 0 : original.line - padding;
-                            preview = preview.split("\n")
-                                .slice(start, original.line + padding)
-                                .map((line, j) => [start + j + 1,
-                                    truncateContextLine(line, start + j + 1 === original.line ? original.column : null)]);
-                        } else {
-                            console.log(`[SR] source not found, null preview for: ${original.source}`);
-                            preview = []
-                        }
-                        url = URL.parse(original.source);
-                    } else {
-                        console.log("[SR] couldn't find original position of: " + JSON.stringify({
+                // the consumer keeps its mappings in a WebAssembly memory shared by all the consumers of the process,
+                // they are only released by destroy(): without it each sourcemap leaks until none can be parsed.
+                try {
+                    let results = [];
+                    for (let i = 0; i < event.positions.length; i++) {
+                        let original = consumer.originalPositionFor({
                             line: event.positions[i].line,
                             column: event.positions[i].column
-                        }));
+                        });
+                        let url = URL.parse("");
+                        let preview = [];
+                        if (original.source) {
+                            preview = consumer.sourceContentFor(original.source, true);
+                            if (preview !== null) {
+                                preview = contextLines(preview, original.line, original.column, padding);
+                            } else {
+                                console.log(`[SR] source not found, null preview for: ${original.source}`);
+                                preview = []
+                            }
+                            url = URL.parse(original.source);
+                        } else {
+                            console.log("[SR] couldn't find original position of: " + JSON.stringify({
+                                line: event.positions[i].line,
+                                column: event.positions[i].column
+                            }));
+                        }
+                        results.push({
+                            "absPath": url.href,
+                            "filename": url.pathname,
+                            "lineNo": original.line,
+                            "colNo": original.column,
+                            "function": original.name,
+                            "context": preview
+                        });
                     }
-                    let result = {
-                        "absPath": url.href,
-                        "filename": url.pathname,
-                        "lineNo": original.line,
-                        "colNo": original.column,
-                        "function": original.name,
-                        "context": preview
-                    };
-                    // console.log(result);
-                    results.push(result);
-                }
-                consumer = undefined;
 
-                options.sourcemapProcessingTime = (Date.now() - getObjectEnd) / 1000;
-                options.sourcemapProcessingTimeUnit = 's';
-                if (options.fileSize >= 3 || options.sourcemapProcessingTime > 2) {
-                    console.log("[SR] " + JSON.stringify(options));
+                    options.sourcemapProcessingTime = (Date.now() - getObjectEnd) / 1000;
+                    options.sourcemapProcessingTimeUnit = 's';
+                    if (options.fileSize >= 3 || options.sourcemapProcessingTime > 2) {
+                        console.log("[SR] " + JSON.stringify(options));
+                    }
+                    return resolve(results);
+                } finally {
+                    consumer.destroy();
                 }
-                // Use this code if you don't use the http event with the LAMBDA-PROXY integration
-                return resolve(results);
             })
             .catch(err => {
                 return reject(err);
@@ -161,7 +207,8 @@ function parseSourcemap(sourcemap, event, options, resolve, reject) {
     }
 }
 
-module.exports.sourcemapReader = async event => {
+// signal: aborted by the server when the caller is gone, the download is then dropped
+module.exports.sourcemapReader = async (event, signal) => {
     if (event.isURL) {
         let parsedURL;
         try {
@@ -186,7 +233,13 @@ module.exports.sourcemapReader = async event => {
         };
         return new Promise(function (resolve, reject) {
             const getObjectStart = Date.now();
-            const request = client.get(options.URL, {lookup: safeLookup, timeout: FETCH_TIMEOUT_MS}, (response) => {
+            const signals = [AbortSignal.timeout(FETCH_TOTAL_TIMEOUT_MS)];
+            if (signal) signals.push(signal);
+            const request = client.get(options.URL, {
+                lookup: safeLookup,
+                timeout: FETCH_TIMEOUT_MS,
+                signal: AbortSignal.any(signals)
+            }, (response) => {
                 const {statusCode} = response;
                 const contentType = response.headers['content-type'];
 
@@ -213,9 +266,18 @@ module.exports.sourcemapReader = async event => {
                 response.setEncoding('utf8');
                 let rawData = '';
                 let receivedBytes = 0;
+                // an aborted or cut download never emits 'end'
+                response.on('error', (e) => reject(e));
+                response.on('close', () => {
+                    if (!response.complete) {
+                        rawData = '';
+                        reject(new Error('Sourcemap download interrupted'));
+                    }
+                });
                 response.on('data', (chunk) => {
                     receivedBytes += Buffer.byteLength(chunk);
                     if (receivedBytes > MAX_SOURCEMAP_SIZE_BYTES) {
+                        rawData = '';
                         response.destroy();
                         return reject(new Error(`Sourcemap exceeds maximum allowed size of ${MAX_SOURCEMAP_SIZE_BYTES} bytes`));
                     }
@@ -224,6 +286,7 @@ module.exports.sourcemapReader = async event => {
                 response.on('end', () => {
                     try {
                         const sourcemap = JSON.parse(rawData);
+                        rawData = '';
                         const getObjectEnd = Date.now();
                         options.fileSize = (response.headers['content-length'] / 1024) / 1024;
                         options.fileSizeUnit = 'Mb';
