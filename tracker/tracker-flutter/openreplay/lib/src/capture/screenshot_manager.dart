@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -446,6 +447,7 @@ class ScreenshotManager {
 
     final batch = List.of(_frames);
     _frames.clear();
+    final generation = _generation;
 
     final name = '$sessionId-$_lastTs.gz';
     final w = MessageWriter();
@@ -458,7 +460,9 @@ class ScreenshotManager {
     }
 
     try {
-      final archive = Uint8List.fromList(gzip.encode(w.takeBytes()));
+      final archive = await _gzipInBackground(w.takeBytes());
+      // stop() discards what the ended session still holds.
+      if (generation != _generation) return;
       DebugUtils.log('packed ${batch.length} frames -> ${archive.length} '
           'bytes as $name');
       await MessageCollector.shared.sendImagesBatch(archive, name);
@@ -466,6 +470,13 @@ class ScreenshotManager {
       DebugUtils.error('could not pack frames: $e');
     }
   }
+
+  /// A batch is a few hundred KB of JPEG, and gzip over that takes several
+  /// milliseconds even on a fast CPU: on the UI isolate, a dropped frame or
+  /// two on every flush. Static, so the closure sent to the isolate
+  /// captures [raw] and nothing else.
+  static Future<Uint8List> _gzipInBackground(Uint8List raw) =>
+      Isolate.run(() => Uint8List.fromList(gzip.encode(raw)));
 
   // MARK: - cold start buffering
 
