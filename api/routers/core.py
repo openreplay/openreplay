@@ -1,7 +1,7 @@
 import logging
 from typing import Union, Optional
 
-from fastapi import Depends, Body, BackgroundTasks
+from fastapi import Depends, Body, BackgroundTasks, HTTPException, status
 
 import schemas
 from chalicelib.core import projects, reset_password, \
@@ -450,10 +450,11 @@ def get_slack_channels(context: schemas.CurrentContext = Depends(OR_context)):
 
 @app.get('/integrations/slack/{integrationId}', tags=["integrations"])
 def get_slack_webhook(integrationId: int, context: schemas.CurrentContext = Depends(OR_context)):
-    return {"data": Slack.get_integration(tenant_id=context.tenant_id, id=integrationId)}
+    return {"data": webhook.redacted(Slack.get_integration(tenant_id=context.tenant_id,
+                                                           integration_id=integrationId))}
 
 
-@app.delete('/integrations/slack/{integrationId}', tags=["integrations"])
+@app.delete('/integrations/slack/{integrationId}', tags=["integrations"], dependencies=[OR_role("owner", "admin")])
 def delete_slack_integration(integrationId: int, _=Body(None), context: schemas.CurrentContext = Depends(OR_context)):
     return webhook.delete(tenant_id=context.tenant_id, webhook_id=integrationId)
 
@@ -468,7 +469,7 @@ def get_msteams_channels(context: schemas.CurrentContext = Depends(OR_context)):
     return {"data": webhook.get_by_type(tenant_id=context.tenant_id, webhook_type=schemas.WebhookType.MSTEAMS)}
 
 
-@app.post('/integrations/msteams', tags=['integrations'])
+@app.post('/integrations/msteams', tags=['integrations'], dependencies=[OR_role("owner", "admin")])
 def add_msteams_integration(data: schemas.AddCollaborationSchema,
                             context: schemas.CurrentContext = Depends(OR_context)):
     n = MSTeams.add(tenant_id=context.tenant_id, data=data)
@@ -477,27 +478,39 @@ def add_msteams_integration(data: schemas.AddCollaborationSchema,
             "errors": [
                 "We couldn't send you a test message on your Microsoft Teams channel. Please verify your webhook url."]
         }
-    return {"data": n}
+    return {"data": webhook.redacted(n)}
 
 
-@app.post('/integrations/msteams/{webhookId}', tags=['integrations'])
+@app.post('/integrations/msteams/{webhookId}', tags=['integrations'],
+          dependencies=[OR_role("owner", "admin")])
 def edit_msteams_integration(webhookId: int, data: schemas.EditCollaborationSchema = Body(...),
                              context: schemas.CurrentContext = Depends(OR_context)):
-    if len(data.url.unicode_string()) > 0:
-        old = MSTeams.get_integration(tenant_id=context.tenant_id, id=webhookId)
-        if not old:
-            return {"errors": ["MsTeams integration not found."]}
-        if old["endpoint"] != data.url.unicode_string():
-            if not MSTeams.say_hello(data.url.unicode_string()):
-                return {
-                    "errors": ["We couldn't send you a test message on your Microsoft Teams channel. "
-                               "Please verify your webhook url."]
-                }
-    return {"data": webhook.update(tenant_id=context.tenant_id, webhook_id=webhookId,
-                                   changes={"name": data.name, "endpoint": data.url.unicode_string()})}
+    old = MSTeams.get_integration(tenant_id=context.tenant_id, integration_id=webhookId)
+    if not old:
+        return {"errors": ["MsTeams integration not found."]}
+    changes = {}
+    if data.name is not None:
+        changes["name"] = data.name
+    # an omitted or empty url keeps the stored one
+    url = data.url.unicode_string() if data.url is not None else None
+    if url is not None and url != old["endpoint"]:
+        try:
+            hello = MSTeams.say_hello(url)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        if not hello:
+            return {
+                "errors": ["We couldn't send you a test message on your Microsoft Teams channel. "
+                           "Please verify your webhook url."]
+            }
+        changes["endpoint"] = url
+    if len(changes) == 0:
+        return {"data": webhook.redacted(old)}
+    return {"data": webhook.redacted(webhook.update(tenant_id=context.tenant_id, webhook_id=webhookId,
+                                                    changes=changes))}
 
 
-@app.delete('/integrations/msteams/{webhookId}', tags=["integrations"])
+@app.delete('/integrations/msteams/{webhookId}', tags=["integrations"], dependencies=[OR_role("owner", "admin")])
 def delete_msteams_integration(webhookId: int, _=Body(None),
                                context: schemas.CurrentContext = Depends(OR_context)):
     return webhook.delete(tenant_id=context.tenant_id, webhook_id=webhookId)

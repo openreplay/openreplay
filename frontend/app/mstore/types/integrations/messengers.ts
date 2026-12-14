@@ -25,9 +25,10 @@ export class MessengerConfig {
   };
 
   validate(): boolean {
-    return (
-      this.endpoint !== '' && this.name != '' && validateURL(this.endpoint)
-    );
+    if (this.name == '') return false;
+    // the API never sends a saved channel's URL back: an empty one keeps it
+    if (this.exists() && !this.endpoint) return true;
+    return !!this.endpoint && validateURL(this.endpoint);
   }
 
   exists(): boolean {
@@ -36,8 +37,8 @@ export class MessengerConfig {
 
   toData(): { endpoint: string; url: string; name: string; webhookId: string } {
     return {
-      endpoint: this.endpoint,
-      url: this.endpoint,
+      endpoint: this.endpoint || '',
+      url: this.endpoint || '',
       name: this.name,
       webhookId: this.webhookId,
     };

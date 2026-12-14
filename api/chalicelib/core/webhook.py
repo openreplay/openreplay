@@ -40,7 +40,19 @@ def get_webhook(tenant_id, webhook_id, webhook_type='webhook'):
         return w
 
 
-def get_by_type(tenant_id, webhook_type):
+def redacted(w):
+    """Hides what would let the reader post to the destination, as the Go API does (backend/pkg/webhooks, redact):
+    the auth header always, and the endpoint of Slack/MS Teams channels, whose URL is their only credential."""
+    if w is None:
+        return None
+    w["authHeader"] = ""
+    if w.get("type") != schemas.WebhookType.WEBHOOK.value:
+        w["endpoint"] = ""
+    return w
+
+
+def get_by_type(tenant_id, webhook_type, redact=True):
+    """`redact=False` is only for callers that post to the endpoint, never for a response."""
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify("""SELECT w.webhook_id,w.endpoint,w.auth_header,w.type,w.index,w.name,w.created_at
@@ -51,6 +63,8 @@ def get_by_type(tenant_id, webhook_type):
         webhooks = helper.list_to_camel_case(cur.fetchall())
         for w in webhooks:
             w["createdAt"] = TimeUTC.datetime_to_timestamp(w["createdAt"])
+            if redact:
+                redacted(w)
         return webhooks
 
 
