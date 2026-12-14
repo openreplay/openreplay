@@ -1,0 +1,86 @@
+{#- The v3 email design's layout: one card on a soft page, light and dark (prefers-color-scheme), with
+    the mobile rules. An email extends it and fills the content block (the rows between the masthead
+    and the footer) and the note block (why the reader gets it). Context: title, preheader (the inbox
+    preview line), chip_label (the chip in the masthead). -#}
+{% import "components.html" as c %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{ title }}</title>
+<style>
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  html, body { margin:0 !important; padding:0 !important; width:100% !important; }
+  table, td { border-collapse:collapse; mso-table-lspace:0pt; mso-table-rspace:0pt; }
+  img { border:0; outline:none; text-decoration:none; }
+  a { text-decoration:none; }
+  .logo-dark, .ico-dark { display:none; }
+  @media (prefers-color-scheme: dark) {
+    .bg-page { background:#030506 !important; }
+    .bg-card { background:#0f1517 !important; }
+    .bg-raised { background:#1a2023 !important; }
+    .bd { border-color:#272e30 !important; }
+    .t-strong { color:#eff2f4 !important; }
+    .t-body { color:#d7dcdd !important; }
+    .t-muted { color:#b8bfc1 !important; }
+    .t-danger { color:#ffbab1 !important; }
+    .t-success { color:#aae1b7 !important; }
+    .chip-danger { background:#380b09 !important; border-color:#5a1110 !important; color:#ffbab1 !important; }
+    .chip-warning { background:#2b1900 !important; border-color:#442a00 !important; color:#fbcb88 !important; }
+    .chip-success { background:#082311 !important; border-color:#0d3a1e !important; color:#aae1b7 !important; }
+    .chip-neutral { background:#1a2023 !important; border-color:#272e30 !important; color:#d7dcdd !important; }
+    .chip-info { background:#0f1842 !important; border-color:#192571 !important; color:#bfd0ff !important; }
+    .btn { background:#6e8eff !important; }
+    .btn-t { color:#030506 !important; }
+    .btn2 { background:#1a2023 !important; border-color:#333b3d !important; }
+    .btn2-t { color:#eff2f4 !important; }
+    .logo-light, .ico-light { display:none !important; }
+    .logo-dark, .ico-dark { display:inline-block !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .container { width:100% !important; }
+    .px { padding-left:20px !important; padding-right:20px !important; }
+  }
+  /* a phone: the metrics row's two halves stack (components.html metrics) */
+  @media only screen and (max-width:480px) {
+    .half { display:block !important; width:100% !important; }
+    .half-split { border-right-width:0 !important; border-bottom-width:1px !important; }
+  }
+</style>
+</head>
+<body class="bg-page" style="margin:0;padding:0;background:#f2f7fd;-webkit-font-smoothing:antialiased;">
+<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;opacity:0;">{{ preheader }}&#8203;&#847;&#847;&#847;&#847;</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg-page" style="background:#f2f7fd;">
+<tr><td align="center" style="padding:32px 12px 40px;">
+
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" class="container bg-card bd" style="width:560px;max-width:560px;background:#fcfdfe;border:1px solid {{ c.border }};border-radius:8px;">
+
+  <!-- masthead -->
+  <tr><td class="px" style="padding:24px 28px 0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td align="left" valign="middle">
+        <img class="logo-light" src="img/openreplay-logo.png" width="124" height="22" alt="OpenReplay" style="display:inline-block;height:22px;width:auto;">
+        <img class="logo-dark" src="img/openreplay-logo-white.png" width="124" height="22" alt="OpenReplay" style="display:none;height:22px;width:auto;">
+      </td>
+      <td align="right" valign="middle">{{ c.chip(chip_label, "info") }}</td>
+    </tr></table>
+  </td></tr>
+{% block content %}{% endblock %}
+
+  <!-- footer -->
+  <tr><td class="px" style="padding:32px 28px 24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="bd" style="border-top:1px solid {{ c.border }};padding-top:16px;font:400 12px/1.6 {{ c.sans }};color:{{ c.tones.muted }};">
+      <span class="t-muted">{% block note %}{% endblock %}</span>
+    </td></tr></table>
+  </td></tr>
+
+</table>
+<div class="t-muted" style="padding-top:16px;font:400 11px/1.5 {{ c.sans }};color:#617083;">OpenReplay &middot; Session replay and product analytics</div>
+</td></tr>
+</table>
+</body>
+</html>

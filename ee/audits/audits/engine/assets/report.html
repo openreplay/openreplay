@@ -1,0 +1,426 @@
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: report rail (when several) beside one dense sheet: header + KPI strip -> verdict -> lead section for the report type -> findings -> measured modules -> actions -> review evidence -> method. */
+:root{
+  --bg:#f4f5f8; --surface:#ffffff; --sunk:#eef0f5; --ink:#151925; --ink2:#485062; --muted:#717a8b; --line:#e0e4eb;
+  --accent:#3346c4; --accent-soft:#e7eafc; --s1:#2a6fd6; --s2:#e5672f; --s3:#18a476; --bar:#2a6fd6; --neutral:#b4bac6;
+  --good:#16a05a; --warn:#e2a512; --serious:#e8743b; --crit:#d23c3c;
+  --display:"Space Grotesk","Inter",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#111319; --surface:#191c24; --sunk:#222631; --ink:#eef0f4; --ink2:#c1c7d3; --muted:#8e96a5; --line:#2f3441;
+  --accent:#9ba7ff; --accent-soft:#262c55; --s1:#4b8ff0; --s2:#ea7a45; --s3:#2bbf8c; --bar:#4b8ff0; --neutral:#555c6b;
+  --good:#3cc47a; --warn:#f0b93a; --serious:#f08a55; --crit:#ef5f5f; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#111319; --surface:#191c24; --sunk:#222631; --ink:#eef0f4; --ink2:#c1c7d3; --muted:#8e96a5; --line:#2f3441;
+  --accent:#9ba7ff; --accent-soft:#262c55; --s1:#4b8ff0; --s2:#ea7a45; --s3:#2bbf8c; --bar:#4b8ff0; --neutral:#555c6b;
+  --good:#3cc47a; --warn:#f0b93a; --serious:#f08a55; --crit:#ef5f5f; color-scheme:dark }
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.5}
+.wrap{max-width:1320px;margin:0 auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;grid-template-columns:1fr;gap:16px}
+.wrap.multi{grid-template-columns:232px minmax(0,1fr);align-items:start}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:24px;line-height:1.15} h2{font-size:17px;line-height:1.25} h3{font-size:13.5px;font-family:var(--body);font-weight:600}
+p{margin:0} a{color:var(--accent)}
+.muted{color:var(--muted)} .small{font-size:12.5px} .num{font-variant-numeric:tabular-nums} .mono{font-family:var(--mono);font-size:12px}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* rail */
+.rail{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 24px);overflow:auto}
+.rail .rh{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:4px 10px 6px}
+.ri{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:center;text-align:left;font:inherit;color:var(--ink2);background:transparent;border:0;border-radius:8px;padding:7px 10px;cursor:pointer}
+.ri:hover{background:var(--sunk)} .ri b{font-weight:600;font-size:13px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ri small{grid-column:1;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri .hb{grid-row:1/3;grid-column:2;font:600 12px var(--display);font-variant-numeric:tabular-nums;padding:2px 7px;border-radius:6px;background:var(--sunk);color:var(--ink2)}
+.ri[aria-current="true"]{background:var(--accent-soft)} .ri[aria-current="true"] b{color:var(--accent)}
+/* sheet */
+.sheet{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;display:flex;flex-direction:column;gap:22px;min-width:0}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start}
+.eyebrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px;color:var(--muted)}
+.tchip{font:600 11px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:3px 8px;border-radius:5px}
+.question{color:var(--ink2);font-size:14px;margin-top:4px}
+.meta{display:flex;flex-wrap:wrap;gap:2px 14px;color:var(--muted);font-size:12.5px;margin-top:6px}
+.verdict{display:flex;align-items:center;gap:10px}
+.ring text{font-family:var(--display);font-weight:700;fill:var(--ink)}
+.status{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.headline{font-family:var(--display);font-size:17.5px;line-height:1.35;font-weight:600;max-width:75ch}
+.body{color:var(--ink2);max-width:90ch}
+.nav{display:flex;flex-wrap:wrap;gap:5px}
+.nav button{font:500 12px var(--body);padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink2);cursor:pointer}
+.nav button:hover{background:var(--sunk)}
+section{display:flex;flex-direction:column;gap:10px;scroll-margin-top:12px;min-width:0}
+.sh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:6px}
+.sh .sub{color:var(--muted);font-size:12.5px}
+.lead{background:var(--sunk);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lead .sh{border-color:transparent;padding-bottom:0}
+.lead .kick{font:600 11px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lead h2{font-size:20px}
+.callouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.co{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.co b{font-size:13.5px} .co span{font-size:13px;color:var(--ink2)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px 24px} .cols>*{min-width:0;display:flex;flex-direction:column;gap:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface);min-width:0}
+.kpi .k{font-size:11.5px;color:var(--muted)} .kpi .v{font:600 19px var(--display);font-variant-numeric:tabular-nums;line-height:1.2}
+.kpi .v small{font:500 12px var(--body);color:var(--muted)} .kpi .d{font-size:11.5px;color:var(--ink2)}
+.tbl{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top} tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap} td.w{min-width:150px} td .sm{display:block;font-size:11.5px;color:var(--muted)}
+.mb{display:inline-block;width:64px;height:7px;background:var(--line);border-radius:4px;overflow:hidden;vertical-align:middle;margin-left:6px}
+.mb i{display:block;height:100%;background:var(--bar);border-radius:4px} .mb.alt i{background:var(--s2)} .mb.ok i{background:var(--s3)}
+.chip{font-size:11.5px;background:var(--sunk);color:var(--ink2);padding:1px 7px;border-radius:5px;white-space:nowrap}
+.chip.acc{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.chip.new{background:var(--crit);color:var(--surface);font-weight:600} .chip.gone{background:var(--good);color:var(--surface);font-weight:600}
+.delta{font-weight:600;white-space:nowrap} .delta.good{color:var(--good)} .delta.bad{color:var(--crit)} .delta.flat{color:var(--muted)}
+.vit{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.vt{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:var(--surface);display:flex;flex-direction:column;gap:3px}
+.vt .vk{font-size:11.5px;color:var(--muted)} .vt .vv{font:600 18px var(--display);font-variant-numeric:tabular-nums} .vt .vv small{font:500 12px var(--body);color:var(--muted)}
+.dist{display:flex;height:6px;border-radius:3px;overflow:hidden;gap:1px} .dist i{display:block;min-width:1px} .dist .g{background:var(--good)} .dist .w{background:var(--warn)} .dist .p{background:var(--crit)}
+.vt .vs{font-size:11.5px;color:var(--ink2)}
+.fun{display:flex;flex-direction:column;gap:3px}
+.fs{display:grid;grid-template-columns:minmax(110px,26%) minmax(0,1fr) 130px;gap:10px;align-items:center;font-size:13px}
+.fs .fb{height:20px;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
+.fs .v{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right} .fs .v b{font-weight:600}
+.fl{font-size:12px;color:var(--muted);padding-left:calc(26% + 10px);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.fl .lost{color:var(--crit);font-weight:600}
+.dv{display:grid;grid-template-columns:minmax(0,1fr) 48px 110px 48px;gap:6px;align-items:center;font-size:12.5px;padding:3px 0;border-bottom:1px solid var(--line)}
+.dv:last-child{border-bottom:0} .dv .lab{overflow-wrap:anywhere} .dv .n{text-align:right;font-variant-numeric:tabular-nums}
+.dvb{display:flex;height:8px} .dvb i{display:block;height:8px} .dvb .a{background:var(--s3);margin-left:auto;border-radius:3px 0 0 3px} .dvb .b{background:var(--s2);border-radius:0 3px 3px 0}
+.dvh{font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:78px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line)} .row:last-child{border-bottom:0}
+.row b{font-weight:600} .row p{color:var(--ink2);font-size:13px;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.evi{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.evi div{display:grid;grid-template-columns:118px minmax(0,1fr);gap:8px;font-size:12.5px;color:var(--ink2)}
+.evi a{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+details>summary{cursor:pointer;color:var(--accent);font-weight:500;font-size:12.5px;width:fit-content;margin-top:4px}
+.hbars{display:flex;flex-direction:column;gap:5px}
+.hrow{display:grid;grid-template-columns:minmax(110px,40%) minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:12.5px;padding:2px 4px;border-radius:5px}
+.hrow:hover,.hrow:focus{background:var(--sunk);outline:none}
+.hrow .lab{overflow-wrap:anywhere;color:var(--ink2)} .hrow .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap} .hrow .val small{font-weight:400;color:var(--muted)}
+.track{height:12px;position:relative;display:flex;align-items:center}
+.fill{height:10px;background:var(--bar);border-radius:0 3px 3px 0;min-width:2px} .fill.ok{background:var(--s3)}
+.whisk{position:absolute;height:2px;background:var(--ink);opacity:.5;top:5px} .tick{position:absolute;top:-2px;width:2px;height:16px;background:var(--ink)}
+.score{display:grid;grid-template-columns:118px minmax(0,1fr) 34px;gap:10px;align-items:center;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+.score .bar{height:7px;background:var(--sunk);border-radius:4px;overflow:hidden} .score .bar i{display:block;height:7px;background:var(--bar);border-radius:4px}
+.score .sn{grid-column:2/4;color:var(--muted);font-size:12px;margin-top:-3px} .score.na b,.score.na .v{color:var(--muted);font-weight:500}
+.stack{display:flex;height:12px;gap:2px;border-radius:4px;overflow:hidden} .stack i{display:block;height:12px;min-width:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2)}
+.legend span{display:inline-flex;align-items:center;gap:5px} .legend i{width:10px;height:10px;border-radius:3px} .legend i.ln{height:3px;width:12px}
+.theme{padding:9px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 18px} .theme:last-child{border-bottom:0}
+.theme p{color:var(--ink2);font-size:13px;margin-top:2px} .theme .size{font-size:12px;color:var(--ink2)} .theme .size b{font:700 16px var(--display);color:var(--ink)}
+.rec{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line)} .rec:last-child{border-bottom:0}
+.rec .n{font:700 15px var(--display);color:var(--muted)} .rec p{font-size:13px;color:var(--ink2);margin-top:2px}
+pre{white-space:pre-wrap;font-family:var(--mono);font-size:12px;background:var(--sunk);border-radius:8px;padding:10px;margin:6px 0 0;color:var(--ink2)}
+.copy{font:500 12px var(--body);padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink2);cursor:pointer;margin-top:6px}
+ul.plain{margin:0;padding-left:18px;color:var(--ink2);font-size:13px;display:flex;flex-direction:column;gap:4px}
+.method{border-top:1px solid var(--line);padding-top:10px}
+.method>summary{font:600 13px var(--body);color:var(--ink)}
+svg text{font-family:var(--body);fill:var(--muted);font-size:11px} svg .dl{fill:var(--ink);font-weight:600;font-size:11.5px}
+.note{font-size:12.5px;color:var(--muted)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:6px 9px;border-radius:6px;max-width:280px;z-index:20;line-height:1.4}
+.picker{display:none}
+@media (max-width:980px){ .wrap.multi{grid-template-columns:1fr} .rail{display:none} .picker{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+  .picker button{flex:none;font:500 12.5px var(--body);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink2);cursor:pointer;text-align:left}
+  .picker button small{display:block;font-size:11px;color:var(--muted)} .picker button[aria-current="true"]{border-color:var(--accent);color:var(--accent)} }
+@media (max-width:640px){ .sheet{padding:14px} .head{grid-template-columns:1fr} h1{font-size:21px} .row{grid-template-columns:1fr;gap:3px} .theme{grid-template-columns:1fr}
+  .evi div{grid-template-columns:1fr;gap:0} .fs{grid-template-columns:1fr 110px} .fs .lab{grid-column:1/3} .fl{padding-left:0} .hrow{grid-template-columns:1fr 74px} .hrow .lab{grid-column:1/3}
+  .score{grid-template-columns:100px minmax(0,1fr) 32px} .dv{grid-template-columns:minmax(0,1fr) 40px 70px 40px} }
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto!important} }
+/* Print and the PDF the report job renders: one report, light, every section open. */
+@media print{
+  @page{size:A4;margin:14mm 12mm}
+  body{background:#fff;font-size:12px}
+  .wrap,.wrap.multi{display:block;max-width:none;padding:0}
+  .rail,.picker,#tip,.copy,.nav{display:none!important}
+  .sheet{border:0;border-radius:0;padding:0;gap:16px}
+  .rec, .theme, details, .evi > div, .row{break-inside:avoid}
+  h2,h3{break-after:avoid}
+  a{color:inherit;text-decoration:none}
+}
+</style>
+
+<div class="wrap" id="wrap">
+  <nav class="rail" id="rail" aria-label="Reports" hidden></nav>
+  <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+    <div class="picker" id="picker" aria-label="Reports" hidden></div>
+    <article class="sheet" id="sheet"></article>
+  </div>
+</div>
+<div id="tip" hidden></div>
+
+<script>
+const REPORTS = /*__REPORTS__*/[];
+// true in the copy the report job prints to PDF: light theme, every collapsed section open.
+const PRINT = /*__PRINT__*/false;
+if (PRINT) document.documentElement.setAttribute('data-theme', 'light');
+const openAll = () => document.querySelectorAll('details').forEach(d => { d.open = true; });
+addEventListener('beforeprint', openAll);
+const $ = (s, r = document) => r.querySelector(s), tip = $('#tip');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = n => n == null ? '–' : Number(n).toLocaleString('en-US');
+const pc = v => v == null ? '–' : `${v}%`;
+const ms = v => v == null ? '–' : `${fmt(v)} ms`;
+const dur = s => s == null ? '–' : s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+const day = ts => new Date(ts * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short'});
+const SEV = {critical: ['--crit', 'Critical'], major: ['--serious', 'Major'], minor: ['--warn', 'Minor']};
+const ISSUE = {dead_click: 'Dead clicks', click_rage: 'Rage clicks', bad_request: 'Failed requests', js_exception: 'JavaScript errors', app_crash: 'Crashes', cpu: 'High CPU', memory: 'High memory', mouse_thrashing: 'Mouse thrashing', excessive_scrolling: 'Excessive scrolling', slow_resource: 'Slow resources', slow_page_load: 'Slow page loads', missing_resource: 'Missing resources'};
+// Tooltip text is built from report data (step names come from what users clicked), so it is
+// escaped here and only the markup tooltips use, <b>, </b> and <br>, is let back in.
+const tipHtml = s => esc(s).replace(/&lt;(\/?b|br)&gt;/g, '<$1>');
+function showTip(e, html) { tip.innerHTML = tipHtml(html); tip.hidden = false; const w = tip.offsetWidth, x = Math.min(e.clientX + 14, innerWidth - w - 8); tip.style.left = Math.max(8, x) + 'px'; tip.style.top = (e.clientY + 16) + 'px'; }
+function hideTip() { tip.hidden = true; }
+function bindTips(root) { root.querySelectorAll('[data-tip]').forEach(n => { n.addEventListener('mousemove', e => showTip(e, n.dataset.tip)); n.addEventListener('mouseleave', hideTip);
+  n.addEventListener('focus', () => { const b = n.getBoundingClientRect(); showTip({clientX: b.left + 40, clientY: b.bottom - 10}, n.dataset.tip); }); n.addEventListener('blur', hideTip); }); }
+function healthState(h) { return h == null ? ['--neutral', 'Not scored'] : h >= 75 ? ['--good', 'Healthy'] : h >= 50 ? ['--warn', 'Needs attention'] : ['--crit', 'At risk']; }
+function sessionLink(R, e) {
+  let url = `${R.meta.appUrl}/${R.meta.projectId}/session/${e.sessionId}`;
+  if (e.at) { const p = e.at.split(':').map(Number); url += `?jumpto=${(p[0] * 60 + p[1]) * 1000}`; }
+  return `<a href="${esc(url)}" target="_blank" rel="noopener" title="Open the replay">…${esc(String(e.sessionId).slice(-7))}${e.at ? ' @ ' + esc(e.at) : ''}</a>`;
+}
+const evidence = (R, list) => list && list.length ? `<div class="evi">${list.map(e => `<div>${sessionLink(R, e)}<span>${esc(e.note)}</span></div>`).join('')}</div>` : '';
+const sevBadge = s => `<span class="status"><span class="dot" style="background:var(${SEV[s][0]})"></span>${SEV[s][1]}</span>`;
+const mbar = (v, max, cls = '') => `<span class="mb ${cls}"><i style="width:${Math.max(0, Math.min(100, 100 * (v || 0) / (max || 1))).toFixed(1)}%"></i></span>`;
+const kpi = (k, v, d) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+function table(head, rows) {
+  if (!rows.length) return '<p class="note">Nothing to show.</p>';
+  return `<div class="tbl"><table><thead><tr>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead><tbody>${
+    rows.map(r => `<tr>${r.map((c, i) => `<td class="${head[i][1] || ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const block = (title, html, sub) => html ? `<div><div class="sh"><h3>${title}</h3>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${html}</div>` : '';
+function hbar(rows, max) {
+  return `<div class="hbars">${rows.map(r => `<div class="hrow" tabindex="0" data-tip="${esc(r.tip || '')}"><span class="lab">${esc(r.l)}</span><span class="track"><span class="fill ${r.c || ''}" style="width:${(100 * r.v / max).toFixed(1)}%"></span>${
+    r.m ? `<span class="whisk" style="left:${(100 * Math.max(0, r.v - r.m) / max).toFixed(1)}%;width:${(100 * (Math.min(max, r.v + r.m) - Math.max(0, r.v - r.m)) / max).toFixed(1)}%"></span>` : ''}${
+    r.ref != null ? `<span class="tick" style="left:${(100 * Math.min(r.ref, max) / max).toFixed(1)}%"></span>` : ''}</span><span class="val">${r.t}</span></div>`).join('')}</div>`;
+}
+const srcMode = R => (R.method && R.method.source && R.method.source.mode) || 'journeys';
+const ok = m => m && !m.error;
+
+/* ---------------- measured modules: full (lead) and compact views */
+const VIT = [['lcp', 'Largest Contentful Paint', ' ms'], ['inp', 'Interaction to Next Paint', ' ms'], ['fcp', 'First Contentful Paint', ' ms'], ['ttfb', 'Time to first byte', ' ms'], ['cls', 'Layout shift (CLS)', '']];
+function vitals(o) {
+  return `<div class="vit">${VIT.filter(v => o[v[0]]).map(([k, name, u]) => { const x = o[k], mid = Math.max(0, +(100 - x.goodPct - x.poorPct).toFixed(1));
+    return `<div class="vt" tabindex="0" data-tip="${esc(`<b>${name}</b><br>${fmt(x.n)} page loads<br>median ${x.median}${u}, p75 ${x.p75}${u}<br>${x.goodPct}% good, ${mid}% need work, ${x.poorPct}% poor`)}"><div class="vk">${name}</div><div class="vv">${k === 'cls' ? x.median : fmt(x.median)}<small>${u}</small></div><div class="dist"><i class="g" style="flex:${x.goodPct}"></i><i class="w" style="flex:${mid}"></i><i class="p" style="flex:${x.poorPct}"></i></div><div class="vs">p75 ${k === 'cls' ? x.p75 : fmt(x.p75)}${u} · ${x.poorPct}% poor</div></div>`; }).join('')}</div>`;
+}
+const MOD = {
+  traffic: {title: 'Traffic and engagement', render(m, full) {
+    const k = `<div class="kpis">${kpi('Identified users', fmt(m.identifiedUsers), `${m.returningPct}% came back in the period`)}${kpi('Sessions per user', m.sessionsPerUserMedian ?? '–', 'median')}${kpi('One page only', pc(m.onePagePct), 'of sessions')}${kpi('Session length', dur(m.medianDurationSec), 'median')}</div>`;
+    const mx = Math.max(...m.sources.map(s => s.pct), 1);
+    const src = table([['Source'], ['Sessions', 'r'], ['One page only', 'r'], ['Length', 'r'], ['Hit an error', 'r']], m.sources.slice(0, full ? 8 : 4).map(s => [
+      `${esc(s.source)}${s.examples && s.examples.length ? `<span class="sm">${esc(s.examples.join(', '))}</span>` : ''}`, `${fmt(s.sessions)} <span class="muted">${s.pct}%</span>${mbar(s.pct, mx)}`, pc(s.onePagePct), dur(s.medianDurationSec), pc(s.errorPct)]));
+    const camp = m.utmSessions ? table([['Campaign'], ['Sessions', 'r'], ['One page only', 'r']], m.campaigns.map(c => [`${esc(c.source)} / ${esc(c.medium || '–')} / ${esc(c.campaign || '–')}`, fmt(c.sessions), pc(c.onePagePct)])) : '<p class="note">No session carries UTM campaign tags, so campaigns cannot be told apart. Sources come from the referrer.</p>';
+    const entry = table([['Entry page'], ['Sessions', 'r'], ['Left after it', 'r'], ['Length', 'r']], m.entryPages.slice(0, full ? 8 : 4).map(e => [`<span class="mono">${esc(e.page)}</span>`, `${fmt(e.sessions)} <span class="muted">${e.pct}%</span>`, pc(e.onePagePct), dur(e.medianDurationSec)]));
+    return full ? `${k}<div class="cols">${block('Where sessions come from', src)}${block('Where sessions start', entry)}</div>${block('Campaigns', camp)}${block('Last page seen', `<div class="chips">${m.exitPages.map(x => `<span class="chip mono">${esc(x.page)} · ${fmt(x.sessions)}</span>`).join('')}</div>`)}`
+      : `${k}<div class="cols">${block('Sources', src)}${block('Entry pages', entry)}</div>`; }},
+  speed: {title: 'Speed', render(m, full) {
+    const la = m.leftAfterLoad, mxp = Math.max(...m.pages.map(p => p.slowPct), 1);
+    const pages = table([['Page'], ['Loads', 'r'], ['Slow', 'r'], ['LCP median', 'r'], ['LCP p75', 'r'], ['INP median', 'r']], m.pages.slice(0, full ? 10 : 5).map(p => [
+      `<span class="mono">${esc(p.page)}</span>`, fmt(p.loads), `${pc(p.slowPct)}${mbar(p.slowPct, mxp, 'alt')}`, p.lcp ? ms(p.lcp.median) : '–', p.lcp ? ms(p.lcp.p75) : '–', p.inp ? ms(p.inp.median) : '–']));
+    const left = la && la.poor && la.poor.loads ? `<div class="kpis">${kpi('Left within ' + m.leaveWindowSec + ' s after a slow load', pc(la.poor.leftPct), `${fmt(la.poor.loads)} loads with poor LCP`)}${kpi('After a fast load', pc(la.good.leftPct), `${fmt(la.good.loads)} loads with good LCP`)}${m.byDevice.map(d => kpi(esc(d.device) + ' LCP', ms(d.lcpMedian), `${d.lcpPoorPct}% poor`)).join('')}</div>` : '';
+    const heavy = table([['Page'], ['Sessions', 'r'], ['Avg CPU', 'r'], ['Avg FPS', 'r'], ['Peak memory', 'r']], m.heavyPages.slice(0, full ? 6 : 3).map(h => [`<span class="mono">${esc(h.page)}</span>`, fmt(h.sessions), `${h.avgCpuPct}%`, h.avgFps, `${fmt(h.maxHeapMb)} MB`]));
+    return `<p class="note">${fmt(m.loads)} page loads with timing data in ${fmt(m.sessionsWithTimings)} sessions. Bars show good, needs work and poor against Google's Web Vitals thresholds.${m.focusPages && m.focusPages.length ? ' Pages: ' + esc(m.focusPages.join(', ')) + '.' : ''}</p>${vitals(m.overall)}${left}
+      <div class="cols">${block('Slowest pages', pages, 'slow = LCP over 4 s or FCP over 3 s')}${full || m.heavyPages.length ? block('Heaviest pages', heavy, `high-CPU warnings in ${pc(m.cpuIssuePct)} of sessions`) : ''}</div>`; }},
+  interaction: {title: 'Controls and forms', render(m, full) {
+    const mx = Math.max(...m.problemControls.map(x => x.problemPct || 0), 1);
+    const prob = table([['Control'], ['Clicked in', 'r'], ['Dead', 'r'], ['Rage', 'r'], ['Share', 'r']], m.problemControls.slice(0, full ? 10 : 5).map(x => [
+      `${esc(x.label)}<span class="sm mono">${esc(x.page || '')}</span>`, fmt(x.sessions), fmt(x.deadSessions), fmt(x.rageSessions), x.problemPct == null ? '–' : `${x.problemPct}%${mbar(x.problemPct, mx, 'alt')}`]));
+    const mh = Math.max(...m.slowControls.map(x => x.hesitationMs || 0), 1);
+    const slow = table([['Control'], ['Sessions', 'r'], ['Hesitation', 'r'], ['p75', 'r']], m.slowControls.slice(0, full ? 8 : 4).map(x => [
+      `${esc(x.label)}<span class="sm mono">${esc(x.page || '')}</span>`, fmt(x.sessions), `${ms(x.hesitationMs)}${mbar(x.hesitationMs, mh)}`, ms(x.hesitationP75Ms)]));
+    const fields = m.fields.length ? table([['Field'], ['Typed in', 'r'], ['Last before leaving', 'r']], m.fields.slice(0, full ? 8 : 4).map(f => [esc(f.label), fmt(f.sessions), `${fmt(f.leftAfterSessions)} <span class="muted">${f.leftAfterPct}%</span>`])) : '';
+    return `<div class="kpis">${kpi('Clicks', fmt(m.clicks), `in ${fmt(m.clickSessions)} sessions`)}${kpi('Hesitation before a click', ms(m.hesitationMedianMs), 'median, all controls')}${kpi('Dead clicks', fmt(m.deadClickSessions), 'sessions')}${kpi('Rage clicks', fmt(m.rageClickSessions), 'sessions')}${kpi('Clicks without text', pc(m.unlabelledClickPct), 'icons and bare elements')}</div>
+      <div class="cols">${block('Controls that did nothing', prob, 'share of sessions that clicked it')}${block('Controls people hesitate on', slow, `all controls: ${ms(m.hesitationMedianMs)}`)}</div>
+      ${fields || m.thrashing.length ? `<div class="cols">${block('Form fields', fields, `last thing typed before the session ended within ${m.leaveWindowSec} s`)}${m.thrashing.length ? block('Mouse thrashing', `<div class="chips">${m.thrashing.map(t => `<span class="chip mono">${esc(t.page)} · ${t.sessions}</span>`).join('')}</div>`) : ''}</div>` : ''}`; }},
+  reliability: {title: 'Errors and failures', render(m, full) {
+    const mx = Math.max(...m.failures.map(f => f.pct), 1), base = m.leaveBaselinePct;
+    const rows = m.failures.slice(0, full ? 12 : 6).map(f => [
+      `<span class="mono" style="font-size:12px">${esc(f.name)}</span>`, `${fmt(f.sessions)} <span class="muted">${f.pct}%</span>${mbar(f.pct, mx, f.class === '5xx' || f.kind === 'crash' ? 'alt' : '')}`, fmt(f.users), pc(f.repeatPct),
+      `<span${base != null && f.leftWithinPct > 1.5 * base ? ' style="color:var(--crit);font-weight:600"' : ''}>${pc(f.leftWithinPct)}</span>`]);
+    return `<div class="kpis">${kpi('Sessions with a failure', pc(m.affectedPct), `${fmt(m.affectedSessions)} of ${fmt(m.sessions)}`)}${kpi('Failed request (4xx)', pc(m.sessions4xxPct), 'of sessions')}${kpi('Server error (5xx)', pc(m.sessions5xxPct), 'of sessions')}${kpi('JavaScript error', pc(m.jsErrorPct), 'of sessions')}${kpi('Crash', pc(m.crashPct), 'of sessions')}</div>
+      ${block('Failures by reach', table([['Failure'], ['Sessions', 'r'], ['Users', 'r'], ['Repeated', 'r'], ['Left within ' + m.leaveWindowSec + ' s', 'r']], rows), base != null ? `a session without failures ends within ${m.leaveWindowSec} s of a random moment ${base}% of the time` : '')}`; }},
+  adoption: {title: 'Feature adoption', render(m, full) {
+    const groups = (m.groups || []).filter(g => g.users >= 5).slice(0, 4);
+    const mx = Math.max(...m.features.map(f => f.usersPct), 1);
+    const rows = m.features.slice(0, full ? 14 : 6).map(f => [esc(f.name), `${fmt(f.users)} <span class="muted">${f.usersPct}%</span>${mbar(f.usersPct, mx, 'ok')}`, fmt(f.sessions), pc(f.repeatPct), dur(f.medianFirstUseSec),
+      ...(full ? groups.map(g => f.byGroup ? pc(f.byGroup[g.value]) : '–') : [])]);
+    return `<div class="kpis">${kpi('Identified users', fmt(m.identifiedUsers), `${fmt(m.sessions)} sessions`)}${kpi('Used none of these', pc(m.usersWithNonePct), `${fmt(m.usersWithNoneOfThese)} users`)}${groups.map(g => kpi(esc(m.breakdown) + ': ' + esc(g.value), fmt(g.users), 'users')).join('')}</div>
+      ${block('Who uses what', table([['Feature'], ['Users', 'r'], ['Sessions', 'r'], ['Came back to it', 'r'], ['First use', 'r'], ...(full ? groups.map(g => [esc(g.value), 'r']) : [])], rows), `features from the ${esc(m.featuresFrom)}${full && groups.length ? '; right columns: share of each ' + esc(m.breakdown.toLowerCase()) + "'s users" : ''}`)}`; }},
+  paths: {title: 'Paths to the goal', render(m, full) {
+    const mx = Math.max(...m.doBeforeGoal.concat(m.moreCommonWithout).map(s => Math.max(s.reachedBeforeGoalPct, s.notReachedPct)), 1);
+    const dv = list => `<div class="dv dvh"><span>Step</span><span class="n">Reached</span><span></span><span class="n">Never</span></div>${list.map(s => `<div class="dv" tabindex="0" data-tip="${esc(`<b>${s.step}</b><br>${s.reachedBeforeGoalPct}% of sessions that reached the goal did it first<br>${s.notReachedPct}% of sessions that never reached it`)}"><span class="lab">${esc(s.step)}</span><span class="n">${s.reachedBeforeGoalPct}%</span><span class="dvb"><i class="a" style="width:${(50 * s.reachedBeforeGoalPct / mx).toFixed(1)}%"></i><i class="b" style="width:${(50 * s.notReachedPct / mx).toFixed(1)}%"></i></span><span class="n">${s.notReachedPct}%</span></div>`).join('')}`;
+    const last = table([['Last step without the goal'], ['Sessions', 'r']], m.lastStepWithoutGoal.slice(0, full ? 8 : 4).map(s => [esc(s.step), `${fmt(s.sessions)} <span class="muted">${s.pct}%</span>`]));
+    const entry = table([['Entry page'], ['Sessions', 'r'], ['Reached', 'r']], m.byEntry.slice(0, full ? 8 : 4).map(e => [`<span class="mono">${esc(e.page)}</span>`, fmt(e.sessions), pc(e.reachedPct)]));
+    return `<div class="kpis">${kpi('Reached “' + esc(m.goal) + '”', pc(m.reachedPct), `${fmt(m.reached)} of ${fmt(m.sessions)} sessions`)}${kpi('Time to the goal', dur(m.medianSecToGoal), 'median from session start')}${m.byDevice.map(d => kpi(esc(d.device), pc(d.reachedPct), `${fmt(d.sessions)} sessions`)).join('')}</div>
+      <div class="cols">${block('What successful sessions do first', dv(m.doBeforeGoal.slice(0, full ? 8 : 5)), '<span style="color:var(--s3)">■</span> reached, before the goal · <span style="color:var(--s2)">■</span> never reached')}${block('More common without the goal', dv(m.moreCommonWithout.slice(0, full ? 6 : 3)))}</div>
+      <div class="cols">${block('Where the others stop', last)}${block('Goal rate by entry page', entry)}</div>`; }},
+  flow: {title: 'Flow', render(m) {
+    const base = m.started || 1;
+    const steps = m.steps.map((s, i) => `<div class="fs" tabindex="0" data-tip="${esc(`<b>${s.label}</b><br>${fmt(s.sessions)} sessions (${s.pctOfFirst}% of those who started)${s.medianSecToNext != null ? `<br>median ${dur(s.medianSecToNext)} to the next step` : ''}`)}"><span class="lab">${i + 1}. ${esc(s.label)}</span><span><span class="fb" style="display:block;width:${(100 * s.sessions / base).toFixed(1)}%"></span></span><span class="v"><b>${fmt(s.sessions)}</b> <span class="muted">${s.pctOfFirst}%</span></span></div>${
+      i < m.steps.length - 1 ? `<div class="fl"><span class="lost">−${fmt(s.dropSessions)} (${s.dropPct}%)</span>${s.medianSecToNext != null ? `<span>${dur(s.medianSecToNext)} to next</span>` : ''}${s.lastPagesOfLeavers.length ? `<span>last seen: ${s.lastPagesOfLeavers.map(p => `<span class="mono">${esc(p.page)}</span> ${p.sessions}`).join(', ')}</span>` : ''}</div>` : ''}`).join('');
+    return `<div class="kpis">${kpi('Started', fmt(m.started), 'did the first step')}${kpi('Finished', pc(m.finishedPct), `${fmt(m.finished)} sessions, steps in order`)}${m.byDevice.map(d => kpi(esc(d.device), pc(d.finishedPct), `of ${fmt(d.started)} who started`)).join('')}</div>
+      ${block(esc(m.name), `<div class="fun">${steps}</div>`, 'steps set in the audit definition, counted on every matched session')}`; }},
+};
+function compareView(R) {
+  const C = R.compare; if (!C) return '';
+  const unit = (v, u) => u === '%' ? pc(v) : u === 's' ? dur(v) : u === 'ms' ? ms(v) : fmt(v);
+  const rows = C.rows.map(r => { let d = '';
+    if (r.delta != null && r.better) { const cls = r.delta === 0 ? 'flat' : (r.better === 'lower') === (r.delta < 0) ? 'good' : 'bad';
+      d = `<span class="delta ${cls}">${r.delta > 0 ? '+' : ''}${r.unit === 's' ? dur(Math.abs(r.delta)) : r.delta}${r.unit === '%' ? ' pts' : r.unit === 'ms' ? ' ms' : ''}</span>`; }
+    return [esc(r.metric), unit(r.a, r.unit), `<b>${unit(r.b, r.unit)}</b>`, d]; });
+  const fails = table([['Failure'], [esc(C.labelA), 'r'], [esc(C.labelB), 'r'], ['']], C.failures.slice(0, 12).map(f => [`<span class="mono" style="font-size:12px">${esc(f.name)}</span>`, pc(f.aPct), `<b>${pc(f.bPct)}</b>`,
+    f.status === 'new' ? '<span class="chip new">New</span>' : f.status === 'gone' ? '<span class="chip gone">Gone</span>' : '']));
+  const feats = C.features.length ? block('Feature use', table([['Feature'], [esc(C.labelA), 'r'], [esc(C.labelB), 'r']], C.features.map(f => [esc(f.name), pc(f.aPct), `<b>${pc(f.bPct)}</b>`])), 'share of identified users') : '';
+  return `<div class="cols">${block('Side by side', table([['Measure'], [esc(C.labelA), 'r'], [esc(C.labelB), 'r'], ['Change', 'r']], rows), 'green is better, red is worse')}${block('Failures', fails, 'share of sessions with each failure')}</div>${feats}`;
+}
+function leadBody(R) {
+  const t = R.reportType, M = R.modules || {};
+  if (t.lead === 'compare') return compareView(R);
+  if (t.lead === 'snapshot') {
+    const tr = M.traffic, rl = M.reliability, sp = M.speed, ia = M.interaction;
+    const k = `<div class="kpis">${ok(tr) ? kpi('Users', fmt(tr.identifiedUsers), `${tr.returningPct}% came back`) : ''}${ok(rl) ? kpi('Sessions with a failure', pc(rl.affectedPct), `${fmt(rl.affectedSessions)} sessions`) : ''}${ok(sp) && sp.overall.lcp ? kpi('Median LCP', ms(sp.overall.lcp.median), `${sp.overall.lcp.poorPct}% of loads poor`) : ''}${ok(ia) ? kpi('Dead or rage clicks', fmt(ia.deadClickSessions + ia.rageClickSessions), 'sessions with each, summed') : ''}${ok(tr) ? kpi('One page only', pc(tr.onePagePct), 'of sessions') : ''}</div>`;
+    const top = (title, list) => block(title, `<ul class="plain">${list.join('')}</ul>`);
+    return `${k}<div class="cols">${ok(rl) ? top('Most common failures', rl.failures.slice(0, 4).map(f => `<li><span class="mono" style="font-size:12px">${esc(f.name)}</span> · ${f.pct}% of sessions</li>`)) : ''}${ok(ia) ? top('Controls that did nothing', ia.problemControls.slice(0, 4).map(x => `<li>${esc(x.label)} <span class="muted mono">${esc(x.page || '')}</span> · ${fmt(x.problemSessions)} sessions</li>`)) : ''}${ok(sp) ? top('Slowest pages', sp.pages.slice(0, 4).map(p => `<li><span class="mono">${esc(p.page)}</span> · ${p.slowPct}% slow loads</li>`)) : ''}</div>`;
+  }
+  if (t.lead === 'account') {
+    const tr = M.traffic;
+    return `${ok(tr) ? `<div class="kpis">${kpi('People', fmt(tr.identifiedUsers), `${tr.returningPct}% came back in the period`)}${kpi('Sessions', fmt(tr.sessions), `median ${tr.sessionsPerUserMedian ?? '–'} per person`)}${kpi('Session length', dur(tr.medianDurationSec), 'median')}</div>` : ''}${ok(M.adoption) ? MOD.adoption.render(M.adoption, true) : ''}${ok(M.reliability) ? block('Failures this team hit', MOD.reliability.render(M.reliability, false)) : ''}`;
+  }
+  const m = M[t.lead];
+  return ok(m) ? MOD[t.lead].render(m, true) : `<p class="note">${m && m.error ? 'This measurement failed: ' + esc(m.error) : 'No data for this section.'}</p>`;
+}
+
+function trend(R) {
+  const wk = R.weekly.filter(w => w.sessions >= 12);
+  if (wk.length < 3) return '';
+  const W = 520, H = 190, m = {l: 32, r: 118, t: 10, b: 24};
+  const series = R.weeklySeries || [{key: 'drop_off', label: 'Dropped off'}, {key: 'workflow_completed', label: 'Completed'}, {key: 'error_encountered', label: 'Hit an error'}];
+  const S = series.map((q, i) => ({k: q.label, f: q.key, c: ['--s2', '--s3', '--s1'][i % 3]})), tracker = srcMode(R) === 'events';
+  const top = Math.max(50, Math.ceil(Math.max(...wk.flatMap(w => S.map(s => w[s.f]))) / 10) * 10);
+  const x = i => m.l + i * (W - m.l - m.r) / (wk.length - 1), y = v => m.t + (H - m.t - m.b) * (1 - v / top);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly share of sessions: ${esc(S.map(q => q.k).join(', '))}">`;
+  for (let v = 0; v <= top; v += 10) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+  wk.forEach((w, i) => { s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(day(Date.parse(w.week) / 1000))}</text>`; });
+  const ends = S.map(r => y(wk[wk.length - 1][r.f])), order = ends.map((v, i) => i).sort((a, b) => ends[a] - ends[b]);
+  for (let k = 1; k < order.length; k++) if (ends[order[k]] - ends[order[k - 1]] < 26) ends[order[k]] = ends[order[k - 1]] + 26;
+  S.forEach((r, si) => { s += `<polyline fill="none" stroke="var(${r.c})" stroke-width="2" stroke-linejoin="round" points="${wk.map((w, i) => x(i) + ',' + y(w[r.f])).join(' ')}"/>`;
+    wk.forEach((w, i) => { s += `<circle cx="${x(i)}" cy="${y(w[r.f])}" r="3.5" fill="var(${r.c})" stroke="var(--surface)" stroke-width="2"/>`; });
+    s += `<text class="dl" x="${x(wk.length - 1) + 10}" y="${ends[si] + 1}">${wk[wk.length - 1][r.f]}%</text><text x="${x(wk.length - 1) + 10}" y="${ends[si] + 13}">${r.k}</text>`; });
+  wk.forEach((w, i) => { s += `<rect data-tip="${esc(`<b>Week of ${day(Date.parse(w.week) / 1000)}</b> · ${w.sessions} sessions${tracker ? '' : ' read'}<br>` + S.map(q => `${q.k}: ${w[q.f]}%`).join('<br>'))}" x="${x(i) - 28}" y="${m.t}" width="56" height="${H - m.t - m.b}" fill="transparent"/>`; });
+  return block('Weekly trend', `${s}</svg>`, tracker ? 'share of matched sessions per week' : 'estimated share of sessions read per week');
+}
+function outcomeStack(o, total) {
+  const parts = [['achieved', '--good', 'Achieved'], ['partial', '--warn', 'Partly'], ['abandoned', '--crit', 'Abandoned'], ['unclear', '--neutral', 'Unclear']];
+  return `<div class="stack">${parts.filter(p => o[p[0]] > 0).map(p => `<i data-tip="${esc(`${p[2]}: ${o[p[0]]}${total ? ' of ' + total + ' sessions' : '%'}`)}" style="background:var(${p[1]});flex:${o[p[0]]}"></i>`).join('')}</div>`;
+}
+
+/* ---------------- one report */
+function render(R) {
+  const M = R.meta, C = R.method.coverage, T = R.reportType, [hc, hl] = healthState(R.health);
+  const scope = M.filterDescription.length ? M.filterDescription.join(' · ') : 'All traffic';
+  const sec = [];
+  const add = (id, title, html, sub, cls) => { if (html) sec.push({id, title, html: `<section id="${id}" class="${cls || ''}"><div class="sh"><h2>${title}</h2>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${html}</section>`}); };
+
+  if (T) {
+    const L = R.lead;
+    sec.push({id: 'lead', title: T.title, html: `<section id="lead" class="lead"><div><div class="kick">${esc(T.title)}</div><h2>${esc(L ? L.title : T.question)}</h2>${L ? `<p class="body" style="margin-top:6px">${esc(L.note)}</p>` : ''}</div>${
+      L && L.callouts.length ? `<div class="callouts">${L.callouts.map(c => `<div class="co"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></div>`).join('')}</div>` : ''}${leadBody(R)}</section>`});
+  }
+  add('findings', 'Findings', `<div class="rows">${R.summary.findings.map(f => `<div class="row"><div>${sevBadge(f.severity)}</div><div><b>${esc(f.title)}</b><p>${esc(f.detail)}</p>${
+    f.evidence && f.evidence.length ? `<details><summary>${f.evidence.length} replay${f.evidence.length > 1 ? 's' : ''}${f.refTitles && f.refTitles.length ? ' · ' + esc(f.refTitles.slice(0, 2).join(' · ')) : ''}</summary>${evidence(R, f.evidence)}</details>` : ''}</div></div>`).join('')}</div>`);
+  if (T) {
+    const lead = T.lead, others = Object.keys(R.modules || {}).filter(k => k !== lead && !(lead === 'account' && ['adoption', 'reliability'].includes(k)) && !(lead === 'snapshot' && false) && MOD[k]);
+    others.forEach(k => { const m = R.modules[k]; if (ok(m)) add('m-' + k, MOD[k].title, MOD[k].render(m, lead === 'snapshot'), 'counted on every matched session'); });
+    if (T.lead !== 'compare' && R.compare) add('compare', 'Comparison', compareView(R));
+  }
+  add('actions', 'Recommendations', `<div class="rows">${R.recommendations.map((r, i) => `<div class="rec"><div class="n">${i + 1}</div><div><b>${esc(r.title)}</b> <span class="chip acc">Effort ${esc(r.effort)}</span><p>${esc(r.why)}</p><p><span class="muted">Expected:</span> ${esc(r.expected)}</p>${
+    r.ticket ? `<details><summary>Ticket draft</summary><pre id="tk${i}">${esc(r.ticket.title)}\n\n${esc(r.ticket.body)}</pre><button class="copy" data-copy="tk${i}">Copy ticket</button></details>` : ''}</div></div>`).join('')}</div>`, 'in the order to do them; effort S = copy or config, M = one feature area, L = cross-team');
+
+  const o = R.outcomes;
+  add('review', 'From the session review', `<div class="cols"><div>${block('Scorecard', R.scorecard.map(r => r.score == null
+      ? `<div class="score na"><b>${esc(r.label)}</b><span class="bar"><i style="width:0"></i></span><span class="v" style="text-align:right">n/a</span><span class="sn">${esc(r.note || 'Not enough evidence.')} ${r.rated} rated.</span></div>`
+      : `<div class="score" tabindex="0" data-tip="${esc(`<b>${r.label}</b>: ${r.score} of 100<br>${r.rated} sessions rated<br>Ratings 1 to 5: ${r.distribution.join(' · ')}<br>${r.lowPct}% rated 2 or lower`)}"><b>${esc(r.label)}</b><span class="bar"><i style="width:${r.score}%"></i></span><span class="v num" style="text-align:right;font-weight:600">${r.score}</span><span class="sn">${esc(r.note)}</span></div>`).join(''), `${M.reviewed} sessions rated 1 to 5`)}</div>
+    <div>${block('Did users get the job done?', `${outcomeStack(o)}<div class="legend" style="margin-top:6px"><span><i style="background:var(--good)"></i>Achieved ${o.achieved}%</span><span><i style="background:var(--warn)"></i>Partly ${o.partial}%</span><span><i style="background:var(--crit)"></i>Abandoned ${o.abandoned}%</span><span><i style="background:var(--neutral)"></i>Unclear ${o.unclear}%</span></div>${
+      R.jobs.length ? table([['What users came to do'], ['Sessions', 'r'], ['Est.', 'r'], ['Outcome']], R.jobs.map(j => [esc(j.label), j.sessions, `${j.estPct}%`, `<div style="min-width:90px">${outcomeStack(j, j.sessions)}</div>`])) : ''}`, 'estimated from reviewed sessions')}</div></div>
+    ${R.themes.length ? block('Friction themes', R.themes.map(t => `<div class="theme"><div><b>${esc(t.title)}</b> <span class="chip">${esc(t.area)}</span><p>${esc(t.description)}</p><details><summary>${t.evidence.length} replay${t.evidence.length > 1 ? 's' : ''}</summary>${evidence(R, t.evidence)}</details></div>
+      <div class="size"><b class="num">${t.estPct}%</b> est. <span class="muted">±${t.margin}</span><br>${t.sessions} of ${t.reviewed} reviewed · ${t.abandonedSessions} abandoned</div></div>`).join(''), 'problems grouped by cause; a theme in 2 or 3 sessions is a lead to check') : ''}`);
+
+  const sig = R.signals, smax = Math.min(100, Math.max(50, ...sig.map(s => Math.max(s.pct + s.margin, s.projectPct || 0))));
+  const exact = sig.length && sig.every(s => s.exact);
+  add('signals', 'Behaviour signals', `<div class="cols"><div>${hbar(sig.map(s => ({l: s.label, v: s.pct, m: s.margin, ref: s.projectPct, c: s.key === 'workflow_completed' ? 'ok' : '', t: s.exact ? `${s.pct}%` : `${s.pct}% <small>±${s.margin}</small>`,
+      tip: `<b>${s.label}</b><br>${s.exact ? `${s.pct}%, ${fmt(s.n)} of ${fmt(s.of)} matched sessions` : `${s.pct}% (±${s.margin} points), ${s.n} of ${M.sampleSize} sessions read`}<br>First half: ${s.firstHalfPct}% · second half: ${s.secondHalfPct}%${s.projectPct != null ? `<br>Whole project: ${s.projectPct}%` : ''}`})), smax)}
+      <p class="note" style="margin-top:6px">${exact ? `Share of the ${fmt(M.matchedSessions)} matched sessions.` : `Estimated from the ${M.sampleSize} sessions read; the thin line is the 95% margin.`}${R.project ? ' The vertical mark is the whole project.' : ''}</p></div><div>${trend(R)}</div></div>`);
+
+  if (R.funnels.length && !(T && T.lead === 'flow') || R.topSteps.length && !T) {
+    const fhtml = R.funnels.filter(() => !(T && T.lead === 'flow')).map(f => { const base = f.steps[0].sessions || 1;
+      return block(esc(f.name), `<div class="fun">${f.steps.map((s, i) => `<div class="fs"><span class="lab">${esc(s.label)}</span><span><span class="fb" style="display:block;width:${(100 * s.sessions / base).toFixed(1)}%"></span></span><span class="v"><b>${s.sessions}</b> <span class="muted">${s.pctOfFirst}%</span></span></div>${
+        i < f.steps.length - 1 ? `<div class="fl"><span class="lost">−${s.dropSessions} (${s.dropPct}%)</span></div>` : ''}`).join('')}</div>`, esc(f.why)); }).join('');
+    add('journey', 'Journey', `${R.journey.note ? `<p class="body">${esc(R.journey.note)}</p>` : ''}<div class="cols">${fhtml}${R.topSteps.length ? block('Most common steps', hbar(R.topSteps.slice(0, 8).map(s => ({l: s.label, v: s.pct, t: `${s.pct}%`, tip: `<b>${s.label}</b><br>${s.sessions} sessions, est. ${s.pct}%`})), Math.max(...R.topSteps.map(s => s.pct), 1))) : ''}</div>`,
+      srcMode(R) === 'events' ? 'steps from pages and clicks in the sessions read' : 'steps the vision model saw, in the sessions read');
+  }
+  add('issues', 'Issues seen in the sessions read', R.issueFamilies.length ? table([['Symptom'], ['Severity'], ['Sessions', 'r'], ['Est. share', 'r']], R.issueFamilies.map(f => [
+    `<b>${esc(f.title)}</b>${f.isNewInPeriod ? ' <span class="chip acc">New</span>' : ''}<span class="sm">${esc(f.userImpact)}</span><details><summary>${f.issueNames.length} issue${f.issueNames.length > 1 ? 's' : ''}</summary><div class="chips">${f.issueNames.map(n => `<span class="chip mono">${esc(n)}</span>`).join('')}</div>${evidence(R, f.evidence)}</details>`,
+    sevBadge(f.severity), f.sessions, `${f.pct}%`])) : '', 'grouped by the symptom the user sees');
+  if (R.project && !R.compare) {
+    const P = R.population, Q = R.project, rows = [['Median session length', Math.round(P.medianDurationSec / 60) + ' min', Math.round(Q.medianDurationSec / 60) + ' min'], ['Median pages per session', P.medianPages, Q.medianPages]];
+    Object.keys(P.issueTypes).filter(k => ISSUE[k]).slice(0, 6).forEach(k => rows.push([ISSUE[k], P.issueTypes[k].pct + '%', (Q.issueTypes[k] ? Q.issueTypes[k].pct : 0) + '%']));
+    add('project', 'Against the whole project', table([['Measure'], ['This audit', 'r'], ['Whole project', 'r']], rows.map(r => [esc(r[0]), `<b>${r[1]}</b>`, r[2]])), `${fmt(P.sessions)} against ${fmt(Q.sessions)} sessions`);
+  }
+  const wins = (R.wins || []).map(w => `<li><b>${esc(w.title)}.</b> ${esc(w.detail)}</li>`).join('');
+  const qs = (R.questions || []).map(q => `<li>${esc(q)}</li>`).join('');
+  add('more', 'What works and open questions', wins || qs ? `<div class="cols">${wins ? block('What works', `<ul class="plain">${wins}</ul>`) : ''}${qs ? block('Open questions', `<ul class="plain">${qs}</ul>`) : ''}</div>` : '');
+
+  const ai = R.method.ai, nc = R.method.numberCheck;
+  const method = `<details class="method"><summary>Method and limits</summary><div class="cols" style="margin-top:10px"><div><ul class="plain">
+      <li><b>${fmt(C.matched)}</b> sessions matched (${C.trafficPct}% of ${fmt(C.projectSessions)} in the project).${T ? ' Measured sections count every matched session with SQL.' : ''}</li>
+      ${srcMode(R) === 'events' ? `<li>${fmt(C.analysedInScope)} (${C.analysedPct}%) had been watched by the vision model, so the review read <b>tracker data</b>: event timelines for a random ${C.read} sessions, ${C.reviewed} reviewed in depth.</li>` : `<li>${fmt(C.analysedInScope)} (${C.analysedPct}%) had been watched by the vision model; ${C.read} were read and ${C.reviewed} reviewed in depth. ${C.weighted ? 'Rates are corrected for how the sessions were sampled.' : ''}</li>`}
+      <li>A model groups, rates and writes from the sessions read; every size and rate is counted in code.</li>
+      <li>Number check: ${nc.unverified.length ? `<b>${nc.unverified.length} figure${nc.unverified.length > 1 ? 's' : ''} could not be verified</b>: ${nc.unverified.map(u => esc(u.number) + ' in ' + esc(u.field)).join(', ')}.` : 'every figure in the written text matched the evidence.'}</li>
+      <li>${esc(R.method.healthFormula)}</li></ul></div><div><ul class="plain">${R.method.limits.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>
+      <p class="note" style="margin-top:8px">Generated ${esc(M.generatedAt.replace('T', ' ').replace('Z', ' UTC'))}</p></details>`;
+
+  const ring = `<svg class="ring" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Health ${R.health ?? 'not scored'}"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--sunk)" stroke-width="7"/>${
+    R.health != null ? `<circle cx="32" cy="32" r="26" fill="none" stroke="var(${hc})" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * 26 * R.health / 100).toFixed(1)} 999" transform="rotate(-90 32 32)"/>` : ''}<text x="32" y="39" text-anchor="middle" font-size="19">${R.health ?? '–'}</text></svg>`;
+  $('#sheet').innerHTML = `
+    <div class="head"><div>
+      <div class="eyebrow">${T ? `<span class="tchip">${esc(T.title)}</span>` : '<span class="tchip">UX audit</span>'}<span>${day(M.period.start)} to ${day(M.period.end)}</span></div>
+      <h1 style="margin-top:6px">${esc(M.auditName || M.title)}</h1>${T ? `<p class="question">${esc(T.question)}</p>` : ''}
+      <div class="meta"><span>Scope: ${esc(scope)}</span><span class="num">${fmt(M.matchedSessions)} sessions</span><span class="num">${M.reviewed} reviewed by AI</span><span>${srcMode(R) === 'events' ? 'tracker data' : 'vision-model journeys'}</span>${M.createdBy ? `<span>by ${esc(M.createdBy)}</span>` : ''}</div></div>
+      <div class="verdict">${ring}<div><span class="status"><span class="dot" style="background:var(${hc})"></span>${hl}</span><div class="small muted">Health of 100</div></div></div></div>
+    <div style="display:flex;flex-direction:column;gap:6px"><p class="headline">${esc(R.summary.headline)}</p><p class="body">${esc(R.summary.body)}</p></div>
+    <nav class="nav" aria-label="Sections">${sec.map(s => `<button data-go="${s.id}">${esc(s.title)}</button>`).join('')}</nav>
+    ${sec.map(s => s.html).join('')}${method}`;
+  const sheet = $('#sheet');
+  bindTips(sheet);
+  sheet.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.go).scrollIntoView({behavior: 'smooth', block: 'start'})));
+  sheet.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => { const el = document.getElementById(b.dataset.copy);
+    navigator.clipboard.writeText(el.textContent).then(() => { b.textContent = 'Copied'; }, () => { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected, press copy'; }); }));
+}
+
+/* ---------------- several reports: rail on wide screens, chip strip on narrow ones, #key in the address */
+const keyOf = (r, i) => (r.reportType && r.reportType.key) || 'report-' + (i + 1);
+function show(i) {
+  i = Math.max(0, Math.min(REPORTS.length - 1, i | 0));
+  document.querySelectorAll('[data-i]').forEach(b => b.setAttribute('aria-current', String(+b.dataset.i === i)));
+  render(REPORTS[i]);
+  try { localStorage.setItem('audit-report-tab', keyOf(REPORTS[i], i)); } catch (e) {}
+}
+function fromHash() { const k = location.hash.slice(1); const i = REPORTS.findIndex((r, j) => keyOf(r, j) === k); return i; }
+if (REPORTS.length > 1) {
+  $('#wrap').classList.add('multi');
+  const rail = $('#rail'), pick = $('#picker'); rail.hidden = false; pick.hidden = false;
+  const sub = r => { const name = r.meta.auditName || r.meta.title, t = r.reportType ? r.reportType.title : 'UX audit';
+    return t !== name ? t : (r.meta.filterDescription.length ? r.meta.filterDescription[0] : 'All traffic'); };
+  rail.innerHTML = `<div class="rh">${REPORTS.length} reports</div>` + REPORTS.map((r, i) => `<button class="ri" data-i="${i}"><b>${esc(r.meta.auditName || r.meta.title)}</b><small>${esc(sub(r))}</small><span class="hb">${r.health ?? '–'}</span></button>`).join('');
+  pick.innerHTML = REPORTS.map((r, i) => `<button data-i="${i}">${esc(r.reportType ? r.reportType.title : r.meta.auditName)}<small>health ${r.health ?? '–'}</small></button>`).join('');
+  document.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { location.hash = keyOf(REPORTS[+b.dataset.i], +b.dataset.i); }));
+  addEventListener('hashchange', () => { const i = fromHash(); if (i >= 0) { show(i); window.scrollTo({top: 0}); } });
+}
+let start = fromHash();
+if (start < 0) { try { const k = localStorage.getItem('audit-report-tab'); start = REPORTS.findIndex((r, j) => keyOf(r, j) === k); } catch (e) {} }
+if (REPORTS.length) show(Math.max(0, start)); else $('#sheet').textContent = 'No report data.';
+if (PRINT) openAll();
+</script>

@@ -1,0 +1,32 @@
+{#- The plain-text part of the audit ready email; same context as audit_ready.html. -#}
+Your audit is ready: {{ name }}
+{% if scope %}
+{{ scope }}
+{% endif %}
+{% if cells %}
+
+{% for cell in cells %}
+{{ cell.label }}: {% if not cell.counted %}not counted{% elif cell.change %}{{ cell.value }} ({{ cell.note|lower }}){% else %}{{ cell.value }} {{ cell.note }}{% endif %}
+
+{% endfor %}
+{% endif %}
+{% if findings %}
+
+Top findings
+{% for f in findings %}
+- {{ f.text }} ({{ f.level }} impact)
+{% if f.note %}
+  {{ f.note }}
+{% endif %}
+{% endfor %}
+{% if more %}
+{{ more }}
+{% endif %}
+{% endif %}
+
+Read the full report: {{ link }}
+
+{% if added_by %}{{ added_by }} asked for you to be emailed{% else %}You asked to be emailed{% endif %} when this audit finished{% if project %} in {{ project }}{% endif %}.
+
+--
+OpenReplay · Session replay and product analytics

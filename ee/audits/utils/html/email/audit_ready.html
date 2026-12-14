@@ -1,0 +1,19 @@
+{#- The email an audit sends when its report is ready (audits/notify.py builds the context): name,
+    scope (period and segments), cells (the metrics row, empty for none), findings (the top ones, with
+    their impact chip and a one-line description) and more (the line under them), link, added_by (who picked the reader, none
+    for the creator), project. Its plain-text part is audit_ready.txt. -#}
+{% extends "base.html" %}
+{% import "components.html" as c %}
+{% block content %}
+{{ c.heading("Your audit is ready", name, scope) }}
+{% if cells %}
+{{ c.metrics(cells) }}
+{% endif %}
+{% if findings %}
+{{ c.list_card("Top findings", "Impact", findings, more) }}
+{% endif %}
+{{ c.button("Read the full report", link) }}
+{% endblock %}
+{% block note %}
+{% if added_by %}{{ c.strong(added_by) }} asked for you to be emailed{% else %}You asked to be emailed{% endif %} when this audit finished{% if project %} in {{ c.strong(project) }}{% endif %}.
+{%- endblock %}
