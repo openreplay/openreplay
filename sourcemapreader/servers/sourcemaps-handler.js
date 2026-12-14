@@ -10,6 +10,24 @@ const net = require('net');
 
 const FETCH_TIMEOUT_MS = parseInt(process.env.SOURCEMAP_FETCH_TIMEOUT_MS) || 15000;
 const MAX_SOURCEMAP_SIZE_BYTES = (parseInt(process.env.SOURCEMAP_MAX_SIZE_MB) || 100) * 1024 * 1024;
+// The positions come from error stack frames and the sourcemap may be served by any site,
+// so both are untrusted. These three limits bound the size of the response:
+// positions * (2 * padding) lines * line length.
+const MAX_POSITIONS = parseInt(process.env.SOURCEMAP_MAX_POSITIONS) || 50;
+const MAX_PADDING = parseInt(process.env.SOURCEMAP_MAX_PADDING) || 10;
+const MAX_CONTEXT_LINE_LENGTH = parseInt(process.env.SOURCEMAP_MAX_CONTEXT_LINE_LENGTH) || 300;
+
+// Keeps at most MAX_CONTEXT_LINE_LENGTH characters of a context line;
+// the line of the error keeps the part around its column, the others their beginning.
+function truncateContextLine(line, column) {
+    if (line.length <= MAX_CONTEXT_LINE_LENGTH) return line;
+    let start = 0;
+    if (Number.isInteger(column) && column > 0) {
+        start = Math.max(0, column - Math.floor(MAX_CONTEXT_LINE_LENGTH / 2));
+        start = Math.min(start, line.length - MAX_CONTEXT_LINE_LENGTH);
+    }
+    return line.slice(start, start + MAX_CONTEXT_LINE_LENGTH);
+}
 
 function isPublicIPv4(address) {
     const o = address.split('.').map(Number);
@@ -72,6 +90,15 @@ function safeLookup(hostname, options, callback) {
 }
 function parseSourcemap(sourcemap, event, options, resolve, reject) {
     const getObjectEnd = Date.now();
+    if (!Array.isArray(event.positions)) {
+        return reject(new Error('invalid positions'));
+    }
+    if (event.positions.length > MAX_POSITIONS) {
+        return reject(new Error(`too many positions: ${event.positions.length}, the limit is ${MAX_POSITIONS}`));
+    }
+    // a context is always limited: no padding (or an invalid one) used to return the whole source
+    const padding = Math.min(Number.isInteger(event.padding) && event.padding > 0 ? event.padding : MAX_PADDING,
+        MAX_PADDING);
     try {
         return new sourceMap.SourceMapConsumer(sourcemap)
             .then(consumer => {
@@ -86,12 +113,11 @@ function parseSourcemap(sourcemap, event, options, resolve, reject) {
                     if (original.source) {
                         preview = consumer.sourceContentFor(original.source, true);
                         if (preview !== null) {
+                            const start = original.line < padding ? 0 : original.line - padding;
                             preview = preview.split("\n")
-                                .map((line, i) => [i + 1, line]);
-                            if (event.padding) {
-                                let start = original.line < event.padding ? 0 : original.line - event.padding;
-                                preview = preview.slice(start, original.line + event.padding);
-                            }
+                                .slice(start, original.line + padding)
+                                .map((line, j) => [start + j + 1,
+                                    truncateContextLine(line, start + j + 1 === original.line ? original.column : null)]);
                         } else {
                             console.log(`[SR] source not found, null preview for: ${original.source}`);
                             preview = []
