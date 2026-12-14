@@ -17,7 +17,6 @@ import { useOpenReplayApp } from './hooks/useOpenReplayApp';
 import { createDebugger } from './utils/debugger';
 
 const LOGIN_POLL_MS = 20_000;
-const LOGIN_DEADLINE_MS = 5 * 60_000;
 
 function parseToolResult(result: any): any {
   const text = result?.content?.[0]?.text;
@@ -40,6 +39,8 @@ function App() {
   const [signedIn, setSignedIn] = useState(false);
   // Bumped to abandon a login the user cancelled or restarted.
   const loginRun = useRef(0);
+  // State code of the login the widget started; the approval code is redeemed against it.
+  const loginState = useRef<string | null>(null);
 
   const { app, isConnected, error: appError } = useApp({
     appInfo: {
@@ -148,11 +149,13 @@ function App() {
 
   const cancelLogin = () => {
     loginRun.current++;
+    loginState.current = null;
     setLogin({ status: 'idle' });
   };
 
   // Logs in to the instance the server is configured for. The link is opened
-  // through the host and shown as text; approval is polled in short calls.
+  // through the host and shown as text. Approving it shows the user a code,
+  // which they enter in the widget (submitLoginCode) to finish.
   const handleLogin = async () => {
     if (!app) return;
     const run = ++loginRun.current;
@@ -162,37 +165,48 @@ function App() {
         throw new Error(startData?.error || 'Could not start the sign-in.');
       }
       if (run !== loginRun.current) return;
+      loginState.current = startData.state;
       setLogin({ status: 'waiting', authorizeUrl: startData.authorizeUrl });
       openLink(startData.authorizeUrl);
-
-      const deadline = Date.now() + LOGIN_DEADLINE_MS;
-      while (Date.now() < deadline) {
-        const asked = Date.now();
-        const done = parseToolResult(await app.callServerTool({
-          name: 'complete_login',
-          arguments: { state: startData.state, timeoutMs: LOGIN_POLL_MS },
-        }));
-        if (run !== loginRun.current) return;
-        if (done?.type === 'auth_success') {
-          setLogin({ status: 'idle' });
-          const retry = state.retry;
-          setState(prev => ({ ...prev, error: null, retry: null }));
-          if (retry) await retry();
-          else setSignedIn(true);
-          return;
-        }
-        if (done?.type === 'error') {
-          throw new Error(done.error);
-        }
-        // An instance that is briefly unreachable answers at once; don't spin on it.
-        if (Date.now() - asked < 1000) await new Promise((r) => setTimeout(r, 2000));
-      }
-      throw new Error('Sign-in timed out.');
     } catch (err) {
       if (run !== loginRun.current) return;
       const message = err instanceof Error ? err.message : 'Sign-in failed.';
       await logger.error(`Sign-in failed: ${message}`);
       setLogin({ status: 'failed', message });
+    }
+  };
+
+  // The approval page shows a code once the user approves; entering it here
+  // finishes the login. A code that is not accepted leaves the prompt open.
+  const submitLoginCode = async (code: string) => {
+    if (!app || login.status !== 'waiting' || !loginState.current) return;
+    const run = loginRun.current;
+    const authorizeUrl = login.authorizeUrl;
+    setLogin({ status: 'waiting', authorizeUrl, busy: true });
+    try {
+      const done = parseToolResult(await app.callServerTool({
+        name: 'complete_login',
+        arguments: { state: loginState.current, code, timeoutMs: LOGIN_POLL_MS },
+      }));
+      if (run !== loginRun.current) return;
+      if (done?.type === 'auth_success') {
+        loginState.current = null;
+        setLogin({ status: 'idle' });
+        const retry = state.retry;
+        setState(prev => ({ ...prev, error: null, retry: null }));
+        if (retry) await retry();
+        else setSignedIn(true);
+        return;
+      }
+      const message = done?.type === 'error' && done.error
+        ? String(done.error)
+        : 'The sign-in could not be finished. Try the code again.';
+      setLogin({ status: 'waiting', authorizeUrl, message });
+    } catch (err) {
+      if (run !== loginRun.current) return;
+      const message = err instanceof Error ? err.message : 'Sign-in failed.';
+      await logger.error(`Sign-in failed: ${message}`);
+      setLogin({ status: 'waiting', authorizeUrl, message });
     }
   };
 
@@ -256,6 +270,7 @@ function App() {
             login={login}
             onLogin={handleLogin}
             onCancelLogin={cancelLogin}
+            onSubmitCode={(code) => { void submitLoginCode(code); }}
             onOpenLink={openLink}
             onRetry={retry ? () => { void retry(); } : undefined}
             onDismiss={state.currentView !== 'idle' ? () => setState(prev => ({ ...prev, error: null, retry: null })) : undefined}

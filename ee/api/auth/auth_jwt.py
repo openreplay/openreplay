@@ -64,15 +64,15 @@ class JWTAuth(HTTPBearer):
                     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                                         detail="Invalid authentication scheme.")
                 jwt_payload = authorizers.jwt_authorizer(scheme=credentials.scheme, token=credentials.credentials)
-                skip_iat_check = jwt_payload is not None and jwt_payload.get("aud", "") == mcp_authorizers.AUDIENCE
+                # an MCP token is checked against users.mcp_jwt_iat, any other one against users.jwt_iat
+                is_mcp_token = jwt_payload is not None and jwt_payload.get("aud", "") == mcp_authorizers.AUDIENCE
                 auth_exists = jwt_payload is not None and users.auth_exists(user_id=jwt_payload.get("userId", -1),
                                                                             tenant_id=jwt_payload.get("tenantId", -1),
                                                                             jwt_iat=jwt_payload.get("iat", 100),
-                                                                            skip_iat=skip_iat_check)
-                if not skip_iat_check \
-                        and (jwt_payload is None \
-                             or jwt_payload.get("iat") is None or jwt_payload.get("aud") is None \
-                             or not auth_exists):
+                                                                            mcp=is_mcp_token)
+                if jwt_payload is None \
+                        or jwt_payload.get("iat") is None or jwt_payload.get("aud") is None \
+                        or not auth_exists:
                     if jwt_payload is not None:
                         logger.debug(jwt_payload)
                         if jwt_payload.get("iat") is None:

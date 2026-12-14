@@ -137,7 +137,7 @@ No UI — return plain text/JSON to the model.
 |------|---------|
 | `configure_backend` | Switch instance (signs out of the current one) |
 | `login_browser` | Start a login; returns the authorize URL, which the model must write to the user before anything else |
-| `complete_login` | Wait (40s default, 50s max) for the approval, then list projects. Called right behind `login_browser` it answers at once with a reminder to show the link |
+| `complete_login` | Finish the login with the approval code the user read on the approval page (`code`, required), then list projects |
 | `login_jwt` | Token login; the token is checked against the API before it is kept |
 | `logout` | Drop the token; the instance URL and client id stay |
 | `get_auth_status` | Login checked against the instance, token expiry, current project |
@@ -523,7 +523,8 @@ model calls `login_browser` and shows the link); the widget's button is the same
 user who is looking at a logged-out widget:
 1. `login_browser` (never `configure_backend`: the widget must not switch instance)
 2. `app.openLink(authorizeUrl)`, with the URL also shown as text
-3. `complete_login` in 20s polls until approved or cancelled
+3. The user approves and types the approval code the page shows into the notice; `complete_login`
+   is called with it (a rejected code leaves the prompt open)
 4. Retry the failed call if there is one
 
 (The `login_jwt` tool still exists for service-account use, but the UI does not expose it.)
@@ -749,9 +750,9 @@ Every handler is wrapped in `guard()` (`lib/tools.ts`), so a handler just throws
   `errors[0]`, the message the frontend shows. `describeError` maps the status: 401
   `login_expired`, 403 `forbidden` (the backend also answers a dead token with it, like the
   frontend assumes), 404 on a session `session_not_found`, 400/422 `bad_request`, 429, 5xx.
-- No token: `NotAuthenticatedError` -> `not_logged_in`. Before giving up, `makeApiRequest`
-  takes one look at a pending browser login (`finishPendingLogin`), so an approval is picked
-  up even when the model never called `complete_login`.
+- No token: `NotAuthenticatedError` -> `not_logged_in`. An approved browser login is not
+  picked up on its own: the token is only handed out with the approval code, which the user
+  has to give (`complete_login`).
 - HTML instead of JSON: `EndpointMissingError` -> `not_available`.
 - An HTML page with 401/403/407/429/451: `ProxyBlockedError` -> `blocked_by_proxy`, not an
   auth error. That is a WAF or access proxy in front of the instance (Cloudflare's block
@@ -764,13 +765,17 @@ a transport timeout.
 
 ### Login state
 
-The link has to reach the user before anything waits on it. Models chain `login_browser`
-and `complete_login` without writing anything in between, and the user then sits in front
-of a spinner with no link. So `login_browser` says to write the link first, and
-`complete_login` called within `LINK_GRACE_MS` of the link being issued returns at once,
-one time, repeating the link and that instruction (`issuedLinks`). A pending answer after a
-real wait tells the model to stop and let the next request pick the approval up
-(`finishPendingLogin`). A login's first request (`projectsOverview`) is its first proof that
+The link has to reach the user before anything else happens, so `login_browser` says to
+write it first and end the turn. Approving the link shows the user an approval code on the
+page, and `/v1/mcp/auth-status` hands the token only to a request carrying it: the state and
+client id are in the link, so anyone who wrote a link knows them, and before the code existed
+an attacker's link approved by a signed-in user gave the attacker that user's token.
+`complete_login` therefore needs `code` and cannot be chained behind `login_browser`. The link
+carries `app_version`; the approval page refuses a link without it or below 1.2.0 (an app
+that cannot send the code) and tells the user to update, instead of approving a login that
+can never be collected. A 404
+or 422 from the check is final (`login_code_rejected`: wrong or used code), as is 408
+(`login_link_expired`: collected too late). A login's first request (`projectsOverview`) is its first proof that
 the API takes the token: if it fails, `auth_success` carries a `warning`.
 
 `login_browser` adds its code to `state.pendingAuthCodes` (the model and the widget can each
@@ -780,7 +785,7 @@ sign-out or instance switch happened while it waited (`state.authEpoch`); both a
 every poll. `login_jwt` checks its token with a request that
 carries the token and the instance it is for (`TokenCheck`), and stores it only on success. `savePersistedState` queues its writes
 and replaces the file with a rename: overlapping writes used to leave unparseable JSON, which
-dropped the token and the instance URL on the next launch. State codes and auth-status
+dropped the token and the instance URL on the next launch. State codes, approval codes and auth-status
 bodies are never logged.
 
 ### updateModelContext

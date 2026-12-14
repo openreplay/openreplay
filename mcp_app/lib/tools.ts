@@ -5,8 +5,9 @@ import dns from "node:dns/promises";
 import https from "node:https";
 import type { IncomingMessage } from "node:http";
 import { state, signOut, setAppUrl, generateAuthCode, assertHttpsUrl, allowMobUrls, isMobUrlAllowed, addPendingAuthCode, dropPendingAuthCode } from "./state.js";
-import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchEvent, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, finishPendingLogin, storeLogin, listProjects, loginStillWanted } from "./api.js";
+import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchEvent, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, storeLogin, listProjects, loginStillWanted } from "./api.js";
 import { errorResult, describeError, UsageError } from "./errors.js";
+import { APP_VERSION } from "./version.js";
 import { buildTimeline, timelineLine, formatOffset, parseOffset } from "./sessionDigest.js";
 import {
   ConfigureBackendSchema,
@@ -951,19 +952,8 @@ export function registerUITools(server: McpServer, resourceUri: string) {
 
 const MAX_RAW_RESULT_CHARS = 100_000;
 
-// Login links handed out and not used yet. complete_login reads this to tell a
-// call made right behind login_browser (the model chaining tools without
-// writing the link to the user) from one made after the user had it.
-const LINK_GRACE_MS = 10_000;
-const issuedLinks = new Map<string, { authorizeUrl: string; at: number; reminded: boolean }>();
-
-function rememberIssuedLink(authCode: string, authorizeUrl: string) {
-  for (const code of issuedLinks.keys()) {
-    if (!state.pendingAuthCodes.includes(code)) issuedLinks.delete(code);
-  }
-  issuedLinks.set(authCode, { authorizeUrl, at: Date.now(), reminded: false });
-}
-const POLL_DEFAULT_MS = 40_000;
+// The approval already exists when the user has its code, so this only covers a slow instance.
+const POLL_DEFAULT_MS = 15_000;
 // Stay under the MCP client's 60s request timeout, or the wait ends as a transport error.
 const POLL_MAX_MS = 50_000;
 
@@ -1169,8 +1159,8 @@ export function registerInternalTools(server: McpServer) {
       annotations: { readOnlyHint: false, openWorldHint: false },
       description:
         "Start a login: returns a link the user has to open and approve. Write the link to the user straight away, " +
-        "before calling anything else: they can't approve what they haven't been shown. After they approve, the next " +
-        "request is logged in on its own; complete_login can wait for it. " +
+        "before calling anything else: they can't approve what they haven't been shown. After they approve, the page " +
+        "shows them an approval code: ask them for it and pass it to complete_login. " +
         "Logs in to the configured instance (get_auth_status shows which).",
     },
     guard(async () => {
@@ -1179,16 +1169,19 @@ export function registerInternalTools(server: McpServer) {
       const authCode = generateAuthCode();
       addPendingAuthCode(authCode);
       // Built from the validated instance host, so it is same-origin with the backend.
-      const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}`;
-      rememberIssuedLink(authCode, authorizeUrl);
+      // app_version tells the approval page whether this app can take the approval code
+      // (1.2.0 and later); a link without it comes from an older app. It only picks the
+      // message shown: the backend requires the code whatever the link says.
+      const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}&app_version=${encodeURIComponent(APP_VERSION)}`;
 
       return jsonResult({
         type: "auth_pending",
         authorizeUrl,
         state: authCode,
         appUrl,
-        next: "Write authorizeUrl to the user now as a clickable link and ask them to approve it. Do this before any " +
-          "other tool call: nothing can be approved until they see the link. Then you may call complete_login once to wait.",
+        next: "Write authorizeUrl to the user now as a clickable link. Ask them to approve it and to tell you the " +
+          "approval code the page shows afterwards, then end your turn: nothing can be approved until they see the link. " +
+          "When they give you the code, call complete_login with it.",
       });
     })
   );
@@ -1199,9 +1192,9 @@ export function registerInternalTools(server: McpServer) {
       title: "Finish Login",
       annotations: { readOnlyHint: false, openWorldHint: true },
       description:
-        "Wait for the user to approve the link from login_browser (up to about 40 seconds) and finish the login. " +
-        "Only after the link has been written to the user. Returns auth_success with the account's projects, or " +
-        "auth_pending: then tell the user the link is still waiting and stop, their approval is picked up by the next request.",
+        "Finish the login started by login_browser, with the approval code the page showed the user after they " +
+        "approved the link. Only call it with a code the user gave you; never guess one. " +
+        "Returns auth_success with the account's projects.",
       inputSchema: CompleteLoginSchema,
     },
     guard(async (parsed) => {
@@ -1231,23 +1224,10 @@ export function registerInternalTools(server: McpServer) {
       // A code this process doesn't know (the server restarted since login_browser) is tracked from here.
       if (!state.pendingAuthCodes.includes(authCode)) addPendingAuthCode(authCode);
 
-      // Called right behind login_browser: the user has not been shown the link
-      // yet, so waiting would only keep it from them. Answer at once, once.
-      const issued = issuedLinks.get(authCode);
-      if (issued && !issued.reminded && Date.now() - issued.at < LINK_GRACE_MS) {
-        issued.reminded = true;
-        return jsonResult({
-          type: "auth_pending",
-          authorizeUrl: issued.authorizeUrl,
-          next: "The user can't have approved yet: write authorizeUrl to them as a clickable link first. " +
-            "After that you may call complete_login again to wait for the approval.",
-        });
-      }
-
       const appUrl = state.appUrl;
       const epoch = state.authEpoch;
       const timeoutMs = Math.min(Math.max(parsed.timeoutMs ?? POLL_DEFAULT_MS, 1_000), POLL_MAX_MS);
-      const result = await pollForAuth(appUrl, authCode, state.clientId!, timeoutMs);
+      const result = await pollForAuth(appUrl, authCode, state.clientId!, parsed.code.trim(), timeoutMs);
 
       if (result.jwt) {
         // The instance was switched, or this login was finished or dropped, while waiting:
@@ -1266,7 +1246,14 @@ export function registerInternalTools(server: McpServer) {
       const { lastStatus, firstError } = result.summary;
       if (lastStatus === 408) {
         dropPendingAuthCode(authCode);
-        throw new UsageError("The login link expired before it was approved.", "Call login_browser for a new link.", "login_link_expired");
+        throw new UsageError("The approval code was entered too late and the login expired.", "Call login_browser for a new link.", "login_link_expired");
+      }
+      if (lastStatus === 404 || lastStatus === 422) {
+        throw new UsageError(
+          "That approval code was not accepted: it doesn't match this login, or it was already used.",
+          "Ask the user to read the code again from the approval page. If it still fails, call login_browser for a new link.",
+          "login_code_rejected",
+        );
       }
       if (result.aborted) {
         throw new UsageError("The login was cancelled (signed out or instance switched).", "Call login_browser to start again.", "login_cancelled");
@@ -1281,8 +1268,7 @@ export function registerInternalTools(server: McpServer) {
               next: "Check the instance URL with the user; configure_backend changes it.",
             }
           : {
-              next: "Not approved yet, the link stays valid. Don't keep waiting: tell the user it is still open and " +
-                "end your turn. Their approval is picked up by the next request.",
+              next: "The login check did not finish in time. Call complete_login again with the same code.",
             }),
       });
     })
@@ -1298,7 +1284,6 @@ export function registerInternalTools(server: McpServer) {
         "The login is checked against the instance, not just read from disk.",
     },
     guard(async () => {
-      if (!state.jwt) await finishPendingLogin();
       const base = { appUrl: state.appUrl };
       if (!state.jwt) {
         return jsonResult({
@@ -1306,7 +1291,7 @@ export function registerInternalTools(server: McpServer) {
           ...base,
           loginPending: state.pendingAuthCodes.length > 0,
           next: state.pendingAuthCodes.length > 0
-            ? "A login link was issued and not approved yet. If the user has it, complete_login waits for the approval; otherwise call login_browser and write them the new link."
+            ? "A login link was issued and not finished yet. If the user approved it, ask them for the approval code the page showed and call complete_login with it; otherwise call login_browser and write them the new link."
             : "Call login_browser and write the link it returns to the user before any other tool call.",
         });
       }

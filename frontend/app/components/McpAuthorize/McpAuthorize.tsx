@@ -9,6 +9,22 @@ import { useLocation, useNavigate } from 'App/routing';
 
 import AuthScreen from '../Auth/AuthScreen';
 
+// First MCP app version that sends the approval code. A link from an older
+// app (or with no app_version at all) can be approved but never collected,
+// so it is refused here with a prompt to update. This only picks the message:
+// the API requires the code whatever the link says.
+const MIN_APP_VERSION = [1, 2, 0];
+
+export function isSupportedAppVersion(version: string | null): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
+  if (!match) return false;
+  for (let i = 0; i < MIN_APP_VERSION.length; i++) {
+    const part = Number(match[i + 1]);
+    if (part !== MIN_APP_VERSION[i]) return part > MIN_APP_VERSION[i];
+  }
+  return true;
+}
+
 function McpAuthorize() {
   const { t } = useTranslation();
   const { userStore, loginStore, projectsStore } = useStore();
@@ -16,10 +32,14 @@ function McpAuthorize() {
   const location = useLocation();
   const navigate = useNavigate();
   const [authorized, setAuthorized] = React.useState(false);
+  // shown only here, to the person who approved: their MCP app needs it to
+  // collect the token, so a link written by someone else is not enough
+  const [approvalCode, setApprovalCode] = React.useState('');
 
   const searchParams = new URLSearchParams(location.search);
   const state = searchParams.get('state');
   const clientId = searchParams.get('client_id');
+  const appOutdated = !isSupportedAppVersion(searchParams.get('app_version'));
 
   const openRoot = () => {
     navigate(withSiteId(sessions(), projectsStore.activeSiteId));
@@ -31,7 +51,8 @@ function McpAuthorize() {
         clientId,
       });
       const data = await response.json();
-      if (data?.data?.success) {
+      if (data?.data?.success && data.data.code) {
+        setApprovalCode(data.data.code);
         setAuthorized(true);
       } else if (data?.errors?.length) {
         toast.error(data.errors[0]);
@@ -56,14 +77,31 @@ function McpAuthorize() {
           </h1>
           <p className="m-auth__lede">
             {authorized
-              ? t('Authorization successful. You can close this page now.')
+              ? t(
+                  'Approved. Enter this code in your MCP app to finish signing in.',
+                )
               : t(
                   'Openreplay MCP Application would like to connect to your account',
                 )}
           </p>
         </header>
         <div className="m-auth__fields">
-          {authorized ? null : (
+          {authorized ? (
+            <>
+              <p className="text-xs text-content-muted">{t('Approval code')}</p>
+              <p
+                className="m-mono select-all text-lg font-medium text-content-primary"
+                data-testid="mcp-approval-code"
+              >
+                {approvalCode}
+              </p>
+              <p className="text-xs text-content-muted">
+                {t(
+                  'Only enter this code in the MCP app where you started this login. Never send it to anyone.',
+                )}
+              </p>
+            </>
+          ) : (
             <>
               <p className="text-sm font-medium text-content-primary">
                 {accountName}
@@ -78,6 +116,13 @@ function McpAuthorize() {
               </p>
             </>
           )}
+          {!authorized && appOutdated ? (
+            <p className="text-sm text-content-primary" data-testid="mcp-app-outdated">
+              {t(
+                'Your MCP app is out of date and cannot finish this login. Update it, then start the login again.',
+              )}
+            </p>
+          ) : null}
           <div className="flex flex-col gap-2">
             {authorized ? null : (
               <>
@@ -87,7 +132,7 @@ function McpAuthorize() {
                   className="w-full"
                   onClick={handleAuthorize}
                   // a link without a client and state has nothing to authorize
-                  disabled={!clientId || !state}
+                  disabled={!clientId || !state || appOutdated}
                 >
                   {t('Authorize')}
                 </Button>

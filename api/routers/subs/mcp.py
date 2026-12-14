@@ -13,16 +13,17 @@ public_app, app, app_apikey = get_routers()
 def authorize_mcp_app(background_tasks: BackgroundTasks,
                       data: schemas.MCP.AuthorizeSchema = Body(...),
                       context: schemas.CurrentContext = Depends(OR_context)):
-    authorizers.store_token_request(data=data, cotext=context)
+    code = authorizers.store_token_request(data=data, cotext=context)
     background_tasks.add_task(tracer.store_client_id,
                               user_id=context.user_id,
                               client_id=data.client_id)
-    return {"data": {"success": True}}
+    # the code is shown to the approving user, who gives it to their MCP app to collect the token
+    return {"data": {"success": True, "code": code}}
 
 
 @public_app.get("/v1/mcp/auth-status", tags=["mcp"])
-def get_mcp_jwt(client_id: str, state: str):
-    jwt = authorizers.get_token_by_state(client_id=client_id, state=state)
+def get_mcp_jwt(client_id: str, state: str, code: str):
+    jwt = authorizers.get_token_by_state(client_id=client_id, state=state, code=code)
     if jwt is None:
         raise HTTPException(status_code=404, detail="Unauthorized")
     return {"jwt": jwt}

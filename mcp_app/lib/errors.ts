@@ -59,7 +59,7 @@ export type ErrorInfo = {
 };
 
 const LOGIN_STEPS =
-    "Call login_browser and write the link it returns to the user before any other tool call. Once they approve it in the browser, the next request is logged in.";
+    "Call login_browser and write the link it returns to the user before any other tool call. After they approve it in the browser, the page shows an approval code: ask them for it and pass it to complete_login.";
 
 export const looksLikeHtml = (body: string) => /^\s*<(!doctype|html|head|body)\b/i.test(body);
 

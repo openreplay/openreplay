@@ -1,4 +1,4 @@
-\set or_version 'v1.28.0'
+\set or_version 'v2.0.0'
 SET client_min_messages TO NOTICE;
 \set ON_ERROR_STOP true
 SELECT EXISTS (SELECT 1
@@ -124,6 +124,7 @@ CREATE TABLE public.users
     spot_jwt_iat         timestamp without time zone NULL     DEFAULT NULL,
     spot_jwt_refresh_jti integer                     NULL     DEFAULT NULL,
     spot_jwt_refresh_iat timestamp without time zone NULL     DEFAULT NULL,
+    mcp_jwt_iat          timestamp without time zone NULL     DEFAULT NULL,
     data                 jsonb                       NOT NULL DEFAULT '{}'::jsonb,
     weekly_report        boolean                     NOT NULL DEFAULT TRUE,
     settings             jsonb                                DEFAULT '{

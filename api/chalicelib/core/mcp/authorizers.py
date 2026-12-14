@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 import logging
 
 import jwt
@@ -12,7 +15,8 @@ from schemas import schemas, MCP
 logger = logging.getLogger(__name__)
 
 AUDIENCE = "mcp:OpenReplay"
-MCP_LOGIN_TIMEOUT_S = config("MCP_LOGIN_TIMEOUT_S", cast=int, default=0)
+# time allowed between the approval and the token being collected; 0 disables the limit
+MCP_LOGIN_TIMEOUT_S = config("MCP_LOGIN_TIMEOUT_S", cast=int, default=300)
 
 
 def get_supported_audience():
@@ -70,7 +74,16 @@ def generate_jwt(user_id, tenant_id, iat, jti, client_id):
     return token
 
 
-def store_token_request(data: MCP.AuthorizeSchema, cotext: schemas.CurrentContext):
+def approval_code(user_id, client_id, state) -> str:
+    """Code shown to the user who approved a login, and required to collect the token.
+    state and client_id come from the link, so whoever wrote the link knows them;
+    the code is only shown to the approving user, who gives it to their own MCP app.
+    It is derived (not stored): 64 bits of an HMAC over the approval's identity."""
+    message = json.dumps(["mcp-approval-code", user_id, client_id, state]).encode()
+    return hmac.new(config("JWT_MCP_SECRET").encode(), message, hashlib.sha256).hexdigest()[:16]
+
+
+def store_token_request(data: MCP.AuthorizeSchema, cotext: schemas.CurrentContext) -> str:
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(
             """
@@ -81,30 +94,69 @@ def store_token_request(data: MCP.AuthorizeSchema, cotext: schemas.CurrentContex
              "user_id": cotext.user_id, },
         )
         cur.execute(query=query)
+    return approval_code(user_id=cotext.user_id, client_id=data.client_id, state=data.state)
 
 
-def get_token_by_state(client_id, state):
+def get_token_by_state(client_id, state, code, tenant_id_sql="1"):
+    """Returns the JWT of the user who approved (client_id, state) and was shown `code`.
+    `tenant_id_sql` is a trusted SQL expression (never user input) giving the row's tenant."""
+    code = code.strip().lower().encode()
+    row = None
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(
-            # @formatter:off
             """
-            UPDATE public.mcp_authentication_tokens
-            SET generated= TRUE
+            SELECT user_id
+            FROM public.mcp_authentication_tokens
             WHERE client_id = %(client_id)s
               AND state = %(state)s
-              AND NOT generated 
-            RETURNING *,EXTRACT(epoch FROM iat)::BIGINT AS iat,
-                1 AS tenant_id;""",
+              AND NOT generated
+              AND iat IS NOT NULL;""",
             {"client_id": client_id, "state": state},
         )
         cur.execute(query=query)
-        row = cur.fetchone()
+        # several users may have approved the same link: only the one whose code was presented is redeemed
+        user_id = None
+        for r in cur.fetchall():
+            expected = approval_code(user_id=r["user_id"], client_id=client_id, state=state).encode()
+            if hmac.compare_digest(expected, code):
+                user_id = r["user_id"]
+        if user_id is not None:
+            query = cur.mogrify(
+                # @formatter:off
+                f"""
+                UPDATE public.mcp_authentication_tokens
+                SET generated= TRUE
+                WHERE user_id = %(user_id)s
+                  AND client_id = %(client_id)s
+                  AND state = %(state)s
+                  AND NOT generated
+                  AND iat IS NOT NULL
+                RETURNING *,EXTRACT(epoch FROM iat)::BIGINT AS iat,
+                    {tenant_id_sql} AS tenant_id;""",
+                # @formatter:on
+                {"user_id": user_id, "client_id": client_id, "state": state},
+            )
+            cur.execute(query=query)
+            row = cur.fetchone()
 
+    # a wrong code answers like an unknown state
     if row is None:
         raise HTTPException(status_code=404, detail="State not found or token already generated")
     # row["iat"] is in epoch seconds, TimeUTC.now() is in epoch milliseconds
     if MCP_LOGIN_TIMEOUT_S > 0 and TimeUTC.now() > (row["iat"] + MCP_LOGIN_TIMEOUT_S) * 1000:
         raise HTTPException(status_code=408, detail="Login timed out")
+
+    # the token is accepted only while its iat is the one kept on the user (users.auth_exists),
+    # so a new MCP login replaces the previous one and clearing the column revokes it
+    with pg_client.PostgresClient() as cur:
+        query = cur.mogrify(
+            """
+            UPDATE public.users
+            SET mcp_jwt_iat = to_timestamp(%(iat)s) AT TIME ZONE 'utc'
+            WHERE user_id = %(user_id)s;""",
+            {"user_id": row["user_id"], "iat": row["iat"]},
+        )
+        cur.execute(query=query)
 
     return generate_jwt(user_id=row["user_id"], tenant_id=row["tenant_id"], iat=row["iat"], client_id=client_id, jti=row["jti"])
 
@@ -115,6 +167,9 @@ def logout(user_id):
             """
             UPDATE public.mcp_authentication_tokens
             SET iat= NULL
+            WHERE user_id = %(user_id)s;
+            UPDATE public.users
+            SET mcp_jwt_iat = NULL
             WHERE user_id = %(user_id)s;""",
             {"user_id": user_id},
         )

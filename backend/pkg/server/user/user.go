@@ -68,6 +68,7 @@ type TokenType string
 const (
 	AuthToken TokenType = "jwt_iat"
 	SpotToken TokenType = "spot_jwt_iat"
+	MCPToken  TokenType = "mcp_jwt_iat"
 )
 
 type Users interface {
@@ -155,6 +156,8 @@ func (u *usersImpl) Get(authHeader, secret string, tokenType TokenType) (*User, 
 			allowedAlg = []string{u.mcp.Algorithm}
 		}
 		audience = MCPAudience
+		// an MCP token is checked against the iat of the user's last MCP login
+		tokenType = MCPToken
 	}
 
 	jwtInfo, err := parseJWT(authHeader, useSecret, allowedAlg, audience)
@@ -174,9 +177,7 @@ func (u *usersImpl) Get(authHeader, secret string, tokenType TokenType) (*User, 
 		}
 		u.userCache.Set(cacheKey, userCacheEntry{user: dbUser, fetchedAt: time.Now()})
 	}
-	// MCP tokens carry their own lifetime via exp/aud — skip the
-	// users.jwt_iat-vs-token.iat tracking used for UI sessions.
-	if !isMCP && !dbUser.ServiceAccount &&
+	if !(dbUser.ServiceAccount && !isMCP) &&
 		(dbUser.JwtIat == 0 || math.Abs(int(iat)-dbUser.JwtIat) > 1) {
 		return nil, fmt.Errorf("token has been updated")
 	}

@@ -54,6 +54,9 @@ def update(tenant_id, user_id, changes, output=True):
             if key == "password":
                 sub_query_bauth.append("password = crypt(%(password)s, gen_salt('bf', 12))")
                 sub_query_bauth.append("changed_at = timezone('utc'::text, now())")
+                # a new password ends every session: tokens issued before it stop matching
+                sub_query_users.append("jwt_iat = NULL")
+                sub_query_users.append("mcp_jwt_iat = NULL")
                 sub_query_bauth.append("change_pwd_expire_at = NULL")
                 sub_query_bauth.append("change_pwd_token = NULL")
                 sub_query_bauth.append("invitation_token = NULL")
@@ -353,13 +356,15 @@ def get_by_invitation_token(token, pass_token=None):
     return helper.dict_to_camel_case(r)
 
 
-def auth_exists(user_id, jwt_iat, skip_iat: bool = False) -> bool:
+def auth_exists(user_id, jwt_iat, mcp: bool = False) -> bool:
+    # the iat of the user's last login of that kind: MCP logins are tracked apart from dashboard ones
+    iat_column = "mcp_jwt_iat" if mcp else "jwt_iat"
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
                 # @formatter:off
-                """SELECT user_id,
-                          EXTRACT(epoch FROM jwt_iat)::BIGINT AS jwt_iat
+                f"""SELECT user_id,
+                          EXTRACT(epoch FROM {iat_column})::BIGINT AS jwt_iat
                    FROM public.users
                    WHERE user_id = %(userId)s
                      AND deleted_at IS NULL
@@ -368,10 +373,7 @@ def auth_exists(user_id, jwt_iat, skip_iat: bool = False) -> bool:
                 {"userId": user_id})
         )
         r = cur.fetchone()
-    return r is not None and (
-            skip_iat
-            or r.get("jwt_iat") is not None and abs(jwt_iat - r["jwt_iat"]) <= 1
-    )
+    return r is not None and r.get("jwt_iat") is not None and abs(jwt_iat - r["jwt_iat"]) <= 1
 
 
 def refresh_auth_exists(user_id, jwt_jti=None):

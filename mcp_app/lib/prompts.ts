@@ -5,7 +5,7 @@ import { z } from "zod";
 // prompt; not all do, so nothing here is the only place a rule lives.
 export const SERVER_INSTRUCTIONS = `OpenReplay: session replays and product analytics for the user's web app.
 
-Login: a not_logged_in error means call login_browser and write its link to the user right away, before any other tool call. Once they approve it, the next request is logged in; complete_login can wait for that. A blocked_by_proxy error is not a login problem: don't log in again.
+Login: a not_logged_in error means call login_browser and write its link to the user right away, before any other tool call. Once they approve it, the page shows them an approval code: ask them for it and call complete_login with it. A blocked_by_proxy error is not a login problem: don't log in again.
 Project: pass projectName once; later calls stay on it. list_projects shows the choices when the user didn't name one.
 Time: period ("24h", "7d", "30d", "today", "yesterday") or startDate/endDate (ISO). Omit for the tool's default (24h for sessions, events and logs, 7d for the rest); results report the range they used.
 Filters: the session and analytics tools take the same \`filters\`. Names are project-specific, so read get_available_filters once per project. Unknown names are rejected with suggestions.
