@@ -178,4 +178,5 @@ const restoreColumns = `name                 = @name,
 		    jwt_refresh_iat      = NULL,
 		    spot_jwt_iat         = NULL,
 		    spot_jwt_refresh_jti = NULL,
-		    spot_jwt_refresh_iat = NULL`
+		    spot_jwt_refresh_iat = NULL,
+		    mcp_jwt_iat          = NULL`

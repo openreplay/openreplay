@@ -96,7 +96,8 @@ class JWTAuth(HTTPBearer):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                 detail="Invalid refresh-token or expired refresh-token.")
         auth_exists = users.refresh_auth_exists(user_id=jwt_payload.get("userId", -1),
-                                                jwt_jti=jwt_payload["jti"])
+                                                jwt_jti=jwt_payload["jti"],
+                                                jwt_iat=jwt_payload.get("iat"))
         if not auth_exists:
             logger.warning("refreshToken's user not found.")
             logger.warning(jwt_payload)
@@ -134,7 +135,8 @@ class JWTAuth(HTTPBearer):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                 detail="Invalid spotRefreshToken or expired refresh-token.")
         auth_exists = spot.refresh_auth_exists(user_id=jwt_payload.get("userId", -1),
-                                               jwt_jti=jwt_payload["jti"])
+                                               jwt_jti=jwt_payload["jti"],
+                                               jwt_iat=jwt_payload.get("iat"))
         if not auth_exists:
             logger.warning("spotRefreshToken's user not found.")
             logger.warning(jwt_payload)

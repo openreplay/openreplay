@@ -401,7 +401,8 @@ func (s *teamImpl) Delete(ctx context.Context, editor *user.User, memberID int64
 			    jwt_refresh_iat      = NULL,
 			    spot_jwt_iat         = NULL,
 			    spot_jwt_refresh_jti = NULL,
-			    spot_jwt_refresh_iat = NULL`+deleteMemberSet+`
+			    spot_jwt_refresh_iat = NULL,
+			    mcp_jwt_iat          = NULL`+deleteMemberSet+`
 			WHERE users.user_id = @userId
 			  AND users.deleted_at IS NULL
 			  AND users.role != 'owner'

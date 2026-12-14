@@ -36,7 +36,10 @@ def refresh(user_id: int, tenant_id: int = -1) -> dict:
     }
 
 
-def refresh_auth_exists(user_id, jwt_jti):
+def refresh_auth_exists(user_id, jwt_jti, jwt_iat):
+    # spot_jwt_refresh_iat is set at login and kept by every refresh: it ties the token to its login
+    if jwt_jti is None or jwt_iat is None:
+        return False
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(f"""SELECT user_id 
@@ -44,8 +47,9 @@ def refresh_auth_exists(user_id, jwt_jti):
                             WHERE user_id = %(userId)s 
                                 AND deleted_at IS NULL
                                 AND spot_jwt_refresh_jti = %(jwt_jti)s
+                                AND EXTRACT(epoch FROM spot_jwt_refresh_iat)::BIGINT = %(jwt_iat)s
                             LIMIT 1;""",
-                        {"userId": user_id, "jwt_jti": jwt_jti})
+                        {"userId": user_id, "jwt_jti": jwt_jti, "jwt_iat": jwt_iat})
         )
         r = cur.fetchone()
     return r is not None

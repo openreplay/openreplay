@@ -314,7 +314,10 @@ def auth_exists(user_id, tenant_id, jwt_iat, mcp: bool = False) -> bool:
     )
 
 
-def refresh_auth_exists(user_id, tenant_id, jwt_jti=None):
+def refresh_auth_exists(user_id, tenant_id, jwt_jti, jwt_iat):
+    # jwt_refresh_iat is set at login and kept by every refresh: it ties the token to its login
+    if jwt_jti is None or jwt_iat is None:
+        return False
     with pg_client.PostgresClient() as cur:
         cur.execute(
             cur.mogrify(
@@ -324,10 +327,11 @@ def refresh_auth_exists(user_id, tenant_id, jwt_jti=None):
                    WHERE user_id = %(userId)s
                      AND tenant_id = %(tenant_id)s
                      AND deleted_at IS NULL
-                     AND jwt_refresh_jti = %(jwt_jti)s 
+                     AND jwt_refresh_jti = %(jwt_jti)s
+                     AND EXTRACT(epoch FROM jwt_refresh_iat)::BIGINT = %(jwt_iat)s
                    LIMIT 1;""",
                 # @formatter:on
-                {"userId": user_id, "tenant_id": tenant_id, "jwt_jti": jwt_jti},
+                {"userId": user_id, "tenant_id": tenant_id, "jwt_jti": jwt_jti, "jwt_iat": jwt_iat},
             )
         )
         r = cur.fetchone()
@@ -598,6 +602,7 @@ def restore_sso_user(
                             created_at= default,
                             api_key= default,
                             jwt_iat= NULL,
+                            mcp_jwt_iat= NULL,
                             weekly_report= default
                         WHERE user_id = %(user_id)s 
                         RETURNING *),
