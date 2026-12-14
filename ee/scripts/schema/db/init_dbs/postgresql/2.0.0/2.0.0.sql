@@ -31,6 +31,9 @@ $$;
 ALTER TABLE public.saved_searches
     ADD COLUMN IF NOT EXISTS scope public.saved_search_scope NOT NULL DEFAULT 'sessions';
 
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS mcp_jwt_iat timestamp without time zone NULL DEFAULT NULL;
+
 ALTER TABLE IF EXISTS public.traces
     ADD COLUMN IF NOT EXISTS project_id integer NULL;
 

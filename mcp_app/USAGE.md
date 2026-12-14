@@ -72,7 +72,8 @@ Pass the browser-facing URL, not the API host.
 ```
 Log in to OpenReplay
 ```
-You get an authorize URL to open yourself — approve access there and return. (Advanced
+You get an authorize URL to open yourself — approve access there, then give the assistant the
+approval code the page shows. (Advanced
 users can instead log in with a raw JWT token.)
 
 **Step 3: Explore**
@@ -172,10 +173,11 @@ Failures come back as `{ type: "error", code, error, nextStep }`.
 
 ### `login_browser` / `complete_login`
 `login_browser` takes no arguments and returns an authorize URL for the configured instance;
-the assistant writes it to the user before doing anything else. `complete_login`
-(`{ state?, timeoutMs? }`) waits for the approval (40 s by default, 50 s max) and returns the
-account's projects; called right behind `login_browser` it answers at once with a reminder
-to show the link. An approval is also picked up by the next tool call on its own.
+the assistant writes it to the user before doing anything else. After approving, the page
+shows the user an approval code. `complete_login` (`{ code, state?, timeoutMs? }`) takes that
+code, collects the token and returns the account's projects. The code is required: the
+backend does not hand the token to a request without it, so a link someone else wrote is
+not enough to log in as the person who approved it.
 
 ### `login_jwt`
 ```typescript

@@ -78,6 +78,18 @@
   color: var(--or-text-secondary);
 }
 
+.notice-input {
+  flex: 1 1 10em;
+  min-width: 0;
+  padding: 4px 8px;
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+
 .notice-link {
   margin-top: 8px;
   font-size: 0.75rem;

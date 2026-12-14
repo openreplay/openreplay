@@ -155,6 +155,7 @@ CREATE TABLE public.users
     spot_jwt_iat            timestamp without time zone NULL     DEFAULT NULL,
     spot_jwt_refresh_jti    integer                     NULL     DEFAULT NULL,
     spot_jwt_refresh_iat    timestamp without time zone NULL     DEFAULT NULL,
+    mcp_jwt_iat             timestamp without time zone NULL     DEFAULT NULL,
     data                    jsonb                       NOT NULL DEFAULT '{}'::jsonb,
     weekly_report           boolean                     NOT NULL DEFAULT TRUE,
     settings                jsonb                                DEFAULT '{

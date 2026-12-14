@@ -226,8 +226,9 @@ export const ConfigureBackendSchema = z.object({
 });
 
 export const CompleteLoginSchema = z.object({
+    code: z.string().min(1).describe("Approval code the page showed the user after they approved the link. Ask the user for it; never guess one."),
     state: z.string().optional().describe("State code from login_browser; defaults to the latest"),
-    timeoutMs: z.number().optional().describe("How long to wait for approval. Default 40000, max 50000."),
+    timeoutMs: z.number().optional().describe("How long to keep trying when the instance is slow to answer. Default 15000, max 50000."),
 });
 
 export const LoginJwtSchema = z.object({

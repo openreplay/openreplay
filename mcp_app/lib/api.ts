@@ -1,4 +1,4 @@
-import {state, createPollAbortController, releasePollAbortController, dropPendingAuthCode, savePersistedState, clearInstanceCaches, setLastProject} from "./state.js";
+import {state, createPollAbortController, releasePollAbortController, savePersistedState, clearInstanceCaches, setLastProject} from "./state.js";
 import {resolveCountryValue} from "./countries.js";
 import {ApiError, EndpointMissingError, NotAuthenticatedError, ProxyBlockedError, UsageError, apiErrorDetail, looksLikeHtml, htmlTitle} from "./errors.js";
 
@@ -65,8 +65,6 @@ export type TokenCheck = {token: string; appUrl: string};
 // `check` is for trying a candidate token; everything else uses the stored one.
 export async function makeApiRequest(endpoint: string, options: RequestInit = {}, check?: TokenCheck) {
     if (!check) {
-        // The user may have approved a browser login without the model calling complete_login.
-        if (!state.jwt) await finishPendingLogin();
         if (!state.jwt) throw new NotAuthenticatedError();
     }
 
@@ -1175,8 +1173,12 @@ export async function storeLogin(jwt: string) {
     await savePersistedState();
 }
 
-const authStatusUrl = (appUrl: string, authCode: string, clientId: string) =>
-    `${buildApiUrl(appUrl, '/v1/mcp/auth-status')}?state=${authCode}&client_id=${clientId}`;
+// The backend hands the token only to a request that carries the approval code,
+// which it shows to the user on the page where they approved. The state alone
+// is known to whoever wrote the link, so it proves nothing.
+const authStatusUrl = (appUrl: string, authCode: string, clientId: string, approvalCode: string) =>
+    `${buildApiUrl(appUrl, '/v1/mcp/auth-status')}?state=${encodeURIComponent(authCode)}` +
+    `&client_id=${encodeURIComponent(clientId)}&code=${encodeURIComponent(approvalCode)}`;
 
 // A token a login check produced is only good for the instance and the login
 // it was asked for: the instance may have been switched, or the login
@@ -1185,48 +1187,19 @@ export function loginStillWanted(appUrl: string, authCode: string): boolean {
     return state.appUrl === appUrl && state.pendingAuthCodes.includes(authCode);
 }
 
-// One look at the logins started by login_browser. Lets any tool pick up an
-// approval the user gave without the model calling complete_login.
-export async function finishPendingLogin(): Promise<boolean> {
-    const clientId = state.clientId;
-    const appUrl = state.appUrl;
-    const epoch = state.authEpoch;
-    if (state.pendingAuthCodes.length === 0 || !clientId) return false;
-
-    const tokens = await Promise.all(state.pendingAuthCodes.map(async (authCode) => {
-        try {
-            const res = await fetch(authStatusUrl(appUrl, authCode, clientId), {signal: AbortSignal.timeout(4_000)});
-            // 408: the approval window passed; the link is dead.
-            if (res.status === 408) dropPendingAuthCode(authCode);
-            if (!res.ok) return null;
-            const parsed = await res.json().catch(() => null);
-            return parsed?.jwt ? {authCode, jwt: String(parsed.jwt)} : null;
-        } catch (err) {
-            console.error("[SERVER] Pending login check failed:", err);
-            return null;
-        }
-    }));
-    // Checked here, after every answer is in and with nothing awaited before
-    // the store: a sign-out or instance switch during the wait drops the token.
-    const approved = tokens.find((t) => t && loginStillWanted(appUrl, t.authCode));
-    if (!approved || state.authEpoch !== epoch) return false;
-    await storeLogin(approved.jwt);
-    console.error("[SERVER] Picked up an approved browser login");
-    return true;
-}
-
 // Poll the backend for browser-based auth approval.
 // `appUrl` is the user-facing OpenReplay URL — the API host is derived via getApiBase.
 export async function pollForAuth(
     appUrl: string,
     authCode: string,
     clientId: string,
+    approvalCode: string,
     timeoutMs: number = 60_000,
     intervalMs: number = 2_000,
 ): Promise<PollAuthResult> {
     const abortController = createPollAbortController();
     try {
-        return await runAuthPoll(abortController, appUrl, authCode, clientId, timeoutMs, intervalMs);
+        return await runAuthPoll(abortController, appUrl, authCode, clientId, approvalCode, timeoutMs, intervalMs);
     } finally {
         releasePollAbortController(abortController);
     }
@@ -1237,15 +1210,16 @@ async function runAuthPoll(
     appUrl: string,
     authCode: string,
     clientId: string,
+    approvalCode: string,
     timeoutMs: number,
     intervalMs: number,
 ): Promise<PollAuthResult> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
-    const statusUrl = authStatusUrl(appUrl, authCode, clientId);
+    const statusUrl = authStatusUrl(appUrl, authCode, clientId, approvalCode);
     const trace: PollAttempt[] = [];
 
-    // The state code and the answer's body are enough to take the token, so neither is logged.
+    // The state and approval codes and the answer's body are enough to take the token, so none is logged.
     console.error(`[POLL] Starting auth polling`);
     console.error(`[POLL]   url: ${buildApiUrl(appUrl, '/v1/mcp/auth-status')}`);
     console.error(`[POLL]   timeout: ${timeoutMs}ms, interval: ${intervalMs}ms, deadline: ${new Date(deadline).toISOString()}`);
@@ -1289,6 +1263,11 @@ async function runAuthPoll(
                 }
 
                 console.error(`[POLL] [#${attempt}] no jwt in response yet, continuing`);
+            } else if (res.status === 404 || res.status === 408 || res.status === 422) {
+                // The user only has a code once the approval exists, so these are final:
+                // wrong or already used code (404), collected too late (408), refused (422).
+                console.error(`[POLL] [#${attempt}] final answer, not polling further`);
+                return { jwt: null, statusUrl, summary: summarize(trace), durationMs: Date.now() - startedAt, aborted: false, timedOut: false };
             } else {
                 console.error(`[POLL] [#${attempt}] non-OK response, will keep polling`);
             }
