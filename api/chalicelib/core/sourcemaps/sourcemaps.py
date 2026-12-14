@@ -87,8 +87,13 @@ def url_exists(url):
         return False
 
 
+# the frames come from the tracker, so their number is not trusted; the first ones are the top of the stack.
+# Keep it at or below the sourcemap reader's SOURCEMAP_MAX_POSITIONS (50): it rejects longer requests.
+MAX_FRAMES = config("SOURCEMAPS_MAX_FRAMES", cast=int, default=50)
+
+
 def get_traces_group(project_id, payload):
-    frames = format_payload(payload)
+    frames = format_payload(payload)[:MAX_FRAMES]
 
     results = [{}] * len(frames)
     payloads = {}
