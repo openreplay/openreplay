@@ -138,25 +138,28 @@ def get_token_by_state(client_id, state, code, tenant_id_sql="1"):
             )
             cur.execute(query=query)
             row = cur.fetchone()
+        # row["iat"] is in epoch seconds, TimeUTC.now() is in epoch milliseconds
+        timed_out = row is not None and MCP_LOGIN_TIMEOUT_S > 0 \
+                    and TimeUTC.now() > (row["iat"] + MCP_LOGIN_TIMEOUT_S) * 1000
+        if row is not None and not timed_out:
+            # the token is accepted only while its iat is the one kept on the user (users.auth_exists),
+            # so a new MCP login replaces the previous one and clearing the column revokes it.
+            # This is written in the transaction that redeems the approval: logout() updates the same
+            # approval row first, so it either runs before (nothing is redeemed) or waits and clears after.
+            query = cur.mogrify(
+                """
+                UPDATE public.users
+                SET mcp_jwt_iat = to_timestamp(%(iat)s) AT TIME ZONE 'utc'
+                WHERE user_id = %(user_id)s;""",
+                {"user_id": row["user_id"], "iat": row["iat"]},
+            )
+            cur.execute(query=query)
 
     # a wrong code answers like an unknown state
     if row is None:
         raise HTTPException(status_code=404, detail="State not found or token already generated")
-    # row["iat"] is in epoch seconds, TimeUTC.now() is in epoch milliseconds
-    if MCP_LOGIN_TIMEOUT_S > 0 and TimeUTC.now() > (row["iat"] + MCP_LOGIN_TIMEOUT_S) * 1000:
+    if timed_out:
         raise HTTPException(status_code=408, detail="Login timed out")
-
-    # the token is accepted only while its iat is the one kept on the user (users.auth_exists),
-    # so a new MCP login replaces the previous one and clearing the column revokes it
-    with pg_client.PostgresClient() as cur:
-        query = cur.mogrify(
-            """
-            UPDATE public.users
-            SET mcp_jwt_iat = to_timestamp(%(iat)s) AT TIME ZONE 'utc'
-            WHERE user_id = %(user_id)s;""",
-            {"user_id": row["user_id"], "iat": row["iat"]},
-        )
-        cur.execute(query=query)
 
     return generate_jwt(user_id=row["user_id"], tenant_id=row["tenant_id"], iat=row["iat"], client_id=client_id, jti=row["jti"])
 
