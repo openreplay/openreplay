@@ -47,20 +47,27 @@ jobs:
         BUILD_SCRIPT_NAME="build.sh"
         
         for SERVICE in "${SERVICES[@]}"; do
+          ee_only=false
           # Check if service is backend
           if grep -q $SERVICE /tmp/backend.txt; then 
             cd $working_dir/backend 
             foss_build_args="nil $SERVICE"
             ee_build_args="ee $SERVICE"
+          elif [[ $SERVICE == 'audits' ]]; then
+            cd $working_dir/ee/audits
+            ee_build_args="ee"
+            ee_only=true
           else 
             cd $working_dir
             [[ $SERVICE == 'chalice' ]] && cd $working_dir/api || cd $SERVICE
             ee_build_args="ee"
           fi  
-          {
-            echo IMAGE_TAG=$IMAGE_TAG DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $foss_build_args
-            IMAGE_TAG=$IMAGE_TAG DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $foss_build_args
-          }&
+          if [[ $ee_only == false ]]; then
+            {
+              echo IMAGE_TAG=$IMAGE_TAG DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $foss_build_args
+              IMAGE_TAG=$IMAGE_TAG DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $foss_build_args
+            }&
+          fi
           {
             echo IMAGE_TAG=${IMAGE_TAG}-ee DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $ee_build_args
             IMAGE_TAG=${IMAGE_TAG}-ee DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=amd64 DOCKER_REPO=$IMAGE_REGISTRY_URL PUSH_IMAGE=0 bash ${BUILD_SCRIPT_NAME} $ee_build_args
@@ -96,6 +103,7 @@ jobs:
         IFS=',' read -ra SERVICES <<< "${{ github.event.inputs.services }}" 
         for SERVICE in "${SERVICES[@]}"; do
           SERVICE=$(echo $SERVICE | xargs) # Trim whitespace
+          [[ $SERVICE == 'audits' ]] && { echo "Skipping $SERVICE: EE only"; continue; }
           echo "Deploying $SERVICE to FOSS cluster with image tag: ${IMAGE_TAG}"
           echo "Deploying $SERVICE to FOSS cluster with image tag: ${IMAGE_TAG}"
           kubectl set image deployment/$SERVICE-openreplay -n app $SERVICE=${IMAGE_REGISTRY_URL}/$SERVICE:${IMAGE_TAG}

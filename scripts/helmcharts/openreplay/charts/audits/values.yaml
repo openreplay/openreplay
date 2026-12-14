@@ -1,0 +1,49 @@
+replicaCount: 1
+
+image:
+  registry: "{{ .Values.global.openReplayContainerRegistry }}"
+  repository: audits
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: "audits"
+fullnameOverride: "audits-openreplay"
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+securityContext:
+  runAsUser: 1001
+  runAsGroup: 1001
+podSecurityContext:
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  fsGroupChangePolicy: "OnRootMismatch"
+
+terminationGracePeriodSeconds: 150
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 2Gi
+
+env:
+  AUDITS_AI: "false"
+  AUDITS_MELONADE: "false"
+  AUDITS_CONCURRENCY: "2"
+  AUDITS_STALE_MINUTES: "3"
+
+secretEnv: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+hostAliases: []

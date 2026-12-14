@@ -159,6 +159,8 @@ global:
   # If you're accessing OpenReplay with http, then update the value to http
   ORSecureAccess: true
   orTmpDir: "/openreplay/storage/nfs"
+  audits:
+    enabled: true
 
 chalice:
   env:
