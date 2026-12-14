@@ -13,6 +13,7 @@ const (
 	SPOT            string = "SPOT"
 	SPOT_PUBLIC     string = "SPOT_PUBLIC"
 	DATA_MANAGEMENT string = "DATA_MANAGEMENT"
+	AUDITS          string = "AUDITS"
 )
 
 type Description struct {

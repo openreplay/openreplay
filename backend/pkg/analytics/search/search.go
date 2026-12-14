@@ -470,16 +470,38 @@ const countsQuerySettings = "max_execution_time = 10, max_threads = 4, " +
 // named parameters collected in qp ("@projectId", "@startSec", "@endSec" plus
 // the "@pN" filter values).
 func buildCountsQuery(projectId int, req *model.SessionsSearchRequest, qp *charts.Params) string {
+	sessionsWhere := append(countsWindow(projectId, req, qp), countConditions(req, qp)...)
+	return countsSelect(sessionsWhere)
+}
+
+func buildUnionCountsQuery(projectId int, reqs []*model.SessionsSearchRequest, qp *charts.Params) string {
+	sessionsWhere := countsWindow(projectId, reqs[0], qp)
+	groups := make([]string, 0, len(reqs))
+	for _, req := range reqs {
+		conds := countConditions(req, qp)
+		if len(conds) == 0 {
+			return countsSelect(sessionsWhere)
+		}
+		groups = append(groups, "("+strings.Join(conds, " AND\n       ")+")")
+	}
+	sessionsWhere = append(sessionsWhere, "("+strings.Join(groups, "\n      OR ")+")")
+	return countsSelect(sessionsWhere)
+}
+
+func countsWindow(projectId int, req *model.SessionsSearchRequest, qp *charts.Params) []string {
 	qp.Set("projectId", projectId)
 	qp.Set("startSec", req.StartDate/1000)
 	qp.Set("endSec", req.EndDate/1000)
-
-	eventsWhere, filtersWhere, negativeEventsWhere, sessionsWhere := charts.BuildWhere(req.Filters, req.EventsOrder, "e", "s", qp)
-	sessionsWhere = append([]string{
+	return []string{
 		"s.project_id = @projectId",
 		"s.datetime >= toDateTime(@startSec)",
 		"s.datetime < toDateTime(@endSec)",
-	}, sessionsWhere...)
+	}
+}
+
+func countConditions(req *model.SessionsSearchRequest, qp *charts.Params) []string {
+	eventsWhere, filtersWhere, negativeEventsWhere, sessionsWhere := charts.BuildWhere(req.Filters, req.EventsOrder, "e", "s", qp)
+	sessionsWhere = append([]string(nil), sessionsWhere...)
 
 	if sub := eventSessionsSubquery(eventsWhere, filtersWhere, req.EventsOrder); sub != "" {
 		sessionsWhere = append(sessionsWhere, fmt.Sprintf("s.session_id IN (%s\n\t)", sub))
@@ -498,7 +520,10 @@ func buildCountsQuery(projectId int, req *model.SessionsSearchRequest, qp *chart
 		WHERE %s
 	)`, strings.Join(negConds, " AND\n\t\t      ")))
 	}
+	return sessionsWhere
+}
 
+func countsSelect(sessionsWhere []string) string {
 	return fmt.Sprintf(`
 SELECT uniq(s.session_id) AS sessions_count,
        uniqIf(s.user_id, ifNull(s.user_id, '') != '') AS users_count
@@ -561,6 +586,30 @@ func (s *searchImpl) GetCounts(ctx context.Context, projectId int, req *model.Se
 			s.Logger.Warn(ctx, "Slow GetCounts query: %s", query)
 		}
 		s.Logger.Warn(ctx, "Error executing GetCounts query: %s\nQuery: %s", err, query)
+		return 0, 0, err
+	}
+	return int64(sessionsCount), int64(usersCount), nil
+}
+
+func (s *searchImpl) GetUnionCounts(ctx context.Context, projectId int, reqs []*model.SessionsSearchRequest) (int64, int64, error) {
+	if len(reqs) == 0 {
+		return 0, 0, errors.New("no requests")
+	}
+	for _, req := range reqs {
+		if req == nil {
+			return 0, 0, errors.New("nil request")
+		}
+		if err := lexicon.ResolveSessionSearch(ctx, s.filterRefs, uint32(projectId), req); err != nil {
+			return 0, 0, err
+		}
+	}
+
+	qp := charts.NewParams()
+	query := buildUnionCountsQuery(projectId, reqs, qp)
+
+	var sessionsCount, usersCount uint64
+	if err := s.chConn.QueryRow(ctx, query, qp.Args()...).Scan(&sessionsCount, &usersCount); err != nil {
+		s.Logger.Warn(ctx, "Error executing GetUnionCounts query: %s\nQuery: %s", err, query)
 		return 0, 0, err
 	}
 	return int64(sessionsCount), int64(usersCount), nil

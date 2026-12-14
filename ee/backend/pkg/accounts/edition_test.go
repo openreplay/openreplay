@@ -6,9 +6,22 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	config "openreplay/backend/internal/config/api"
 )
+
+func TestEEAccountPlanFeatures(t *testing.T) {
+	if extra := accountExtras(&config.Config{}); extra.Plan != nil {
+		t.Fatalf("no plan without AUDITS_ENABLED, got %+v", extra.Plan)
+	}
+	body, _ := json.Marshal(&Account{accountExtra: accountExtras(&config.Config{AuditsEnabled: true})})
+	if !strings.Contains(string(body), `"plan":{"features":["agent-audits"]}`) {
+		t.Fatalf("plan must list agent-audits: %s", body)
+	}
+}
 
 func TestIceServersWithoutSecret(t *testing.T) {
 	got, err := iceServers("stun:stun.example.com:3478|turn:turn.example.com:3478,user,pass|turn:other.example.com", "", 48, time.Now())
