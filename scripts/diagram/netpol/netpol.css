@@ -1,0 +1,8 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'JetBrains Mono', ui-monospace, monospace; background: #f5f5f5; color: #2d3142; padding: 2rem; }
+.frame { max-width: 1560px; margin: 0 auto; }
+.eyebrow { font-size: 0.66rem; letter-spacing: 0.18em; text-transform: uppercase; color: #4f5d75; margin-bottom: 0.5rem; }
+h1 { font-size: 1.5rem; font-weight: 500; margin-bottom: 0.4rem; }
+p.note { font-size: 0.75rem; color: #4f5d75; margin-bottom: 1rem; max-width: 1100px; line-height: 1.5; }
+.scroll { overflow-x: auto; }
+svg { width: 100%; min-width: 1480px; display: block; }

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenReplay EE: NetworkPolicy set</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="netpol.css">
+</head>
+<body>
+<div class="frame">
+<p class="eyebrow">Architecture / OR-4089 NetworkPolicy</p>
+<h1>OpenReplay EE: NetworkPolicy set</h1>
+<p class="note">What the policies allow when networkPolicy.enabled is true in the openreplay and databases charts. Ingress is closed by default for every selected pod. Egress is open, except the cloud metadata IP.</p>
+<div class="scroll">
+<svg viewBox="0 0 1400 860" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d"><title id="t">OpenReplay EE NetworkPolicy set</title><desc id="d">Fourteen policies in ns app and five in ns db. Each arrow is a flow that a policy allows. The cluster drops all other ingress to the selected pods.</desc>
+<defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+<marker id="a-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="a-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+<rect x="20" y="80" width="210" height="110" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.28)" stroke-width="1"/>
+<rect x="32" y="74" width="62" height="12" rx="2" fill="#f5f5f5"/>
+<text x="38" y="83" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.12em">INTERNET</text>
+<rect x="20" y="584" width="210" height="104" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.28)" stroke-width="1"/>
+<rect x="32" y="578" width="111" height="12" rx="2" fill="#f5f5f5"/>
+<text x="38" y="587" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.12em">NS OBSERVABILITY</text>
+<rect x="260" y="80" width="700" height="640" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.28)" stroke-width="1"/>
+<rect x="272" y="74" width="136" height="12" rx="2" fill="#f5f5f5"/>
+<text x="278" y="83" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.12em">NS APP · 14 POLICIES</text>
+<rect x="990" y="80" width="390" height="640" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.28)" stroke-width="1"/>
+<rect x="1002" y="74" width="124" height="12" rx="2" fill="#f5f5f5"/>
+<text x="1008" y="83" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.12em">NS DB · 5 POLICIES</text>
+<path d="M 218,139 H 282" fill="none" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#a-link)"/>
+<rect x="232.3" y="124" width="35.4" height="12" rx="2" fill="#f5f5f5"/>
+<text x="250" y="133" fill="#2e5aa8" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">80/443</text>
+<path d="M 514,139 H 598" fill="none" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#a-link)"/>
+<rect x="531.0" y="124" width="50.1" height="12" rx="2" fill="#f5f5f5"/>
+<text x="556" y="133" fill="#2e5aa8" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">8080/8000</text>
+<path d="M 480,182 V 301 Q 480,309 488,309 H 598" fill="none" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#a-link)"/>
+<path d="M 700,234 V 278" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<rect x="703.0" y="251" width="64.8" height="12" rx="2" fill="#f5f5f5"/>
+<text x="706" y="260" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">chalice, api</text>
+<path d="M 890,190 H 910 Q 918,190 918,198 V 481 Q 918,489 910,489 H 892" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 890,212 H 898 Q 906,212 906,220 V 391 Q 906,399 898,399 H 892" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 218,630 H 236 Q 244,630 244,622 V 172 Q 244,164 252,164 H 282" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#a-muted)"/>
+<rect x="247.0" y="169" width="25.6" height="12" rx="2" fill="#f5f5f5"/>
+<text x="250" y="178" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9113</text>
+<path d="M 218,656 H 282" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#a-muted)"/>
+<rect x="241.2" y="641" width="25.6" height="12" rx="2" fill="#f5f5f5"/>
+<text x="254" y="650" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">8888</text>
+<path d="M 125,672 V 742 Q 125,750 133,750 H 1014 Q 1022,750 1022,742 V 488 Q 1022,480 1030,480 H 1038" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#a-muted)"/>
+<rect x="537.4" y="744" width="45.2" height="12" rx="2" fill="#f5f5f5"/>
+<text x="560" y="753" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">any port</text>
+<circle cx="960" cy="259" r="2.5" fill="#4f5d75"/>
+<path d="M 960,259 H 1038" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 1010,135 V 383" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+<path d="M 1010,135 H 1038" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 1010,197 H 1038" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 1010,321 H 1038" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<path d="M 1010,383 H 1038" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<rect x="961.0" y="241" width="59.9" height="12" rx="2" fill="#f5f5f5"/>
+<text x="964" y="250" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">app clients</text>
+<path d="M 1115,540 V 500" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<rect x="32" y="110" width="186" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="32" y="110" width="186" height="58" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<text x="42" y="127" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Internet</text>
+<text x="42" y="142" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">any source</text>
+<rect x="32" y="614" width="186" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="32" y="614" width="186" height="58" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<text x="42" y="631" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus</text>
+<text x="42" y="646" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrapes app and db</text>
+<rect x="284" y="110" width="230" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="284" y="110" width="230" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="294" y="127" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-ingress-nginx</text>
+<text x="294" y="142" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">80, 443 ← any</text>
+<text x="294" y="155" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9113 ← ns observability</text>
+<rect x="600" y="110" width="290" height="124" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="110" width="290" height="124" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="610" y="127" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">8 edge policies</text>
+<text x="610" y="142" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-&lt;name&gt; ← ingress-nginx</text>
+<text x="610" y="155" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">frontend :8080   chalice :8000</text>
+<text x="610" y="168" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">api      :8080   http    :8080</text>
+<text x="610" y="181" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">canvases :8080   images  :8080</text>
+<text x="610" y="194" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">otlp     :8080   spot    :8080</text>
+<rect x="600" y="280" width="290" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="280" width="290" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="610" y="297" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-assist</text>
+<text x="610" y="312" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">:9001 ← ingress-nginx, chalice, api</text>
+<rect x="600" y="370" width="290" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="370" width="290" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="610" y="387" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-sourcemapreader</text>
+<text x="610" y="402" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">:9000 ← chalice</text>
+<rect x="600" y="460" width="290" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="460" width="290" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="610" y="477" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-otel-collector</text>
+<text x="610" y="492" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">:4318 ← otlp</text>
+<rect x="284" y="400" width="230" height="86" rx="6" fill="#f5f5f5"/>
+<rect x="284" y="400" width="230" height="86" rx="6" fill="rgba(45,49,66,0.03)" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="294" y="417" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">no own policy</text>
+<text x="294" y="432" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">sink  ender  db  storage</text>
+<text x="294" y="445" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">assets  connector  tasks</text>
+<text x="294" y="458" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in: only the base rule</text>
+<rect x="284" y="600" width="652" height="86" rx="6" fill="#f5f5f5"/>
+<rect x="284" y="600" width="652" height="86" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="294" y="617" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-base + openreplay-egress</text>
+<text x="294" y="632" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">select: every pod of the release</text>
+<text x="294" y="645" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in   :8888 ← chalice (health check), ns observability</text>
+<text x="294" y="658" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">out  any destination, except 169.254.169.254/32 (cloud metadata)</text>
+<rect x="1040" y="110" width="320" height="50" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="110" width="320" height="50" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="1050" y="127" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-postgresql</text>
+<text x="1050" y="142" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">5432 ← app pods in clients.postgresql</text>
+<rect x="1040" y="172" width="320" height="50" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="172" width="320" height="50" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="1050" y="189" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-redis</text>
+<text x="1050" y="204" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">6379 ← app pods in clients.redis</text>
+<rect x="1040" y="234" width="320" height="50" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="234" width="320" height="50" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="1050" y="251" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-clickhouse</text>
+<text x="1050" y="266" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">8123, 9000 ← app pods in clients.clickhouse</text>
+<rect x="1040" y="296" width="320" height="50" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="296" width="320" height="50" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="1050" y="313" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-kafka</text>
+<text x="1050" y="328" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9092 ← app pods in clients.kafka</text>
+<rect x="1040" y="358" width="320" height="50" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="358" width="320" height="50" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="1050" y="375" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-minio</text>
+<text x="1050" y="390" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9000 ← app pods in clients.minio</text>
+<rect x="1040" y="440" width="320" height="58" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="440" width="320" height="58" rx="6" fill="rgba(45,49,66,0.03)" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="1050" y="457" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">each store also allows</text>
+<text x="1050" y="472" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">any pod in ns db, any port</text>
+<text x="1050" y="485" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ns observability, any port</text>
+<rect x="1040" y="540" width="150" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="1040" y="540" width="150" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="1050" y="557" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ns db pods</text>
+<text x="1050" y="572" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">backup cron</text>
+<text x="1050" y="585" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">password hook</text>
+<text x="1050" y="598" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">replication</text>
+<rect x="1210" y="540" width="150" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="1210" y="540" width="150" height="72" rx="6" fill="rgba(45,49,66,0.03)" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="1220" y="557" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">vault</text>
+<text x="1220" y="572" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">no policy</text>
+<text x="1220" y="585" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">selects it</text>
+<text x="1220" y="598" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">(out of scope)</text>
+<text x="20" y="794" fill="#4f5d75" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.1em">LEGEND</text>
+<rect x="90" y="784" width="18" height="12" rx="3" fill="#ffffff" stroke="#2d3142"/>
+<text x="114" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Policy</text>
+<rect x="170.4" y="784" width="18" height="12" rx="3" fill="rgba(45,49,66,0.05)" stroke="#4f5d75"/>
+<text x="194.4" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Store policy</text>
+<rect x="283.20000000000005" y="784" width="18" height="12" rx="3" fill="rgba(45,49,66,0.03)" stroke="#5a6580" stroke-dasharray="4,3"/>
+<text x="307.20000000000005" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Not selected / rule note</text>
+<rect x="460.80000000000007" y="784" width="18" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-dasharray="4,3"/>
+<text x="484.80000000000007" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Job / CronJob</text>
+<rect x="579.0000000000001" y="784" width="18" height="12" rx="3" fill="rgba(79,93,117,0.10)" stroke="#5a6580"/>
+<text x="603.0000000000001" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Outside source</text>
+<path d="M 702.6000000000001,790 H 726.6000000000001" fill="none" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#a-link)"/>
+<text x="732.6000000000001" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge flow</text>
+<path d="M 799.2000000000002,790 H 823.2000000000002" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-muted)"/>
+<text x="829.2000000000002" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in-cluster flow</text>
+<path d="M 928.2000000000002,790 H 952.2000000000002" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#a-muted)"/>
+<text x="958.2000000000002" y="794" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">metrics scrape</text>
+<text x="20" y="816" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Each arrow is an allowed flow. The cluster drops all other ingress to the selected pods. clients.&lt;store&gt; lists are in the databases chart values.</text>
+<text x="20" y="832" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A new pod has no network for less than 1 s (kube-router). Expect 1 or 2 restarts of a new pod. The db Jobs wait for their store in an init container.</text>
+</svg>
+</div>
+</div>
+</body>
+</html>
