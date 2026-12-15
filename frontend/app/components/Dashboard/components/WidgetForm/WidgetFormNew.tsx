@@ -101,10 +101,12 @@ const getExcludedCategories = (metricType: string): string[] => {
 function WidgetFormNew({
   layout,
   autoOpen,
+  lede,
 }: {
   layout: string;
   /** the first series opens its picker as it mounts */
   autoOpen?: boolean;
+  lede?: string;
 }) {
   const { metricStore } = useStore();
   const metric: any = metricStore.instance;
@@ -117,6 +119,7 @@ function WidgetFormNew({
     <PredefinedMessage />
   ) : (
     <div className="m-cardp__definition">
+      {lede ? <p className="m-cardp__lede">{lede}</p> : null}
       <AdditionalFilters />
       {/* a journey's session filters are the last row of its sentence */}
       {metric.metricType !== USER_PATH && (

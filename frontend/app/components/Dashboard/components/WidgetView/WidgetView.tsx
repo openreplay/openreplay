@@ -60,6 +60,7 @@ import { useHistory, useLeaveGuard, useLocation } from 'App/routing';
 import { mobileScreen } from 'App/utils/isMobile';
 import AlertFormModal from 'Components/Alerts/AlertFormModal/AlertFormModal';
 import { CARD_LIST, type CardType } from 'Components/Dashboard/cardPresets';
+import { tabItems } from 'Components/Dashboard/components/AddCardSection/AddCardSection';
 import { getBreakdownDisplayName } from 'Components/Dashboard/components/BreakdownFilter/breakdownDimensions';
 import WidgetFormNew, {
   checkIsSingleSeries,
@@ -124,7 +125,7 @@ function WidgetView({
   const phone = useViewport() === 'phone';
   const [layout, setLayoutState] = useState<Layout>(readLayout);
   // on top, the definition folds to one row
-  const [unfolded, setUnfolded] = useState(false);
+  const [unfolded, setUnfolded] = useState(!metricId || metricId === 'create');
   const [asking, setAsking] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -407,6 +408,12 @@ function WidgetView({
   const KindIcon = cardIcon(widget.metricType, widget.metricOf);
   const kindLabel = cardTypeLabel(t, widget.metricType, widget.metricOf);
   const exists = widget.exists();
+  // a new card says what it is in the picker's line for its kind
+  const lede = exists
+    ? undefined
+    : Object.values(tabItems(t))
+        .flat()
+        .find((i) => i.type === widget.category)?.description;
   const showsSessions =
     widget.metricOf !== FilterKey.SESSIONS &&
     widget.metricOf !== FilterKey.ERRORS &&
@@ -719,6 +726,7 @@ function WidgetView({
                 <WidgetFormNew
                   layout={LEGACY_LAYOUT[layout]}
                   autoOpen={asking}
+                  lede={lede}
                 />
               )}
             </PagePanel>
