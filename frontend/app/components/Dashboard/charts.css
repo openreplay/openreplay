@@ -1511,6 +1511,7 @@ button.m-fn__drop:focus-visible {
   stroke-width: 1;
 }
 .m-ret__line {
+  position: relative;
   min-width: 0;
 }
 .m-ret__line svg,
@@ -1558,6 +1559,7 @@ button.m-fn__drop:focus-visible {
   transition: r var(--m-duration-fast) ease;
 }
 .m-ret__pt:hover circle,
+.m-ret__pt.is-hot circle,
 .m-ret__pt:focus-visible circle {
   r: 5.5px;
 }
@@ -1565,10 +1567,51 @@ button.m-fn__drop:focus-visible {
   r: 5.5px;
   fill: var(--m-chart-1);
 }
-.m-ret__pt:hover rect,
-.m-ret__pt.is-selected rect {
-  fill: var(--m-surface-hover);
-  fill-opacity: 0.6;
+.m-ret__guide {
+  stroke: var(--m-border-default);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.m-ret__tip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(12px, -50%);
+  min-width: 9.5rem;
+  padding: 6px 10px;
+  border: 1px solid var(--m-border-default);
+  border-radius: var(--m-radius-control);
+  background: var(--m-surface-raised);
+  box-shadow: var(--m-shadow-popover);
+  font-size: var(--m-text-xs);
+  color: var(--m-content-primary);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.m-ret__tip.is-left {
+  transform: translate(calc(-100% - 12px), -50%);
+}
+.m-ret__tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 4px;
+}
+.m-ret__tip-row span {
+  display: inline-flex;
+  align-items: center;
+}
+.m-ret__tip-row i {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--m-chart-1);
+}
+.m-ret__tip-row b {
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 .m-ret.is-inert .m-ret__pt {
   cursor: default;

@@ -1,6 +1,7 @@
+import { LINE_SMOOTH, smoothLine } from '@/ui/data/line-smooth';
 import type { TFunction } from 'i18next';
 import { observer } from 'mobx-react-lite';
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import 'App/components/Dashboard/charts.css';
@@ -158,6 +159,7 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
+  const [hot, setHot] = useState<number | null>(null);
   const cohort = retention.first!;
   // days after each user's own first visit: not dates, so no weekend
   const span = Math.max(cohort.back.length - 1, 1);
@@ -172,10 +174,12 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
   const known = cohort.back
     .map((_, d) => ({ v: cohort.share(d), d }))
     .filter((p): p is { v: number; d: number } => p.v != null);
-  const path = known
-    .map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)} ${y(p.v).toFixed(1)}`)
-    .join(' ');
+  const path = smoothLine(
+    known.map((p) => [x(p.d), y(p.v)] as const),
+    LINE_SMOOTH,
+  );
   const last = known[known.length - 1];
+  const tip = known.find((p) => p.d === hot);
   // every label while there is room for it, every other one when not
   const every = stepX >= 46 ? 1 : 2;
   return (
@@ -223,6 +227,15 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
               </g>
             ) : null,
           )}
+          {tip ? (
+            <line
+              x1={x(tip.d)}
+              x2={x(tip.d)}
+              y1={T}
+              y2={H - B}
+              className="m-ret__guide"
+            />
+          ) : null}
           <path
             d={`${path} L ${x(last.d)} ${y(0)} L ${x(0)} ${y(0)} Z`}
             className="m-ret__wash"
@@ -235,19 +248,17 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
             return (
               <g
                 key={p.d}
-                className={`m-ret__pt${on ? ' is-selected' : ''}`}
+                className={`m-ret__pt${on ? ' is-selected' : ''}${hot === p.d ? ' is-hot' : ''}`}
+                onMouseEnter={() => setHot(p.d)}
+                onMouseLeave={() => setHot((h) => (h === p.d ? null : h))}
+                onFocus={() => setHot(p.d)}
+                onBlur={() => setHot((h) => (h === p.d ? null : h))}
                 role={onDrill ? 'button' : undefined}
                 tabIndex={onDrill ? 0 : undefined}
                 aria-label={`${datum.label}: ${p.v.toFixed(0)}%`}
                 onClick={drill}
                 onKeyDown={activate(drill)}
               >
-                <title>
-                  {t('Day {{n}}: {{pct}}% back', {
-                    n: p.d,
-                    pct: p.v.toFixed(1),
-                  })}
-                </title>
                 <rect
                   x={x(p.d) - stepX / 2}
                   y={T}
@@ -271,6 +282,22 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
             );
           })}
         </svg>
+      ) : null}
+      {W > 0 && tip ? (
+        <div
+          className={`m-ret__tip${x(tip.d) > W / 2 ? ' is-left' : ''}`}
+          role="status"
+          style={{ left: x(tip.d), top: Math.max(T, y(tip.v)) }}
+        >
+          <div>{t('Day {{n}}', { n: tip.d })}</div>
+          <div className="m-ret__tip-row">
+            <span>
+              <i aria-hidden="true" />
+              {t('Users back')}
+            </span>
+            <b>{tip.v.toFixed(1)}%</b>
+          </div>
+        </div>
       ) : null}
     </div>
   );
