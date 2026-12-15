@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -433,7 +434,18 @@ class ScreenshotManager {
   /// Packs the buffered frames into the `.frames` container and hands them to
   /// the collector. Layout is `[u64 LE ts][u32 LE size][jpeg]` repeated, gzipped
   /// - see backend/pkg/images/api/handlers.go.
-  Future<void> sendFrames() async {
+  ///
+  /// Calls run one after another, so `await sendFrames()` also waits for a
+  /// batch an earlier call is still packing (pause() and the logout restart
+  /// rely on that), and batches reach the collector in order. An error is
+  /// logged and does not hold up the calls after it.
+  Future<void> sendFrames() => _sending = _sending
+      .then((_) => _sendFrames())
+      .catchError((Object e) => DebugUtils.error('could not send frames: $e'));
+
+  Future<void> _sending = Future<void>.value();
+
+  Future<void> _sendFrames() async {
     // A cold start only buffers; the flush timer must not drain the rolling
     // window that triggerRecording exists to ship.
     if (bufferingMode) return;
@@ -446,6 +458,7 @@ class ScreenshotManager {
 
     final batch = List.of(_frames);
     _frames.clear();
+    final generation = _generation;
 
     final name = '$sessionId-$_lastTs.gz';
     final w = MessageWriter();
@@ -458,7 +471,9 @@ class ScreenshotManager {
     }
 
     try {
-      final archive = Uint8List.fromList(gzip.encode(w.takeBytes()));
+      final archive = await _gzipInBackground(w.takeBytes());
+      // stop() discards what the ended session still holds.
+      if (generation != _generation) return;
       DebugUtils.log('packed ${batch.length} frames -> ${archive.length} '
           'bytes as $name');
       await MessageCollector.shared.sendImagesBatch(archive, name);
@@ -466,6 +481,13 @@ class ScreenshotManager {
       DebugUtils.error('could not pack frames: $e');
     }
   }
+
+  /// A batch is a few hundred KB of JPEG, and gzip over that takes several
+  /// milliseconds even on a fast CPU: on the UI isolate, a dropped frame or
+  /// two on every flush. Static, so the closure sent to the isolate
+  /// captures [raw] and nothing else.
+  static Future<Uint8List> _gzipInBackground(Uint8List raw) =>
+      Isolate.run(() => Uint8List.fromList(gzip.encode(raw)));
 
   // MARK: - cold start buffering
 

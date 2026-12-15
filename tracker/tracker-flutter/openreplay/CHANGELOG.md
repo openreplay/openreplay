@@ -1,3 +1,9 @@
+## Unreleased
+
+- Frame batches are now gzipped on a background isolate. On the UI isolate
+  this took several milliseconds every few seconds while the screen was
+  changing, enough to drop a frame.
+
 ## 1.2.0
 
 - New `OROptions.maskAllText` (default `false`). Covers all text on screen
