@@ -1,9 +1,6 @@
 package tasks
 
-import (
-	"openreplay/backend/pkg/assist"
-	"openreplay/backend/pkg/scheduler"
-)
+import "openreplay/backend/pkg/scheduler"
 
 // eeJobs lists the crons that exist only in the enterprise edition. This file replaces
 // backend/internal/tasks/ee.go in EE builds (backend/build.sh copies ee/backend/* over
@@ -14,10 +11,7 @@ import (
 // The scheduler then gives it the overlap guard, per-run timeout, metrics, health entry
 // and the CRON_SCHEDULES / CRON_DISABLED overrides by name, exactly like "alerts".
 // Never import an EE-only package from a file that also exists in backend/.
-func eeJobs(d eeDeps) ([]scheduler.Job, error) {
-	jobs := []scheduler.Job{
-		// Replaces ee/api/crons/ee_crons.assist_events_aggregates_cron.
-		assist.NewAggregatesJob(d.log, d.pg),
-	}
+func eeJobs(_ eeDeps) ([]scheduler.Job, error) {
+	jobs := []scheduler.Job{}
 	return jobs, nil
 }

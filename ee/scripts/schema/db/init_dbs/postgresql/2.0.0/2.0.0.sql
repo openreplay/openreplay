@@ -87,6 +87,10 @@ SET permissions = (SELECT array_agg(distinct e) FROM unnest(permissions || '{AUD
 WHERE NOT permissions @> '{AUDITS}'
   AND NOT service_role;
 
+DROP TABLE IF EXISTS public.assist_events;
+DROP TABLE IF EXISTS public.assist_events_aggregates;
+DROP TABLE IF EXISTS public.assist_events_aggregates_logs;
+
 COMMIT;
 
 \elif :is_next

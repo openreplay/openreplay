@@ -6,7 +6,6 @@ import TagWatchService from 'App/services/TagWatchService';
 
 import AlertsService from './AlertsService';
 import AnalyticsService from './AnalyticsService';
-import AssistStatsService from './AssistStatsService';
 import AuditService from './AuditService';
 import ConfigService from './ConfigService';
 import CustomFieldService from './CustomFieldService';
@@ -41,7 +40,6 @@ export const alertsService = new AlertsService();
 export const webhookService = new WebhookService();
 
 export const healthService = new HealthService();
-export const assistStatsService = new AssistStatsService();
 export const tagWatchService = new TagWatchService();
 export const aiService = new AiService();
 export const spotService = new SpotService();

@@ -11,11 +11,6 @@ const {
     agentMaySend,
 } = require("./assistHelper");
 const {
-    startAssist,
-    endAssist,
-    handleEvent
-} = require("./stats");
-const {
     getServer
 } = require('../utils/wsServer');
 const {
@@ -154,9 +149,6 @@ async function onConnect(socket) {
                 logger.debug(`invalid agentInfo, peerId: ${socket.handshake.query.peerId}, err: ${e.message}`);
                 return socket.disconnect();
             }
-            socket.handshake.query.agentID = socket.handshake.query.agentInfo?.id;
-            // Stats
-            startAssist(socket, socket.handshake.query.agentID);
         }
         io.to(socket.handshake.query.roomId).emit(EVENTS_DEFINITION.emit.WEBRTC_CONFIG, socket.handshake.query.config);
         socket.to(socket.handshake.query.roomId).emit(EVENTS_DEFINITION.emit.NEW_AGENT, socket.id, { ...socket.handshake.query.agentInfo });
@@ -185,8 +177,6 @@ async function onDisconnect(socket) {
 
     if (socket.handshake.query.identity === IDENTITIES.agent) {
         socket.to(socket.handshake.query.roomId).emit(EVENTS_DEFINITION.emit.AGENT_DISCONNECT, socket.id);
-        // Stats
-        endAssist(socket, socket.handshake.query.agentID);
     }
     logger.debug("checking for number of connected agents and sessions");
     const io = getServer();
@@ -265,8 +255,6 @@ async function onAny(socket, eventName, ...args) {
             logger.debug(`${socket.id} has no call permission, dropping event:${eventName}`);
             return;
         }
-        // Stats
-        handleEvent(eventName, socket, args[0]);
         logger.debug(`received event:${eventName}, from:${socket.handshake.query.identity}, sending message to session of room:${socket.handshake.query.roomId}`);
         const io = getServer();
         let socketId = await findSessionSocketId(io, socket.handshake.query.roomId, args[0]?.meta?.tabId);
