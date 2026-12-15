@@ -3464,9 +3464,10 @@
   "Back to the tags": "Назад до тегів",
   "Elements someone tagged, on the pages this session was on": "Елементи з тегами на сторінках, які були в цій сесії",
   "{{n}} days at most": "{{n}} days at most",
-  "Users back": "Users back",
+  "Users back": "Користувачі, що повернулися",
   "Add {{name}}": "Додати {{name}}",
   "Show every type": "Показати всі типи",
   "{{n}} features here": "Функцій тут: {{n}}",
-  "Reset zoom": "Скинути масштаб"
+  "Reset zoom": "Скинути масштаб",
+  "Day {{n}}": "День {{n}}"
 }

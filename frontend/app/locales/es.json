@@ -3387,9 +3387,10 @@
   "Back to the tags": "Volver a las etiquetas",
   "Elements someone tagged, on the pages this session was on": "Elementos que alguien etiquetó, en las páginas que visitó esta sesión",
   "{{n}} days at most": "{{n}} days at most",
-  "Users back": "Users back",
+  "Users back": "Usuarios que vuelven",
   "Add {{name}}": "Añadir {{name}}",
   "Show every type": "Mostrar todos los tipos",
   "{{n}} features here": "{{n}} funciones aquí",
-  "Reset zoom": "Restablecer zoom"
+  "Reset zoom": "Restablecer zoom",
+  "Day {{n}}": "Día {{n}}"
 }

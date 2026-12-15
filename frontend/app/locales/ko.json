@@ -3240,9 +3240,10 @@
   "Back to the tags": "태그 목록으로 돌아가기",
   "Elements someone tagged, on the pages this session was on": "이 세션에서 방문한 페이지에 누군가 태그한 요소",
   "{{n}} days at most": "{{n}} days at most",
-  "Users back": "Users back",
+  "Users back": "재방문 사용자",
   "Add {{name}}": "{{name}} 추가",
   "Show every type": "모든 유형 표시",
   "{{n}} features here": "여기에 기능 {{n}}개",
-  "Reset zoom": "확대/축소 초기화"
+  "Reset zoom": "확대/축소 초기화",
+  "Day {{n}}": "{{n}}일차"
 }
