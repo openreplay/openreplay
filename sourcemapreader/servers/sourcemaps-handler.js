@@ -10,7 +10,7 @@ const net = require('net');
 
 const FETCH_TIMEOUT_MS = parseInt(process.env.SOURCEMAP_FETCH_TIMEOUT_MS) || 15000;
 // FETCH_TIMEOUT_MS only limits the idle time of the connection, a slow server could keep a download open for hours:
-// this one limits the whole download.
+// this one limits the whole download, from an URL or from the storage (S3, Azure).
 const FETCH_TOTAL_TIMEOUT_MS = parseInt(process.env.SOURCEMAP_FETCH_TOTAL_TIMEOUT_MS) || 30000;
 const MAX_SOURCEMAP_SIZE_BYTES = (parseInt(process.env.SOURCEMAP_MAX_SIZE_MB) || 100) * 1024 * 1024;
 // The mappings are parsed into WebAssembly memory, which takes several times their size and never shrinks,
@@ -209,6 +209,10 @@ function parseSourcemap(sourcemap, event, options, resolve, reject) {
 
 // signal: aborted by the server when the caller is gone, the download is then dropped
 module.exports.sourcemapReader = async (event, signal) => {
+    // one signal for the 3 sources (URL, S3, Azure): aborted when the caller is gone or when the download takes too long
+    const fetchSignals = [AbortSignal.timeout(FETCH_TOTAL_TIMEOUT_MS)];
+    if (signal) fetchSignals.push(signal);
+    const fetchSignal = AbortSignal.any(fetchSignals);
     if (event.isURL) {
         let parsedURL;
         try {
@@ -233,12 +237,10 @@ module.exports.sourcemapReader = async (event, signal) => {
         };
         return new Promise(function (resolve, reject) {
             const getObjectStart = Date.now();
-            const signals = [AbortSignal.timeout(FETCH_TOTAL_TIMEOUT_MS)];
-            if (signal) signals.push(signal);
             const request = client.get(options.URL, {
                 lookup: safeLookup,
                 timeout: FETCH_TIMEOUT_MS,
-                signal: AbortSignal.any(signals)
+                signal: fetchSignal
             }, (response) => {
                 const {statusCode} = response;
                 const contentType = response.headers['content-type'];
@@ -320,10 +322,11 @@ module.exports.sourcemapReader = async (event, signal) => {
                 try {
                     // Init ABS client and get account info to check connection
                     let client = new BlobServiceClient(url, new StorageSharedKeyCredential(name, key));
-                    await client.getAccountInfo();
+                    await client.getAccountInfo({abortSignal: fetchSignal});
                     let containerClient = client.getContainerClient(event.bucket);
                     const getObjectStart = Date.now();
-                    const response = await containerClient.getBlobClient(event.key).downloadToBuffer();
+                    const response = await containerClient.getBlobClient(event.key)
+                        .downloadToBuffer(undefined, undefined, {abortSignal: fetchSignal});
                     const getObjectEnd = Date.now();
 
                     let options = {
@@ -385,7 +388,7 @@ module.exports.sourcemapReader = async (event, signal) => {
             return new Promise(async function (resolve, reject) {
                 const getObjectStart = Date.now();
                 try {
-                    const data = await s3.send(new GetObjectCommand(options));
+                    const data = await s3.send(new GetObjectCommand(options), {abortSignal: fetchSignal});
                     const getObjectEnd = Date.now();
                     options.fileSize = (data.ContentLength / 1024) / 1024;
                     options.fileSizeUnit = 'Mb';
@@ -394,7 +397,18 @@ module.exports.sourcemapReader = async (event, signal) => {
                     if (options.fileSize >= 3) {
                         console.log("[SR] large file:" + JSON.stringify(options));
                     }
-                    let sourcemap = await data.Body.transformToString();
+                    // the signal given to send() stops covering the request once the headers are received:
+                    // the body is destroyed on abort, otherwise a stalled download would keep its slot
+                    const abortBody = () => data.Body.destroy(
+                        fetchSignal.reason instanceof Error ? fetchSignal.reason : new Error('Sourcemap download aborted'));
+                    let sourcemap;
+                    if (fetchSignal.aborted) abortBody();
+                    fetchSignal.addEventListener('abort', abortBody, {once: true});
+                    try {
+                        sourcemap = await data.Body.transformToString();
+                    } finally {
+                        fetchSignal.removeEventListener('abort', abortBody);
+                    }
                     return parseSourcemap(sourcemap, event, options, resolve, reject);
                 } catch (err) {
                     console.error("[SR] Get S3 object failed");
