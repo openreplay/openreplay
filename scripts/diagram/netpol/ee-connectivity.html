@@ -14,7 +14,7 @@
 <h1>OpenReplay EE: who talks to whom</h1>
 <p class="note">Each store has its own coloured lane on the right of ns app. Follow a service line to the right: a dot on a lane means it connects to that store, a hop means it only passes by. Put the mouse on a box to highlight its connections.</p>
 <div class="scroll">
-<svg viewBox="0 0 1480 1220" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d"><title id="t">OpenReplay EE connectivity</title><desc id="d">Namespaces app, db, observability, kube-system and the internet. Each store has its own coloured lane. A dot where a service line meets a lane means the service connects to that store. A hop means the line passes with no connection.</desc>
+<svg viewBox="0 0 1480 1320" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d"><title id="t">OpenReplay EE connectivity</title><desc id="d">Namespaces app, db, observability, kube-system and the internet. Each store has its own coloured lane. A dot where a service line meets a lane means the service connects to that store. A hop means the line passes with no connection.</desc>
 <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="a-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="a-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
@@ -567,39 +567,64 @@
 <text x="140.0" y="1184" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: drawing convention, no code</text>
 </g>
 <g data-term="clients.&lt;store&gt;" data-ref="scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)">
-<text x="740.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clients.&lt;store&gt;</text>
-<text x="860.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The app pods that the policy of that store allows, one list for each store.</text>
-<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
+<text x="20.0" y="1202" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clients.&lt;store&gt;</text>
+<text x="140.0" y="1202" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The app pods that the policy of that store allows, one list for each store.</text>
+<text x="140.0" y="1214" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
 </g>
 <g data-term="IMDS" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75">
-<text x="740.0" y="1022" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
-<text x="860.0" y="1022" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
-<text x="860.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
+<text x="20.0" y="1232" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
+<text x="140.0" y="1232" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
+<text x="140.0" y="1244" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
 </g>
 <g data-term="edge" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13">
-<text x="740.0" y="1052" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
-<text x="860.0" y="1052" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
-<text x="860.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
+<text x="20.0" y="1262" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
+<text x="140.0" y="1262" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
+<text x="140.0" y="1274" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
 </g>
 <g data-term="hook" data-ref="scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
-<text x="740.0" y="1082" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
-<text x="860.0" y="1082" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
-<text x="860.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
+<text x="740.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
+<text x="860.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
+<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
 </g>
 <g data-term="KRaft" data-ref="scripts/helmcharts/databases/charts/kafka/values.yaml:39">
-<text x="740.0" y="1112" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">KRaft</text>
-<text x="860.0" y="1112" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Kafka mode with no ZooKeeper. The controllers talk on listener INTERNAL :9093.</text>
-<text x="860.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/charts/kafka/values.yaml:39</text>
+<text x="740.0" y="1022" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">KRaft</text>
+<text x="860.0" y="1022" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Kafka mode with no ZooKeeper. The controllers talk on listener INTERNAL :9093.</text>
+<text x="860.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/charts/kafka/values.yaml:39</text>
 </g>
 <g data-term="scrape" data-ref="prometheus.io/docs/concepts/jobs_instances">
-<text x="740.0" y="1142" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
-<text x="860.0" y="1142" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus reads a metrics port at fixed intervals.</text>
-<text x="860.0" y="1154" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: prometheus.io/docs/concepts/jobs_instances</text>
+<text x="740.0" y="1052" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
+<text x="860.0" y="1052" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus reads a metrics port at fixed intervals.</text>
+<text x="860.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: prometheus.io/docs/concepts/jobs_instances</text>
 </g>
 <g data-term="HC" data-ref="ee/api/chalicelib/core/health.py:21">
-<text x="740.0" y="1172" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">HC</text>
-<text x="860.0" y="1172" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Health check: chalice calls :8888 (/metrics or /health) on this pod for /api/healthz.</text>
-<text x="860.0" y="1184" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: ee/api/chalicelib/core/health.py:21</text>
+<text x="740.0" y="1082" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">HC</text>
+<text x="860.0" y="1082" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Health check: chalice calls :8888 (/metrics or /health) on this pod for /api/healthz.</text>
+<text x="860.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: ee/api/chalicelib/core/health.py:21</text>
+</g>
+<g data-term="NS" data-ref="kubernetes.io/docs/concepts/overview/working-with-objects/namespaces">
+<text x="740.0" y="1112" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">NS</text>
+<text x="860.0" y="1112" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Kubernetes namespace. Each NS box holds the pods of one namespace.</text>
+<text x="860.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: kubernetes.io/docs/concepts/overview/working-with-objects/namespaces</text>
+</g>
+<g data-term="PG" data-ref="scripts/helmcharts/databases/values.yaml:106 (postgresql)">
+<text x="740.0" y="1142" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">PG</text>
+<text x="860.0" y="1142" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">PostgreSQL, the main database for users, projects and metadata.</text>
+<text x="860.0" y="1154" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:106 (postgresql)</text>
+</g>
+<g data-term="CH" data-ref="scripts/helmcharts/databases/values.yaml:230 (clickhouse)">
+<text x="740.0" y="1172" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">CH</text>
+<text x="860.0" y="1172" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ClickHouse, the analytics database for events, sessions and logs.</text>
+<text x="860.0" y="1184" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:230 (clickhouse)</text>
+</g>
+<g data-term="LB" data-ref="scripts/helmcharts/openreplay/charts/ingress-nginx/values.yaml:470 (type: LoadBalancer)">
+<text x="740.0" y="1202" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">LB</text>
+<text x="860.0" y="1202" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The cloud load balancer in front of ingress-nginx. It is the public entry point.</text>
+<text x="860.0" y="1214" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/charts/ingress-nginx/values.yaml:470 (type: LoadBalancer)</text>
+</g>
+<g data-term="EE" data-ref="scripts/helmcharts/vars.yaml:174 (global.enterpriseEditionLicense), ee/">
+<text x="740.0" y="1232" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">EE</text>
+<text x="860.0" y="1232" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Enterprise Edition. It adds pods and calls, for example the chalice health checks.</text>
+<text x="860.0" y="1244" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/vars.yaml:174 (global.enterpriseEditionLicense), ee/</text>
 </g>
 </g>
 </svg>

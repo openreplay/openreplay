@@ -14,7 +14,7 @@
 <h1>OpenReplay EE: NetworkPolicy set</h1>
 <p class="note">What the policies allow when networkPolicy.enabled is true in the openreplay and databases charts. Ingress is closed by default for every selected pod. Egress is open, except the cloud metadata IP. Put the mouse on a box to highlight its connections.</p>
 <div class="scroll">
-<svg viewBox="0 0 1400 1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d"><title id="t">OpenReplay EE NetworkPolicy set</title><desc id="d">Fourteen policies in ns app and five in ns db. Each arrow is a flow that a policy allows. The cluster drops all other ingress to the selected pods.</desc>
+<svg viewBox="0 0 1400 1044" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d"><title id="t">OpenReplay EE NetworkPolicy set</title><desc id="d">Fourteen policies in ns app and five in ns db. Each arrow is a flow that a policy allows. The cluster drops all other ingress to the selected pods.</desc>
 <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="a-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="a-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
@@ -235,19 +235,29 @@
 <text x="140.0" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
 </g>
 <g data-term="IMDS" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75">
-<text x="700.0" y="896" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
-<text x="820.0" y="896" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
-<text x="820.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
+<text x="20.0" y="986" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
+<text x="140.0" y="986" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
+<text x="140.0" y="998" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
 </g>
 <g data-term="hook" data-ref="scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
-<text x="700.0" y="926" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
-<text x="820.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
-<text x="820.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
+<text x="700.0" y="896" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
+<text x="820.0" y="896" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
+<text x="820.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
 </g>
 <g data-term="scrape" data-ref="prometheus.io/docs/concepts/jobs_instances">
-<text x="700.0" y="956" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
-<text x="820.0" y="956" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus reads a metrics port at fixed intervals.</text>
-<text x="820.0" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: prometheus.io/docs/concepts/jobs_instances</text>
+<text x="700.0" y="926" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
+<text x="820.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus reads a metrics port at fixed intervals.</text>
+<text x="820.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: prometheus.io/docs/concepts/jobs_instances</text>
+</g>
+<g data-term="NS" data-ref="kubernetes.io/docs/concepts/overview/working-with-objects/namespaces">
+<text x="700.0" y="956" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">NS</text>
+<text x="820.0" y="956" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Kubernetes namespace. Each NS box holds the pods of one namespace.</text>
+<text x="820.0" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: kubernetes.io/docs/concepts/overview/working-with-objects/namespaces</text>
+</g>
+<g data-term="EE" data-ref="scripts/helmcharts/vars.yaml:174 (global.enterpriseEditionLicense), ee/">
+<text x="700.0" y="986" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">EE</text>
+<text x="820.0" y="986" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Enterprise Edition. It adds pods and calls, for example the chalice health checks.</text>
+<text x="820.0" y="998" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/vars.yaml:174 (global.enterpriseEditionLicense), ee/</text>
 </g>
 </g>
 </svg>

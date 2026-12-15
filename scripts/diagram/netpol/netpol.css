@@ -9,7 +9,7 @@ svg { width: 100%; min-width: 1480px; display: block; }
 /* Hover highlight (netpol.js). With no JS, nothing is dimmed. */
 [data-node], [data-from] { transition: opacity 0.15s; }
 [data-node] { cursor: pointer; outline: none; }
-.dim { opacity: 0.12; }
+.dim { opacity: 0.3; }
 path.hl, line.hl { stroke-width: 2.2; }
 .src > rect:nth-of-type(2) { stroke: #bf4520; stroke-width: 2; }
 @media print { .dim { opacity: 1; } }
