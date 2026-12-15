@@ -253,4 +253,3 @@ networkPolicy:
     kafka: [api, assets, canvases, chalice, connector, db, ender, http, images, sink, spot, storage, databases-migrate]
     # ingress-nginx: pods reach minio through the public domain (hairpin).
     minio: [ingress-nginx, sourcemapreader, databases-migrate]
-    vault: [databases-migrate]

@@ -125,12 +125,18 @@ CALLERS='[ .pods[] | select(.ns == "app" and .text != null) ] as $srcs
 | if length == 0 then "FAIL: no config callers found" else .[] end'
 
 # Every listening pod is isolated: some ingress policy selects it.
-# Exceptions: efs-cleaner and clickhouse-backup listen on nothing; the vault
-# injector is an admission webhook that the API server calls.
+# Exceptions: efs-cleaner and clickhouse-backup listen on nothing; vault is
+# not in scope (see NO_VAULT).
 ISOLATED='. as $root | .pods[] | select(.ns != "" and .ns != "default" and .ns != "observability")
-| select(.name | IN("efs-cleaner", "clickhouse-backup", "databases-vault-agent-injector") | not)
+| select(.name | IN("efs-cleaner", "clickhouse-backup", "databases-vault", "databases-vault-agent-injector") | not)
 | . as $x
 | if ($root | selected($x; "Ingress") | length) > 0 then "PASS: \(.name) isolated" else "FAIL: \(.name) not selected by any ingress policy" end'
+
+# Vault is not in scope: no policy selects a vault pod, also with vault.enabled.
+NO_VAULT='. as $root | [ .pods[] | select(.name | startswith("databases-vault")) ] as $v
+| if ($v | length) == 0 then "FAIL: no vault pod rendered" else $v[] | . as $x
+  | if ($root | selected($x; "Ingress") | length) == 0 then "PASS: no policy selects \(.name)"
+    else "FAIL: a policy selects \(.name)" end end'
 
 # No dead policy: each policy selects at least one pod of its namespace.
 LIVE='. as $root | .pols[] | . as $p
@@ -169,6 +175,7 @@ B="$TMP/ee-on.json"
 if render "$B" "${EE[@]}" "${ON[@]}"; then
   report "$CALLERS"
   report "$ISOLATED"
+  report "$NO_VAULT"
   report "$LIVE"
   report "$ONE_TYPE"
   report "$METRICS"
@@ -195,16 +202,15 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
   deny frontend-openreplay chalice-openreplay 8000
   deny api-openreplay minio 9000
   for t in postgresql:5432 redis-master:6379 kafka:9092 databases-clickhouse:9000 \
-    minio:9000 databases-vault:8200 api-openreplay:8080 assist-openreplay:9001 \
+    minio:9000 api-openreplay:8080 assist-openreplay:9001 \
     sourcemapreader-openreplay:9000 sink-openreplay:8888; do
     deny stranger "${t%:*}" "${t#*:}"
   done
-  # Inside ns db: replication, backup and vault storage.
+  # Inside ns db: replication and backup.
   allow clickhouse-backup databases-clickhouse 7171
-  allow databases-vault postgresql 5432
   allow kafka kafka 9093
   # Migration Job (pre-upgrade hook) reaches every store it migrates.
-  for t in postgresql:5432 databases-clickhouse:9000 kafka:9092 minio:9000 databases-vault:8200; do
+  for t in postgresql:5432 databases-clickhouse:9000 kafka:9092 minio:9000; do
     allow databases-migrate "${t%:*}" "${t#*:}"
   done
 else fail "EE render (policies on) failed"; fi
