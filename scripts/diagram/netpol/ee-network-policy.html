@@ -218,31 +218,31 @@
 <line x1="20" y1="852" x2="1380" y2="852" stroke="rgba(45,49,66,0.12)"/>
 <g data-role="terms">
 <text x="20" y="872" fill="#4f5d75" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.1em">TERMS</text>
-<text x="90" y="872" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref paths start at scripts/helmcharts/</text>
-<g data-term="edge" data-ref="openreplay/templates/networkpolicy.yaml:13">
+<text x="90" y="872" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref paths start at the repo root</text>
+<g data-term="edge" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13">
 <text x="20.0" y="896" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
 <text x="140.0" y="896" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
-<text x="140.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:13</text>
+<text x="140.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
 </g>
-<g data-term="base rule" data-ref="openreplay/templates/networkpolicy.yaml:29">
+<g data-term="base rule" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:29">
 <text x="20.0" y="926" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">base rule</text>
 <text x="140.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Policy openreplay-base: each pod accepts only :8888, from chalice and ns observability.</text>
-<text x="140.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:29</text>
+<text x="140.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:29</text>
 </g>
-<g data-term="clients.&lt;store&gt;" data-ref="databases/values.yaml:249 (networkPolicy.clients)">
+<g data-term="clients.&lt;store&gt;" data-ref="scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)">
 <text x="20.0" y="956" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clients.&lt;store&gt;</text>
 <text x="140.0" y="956" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The app pods that the policy of that store allows, one list for each store.</text>
-<text x="140.0" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/values.yaml:249 (networkPolicy.clients)</text>
+<text x="140.0" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
 </g>
-<g data-term="IMDS" data-ref="openreplay/templates/networkpolicy.yaml:75">
+<g data-term="IMDS" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75">
 <text x="700.0" y="896" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
 <text x="820.0" y="896" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
-<text x="820.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:75</text>
+<text x="820.0" y="908" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
 </g>
-<g data-term="hook" data-ref="databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
+<g data-term="hook" data-ref="scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
 <text x="700.0" y="926" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
 <text x="820.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
-<text x="820.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
+<text x="820.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
 </g>
 <g data-term="scrape" data-ref="prometheus.io/docs/concepts/jobs_instances">
 <text x="700.0" y="956" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
