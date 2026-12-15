@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -99,6 +100,21 @@ void main() {
     expect(raw, hasLength(8 + 4 + 3));
     expect(ByteData.sublistView(raw).getUint32(8, Endian.little), 3);
     expect(raw.sublist(12), [1, 2, 3]);
+  });
+
+  testWidgets('awaiting sendFrames() also waits for a batch still packing',
+      (tester) async {
+    await captureOne(tester);
+
+    await tester.runAsync(() async {
+      // The flush timer, say, takes the frame and starts packing it...
+      unawaited(ScreenshotManager.shared.sendFrames());
+      // ...and pause() finds nothing left to pack, but must not return before
+      // that batch is handed over.
+      await ScreenshotManager.shared.sendFrames();
+      expect(transport.images, hasLength(1));
+    });
+    ScreenshotManager.shared.stop();
   });
 
   testWidgets('a batch still being packed when stop() runs is dropped',

@@ -434,7 +434,18 @@ class ScreenshotManager {
   /// Packs the buffered frames into the `.frames` container and hands them to
   /// the collector. Layout is `[u64 LE ts][u32 LE size][jpeg]` repeated, gzipped
   /// - see backend/pkg/images/api/handlers.go.
-  Future<void> sendFrames() async {
+  ///
+  /// Calls run one after another, so `await sendFrames()` also waits for a
+  /// batch an earlier call is still packing (pause() and the logout restart
+  /// rely on that), and batches reach the collector in order. An error is
+  /// logged and does not hold up the calls after it.
+  Future<void> sendFrames() => _sending = _sending
+      .then((_) => _sendFrames())
+      .catchError((Object e) => DebugUtils.error('could not send frames: $e'));
+
+  Future<void> _sending = Future<void>.value();
+
+  Future<void> _sendFrames() async {
     // A cold start only buffers; the flush timer must not drain the rolling
     // window that triggerRecording exists to ship.
     if (bufferingMode) return;
