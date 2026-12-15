@@ -1,8 +1,9 @@
 {{- /*
 NetworkPolicies for the db namespace (OR-4089).
 Each store allows only the app pods in networkPolicy.clients, every pod of
-this namespace (replication, backups, vault storage, password jobs) and the
-monitoring namespace. The cluster drops all other ingress.
+this namespace (replication, backups, password jobs) and the monitoring
+namespace. The cluster drops all other ingress. Vault is not in scope: no
+policy selects it.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
@@ -18,8 +19,6 @@ monitoring namespace. The cluster drops all other ingress.
     "selector" (dict "app.kubernetes.io/name" "kafka" "app.kubernetes.io/instance" $rel))
   (dict "key" "minio" "on" .Values.minio.enabled "ports" (list 9000)
     "selector" (dict "app.kubernetes.io/name" "minio" "app.kubernetes.io/instance" $rel))
-  (dict "key" "vault" "on" .Values.vault.enabled "ports" (list 8200)
-    "selector" (dict "app.kubernetes.io/name" "vault" "app.kubernetes.io/instance" $rel "component" "server"))
 }}
 {{- range $stores }}
 {{- if .on }}
