@@ -6,3 +6,10 @@ h1 { font-size: 1.5rem; font-weight: 500; margin-bottom: 0.4rem; }
 p.note { font-size: 0.75rem; color: #4f5d75; margin-bottom: 1rem; max-width: 1100px; line-height: 1.5; }
 .scroll { overflow-x: auto; }
 svg { width: 100%; min-width: 1480px; display: block; }
+/* Hover highlight (netpol.js). With no JS, nothing is dimmed. */
+[data-node], [data-from] { transition: opacity 0.15s; }
+[data-node] { cursor: pointer; outline: none; }
+.dim { opacity: 0.12; }
+path.hl, line.hl { stroke-width: 2.2; }
+.src > rect:nth-of-type(2) { stroke: #bf4520; stroke-width: 2; }
+@media print { .dim { opacity: 1; } }
