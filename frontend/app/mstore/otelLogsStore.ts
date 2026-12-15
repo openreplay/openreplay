@@ -636,6 +636,8 @@ export default class OtelLogsStore {
   setRules = (rules: Filter[], outside = false) => {
     this.rules = rules;
     this.restCollapsed = outside;
+    // a view with every filter removed is no longer the one applied
+    if (!rules.length) this.viewId = null;
   };
 
   clearRules = () => {

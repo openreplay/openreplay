@@ -1,5 +1,5 @@
 import { type Column, DataTable, type TableSort } from '@/ui/data/table';
-import { type CSSProperties, useMemo, useState } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -12,11 +12,32 @@ import type { Span, Trace } from './traces-model';
 
 export interface SpanTableProps {
   trace: Trace;
+  /** in the order drawn: sorted with `sortSpans` */
   spans: readonly Span[];
   columns: readonly string[];
   hueOf: (s: Span) => string;
   selected: string | null;
   onSelect: (spanId: string) => void;
+  sort: TableSort | null;
+  onSort: (sort: TableSort | null) => void;
+}
+
+/** the spans as the table orders them, so the pane steps the same way */
+export function sortSpans(
+  spans: readonly Span[],
+  sort: TableSort | null,
+  trace: Trace,
+): readonly Span[] {
+  if (!sort) return spans;
+  const kids = childrenOf(trace);
+  const out = [...spans].sort((a, b) => {
+    const x = spanCell(a, sort.key, trace, kids).sort;
+    const y = spanCell(b, sort.key, trace, kids).sort;
+    return typeof x === 'number' && typeof y === 'number'
+      ? x - y
+      : String(x).localeCompare(String(y));
+  });
+  return sort.desc ? out.reverse() : out;
 }
 
 const WIDTH: Record<string, number> = {
@@ -40,21 +61,11 @@ export function SpanTable({
   hueOf,
   selected,
   onSelect,
+  sort,
+  onSort,
 }: SpanTableProps) {
   const { t } = useTranslation();
-  const [sort, setSort] = useState<TableSort | null>(null);
   const kids = useMemo(() => childrenOf(trace), [trace]);
-  const rows = useMemo(() => {
-    if (!sort) return spans;
-    const out = [...spans].sort((a, b) => {
-      const x = spanCell(a, sort.key, trace, kids).sort;
-      const y = spanCell(b, sort.key, trace, kids).sort;
-      return typeof x === 'number' && typeof y === 'number'
-        ? x - y
-        : String(x).localeCompare(String(y));
-    });
-    return sort.desc ? out.reverse() : out;
-  }, [spans, sort, trace, kids]);
 
   const cols: Column<Span>[] = columns.map((key) => {
     const field = SPAN_FIELD_COLUMNS.find((c) => c.key === key);
@@ -133,9 +144,9 @@ export function SpanTable({
       className="m-trc-table m-trc-st"
       rowKey={(s) => s.spanId}
       columns={cols}
-      rows={rows}
+      rows={spans}
       sort={sort}
-      onSort={(key, desc) => setSort(key ? { key, desc } : null)}
+      onSort={(key, desc) => onSort(key ? { key, desc } : null)}
       rowClassName={(s) =>
         `m-trc-row${s.status === 'error' ? ' is-error' : ''}${selected === s.spanId ? ' is-open' : ''}`
       }

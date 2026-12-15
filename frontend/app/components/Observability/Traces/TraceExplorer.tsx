@@ -7,6 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/actions/dropdown-menu';
+import type { TableSort } from '@/ui/data/table';
 import { DisplayShell } from '@/ui/filters/DisplayMenu';
 import { Segmented } from '@/ui/inputs/toggle-group';
 import {
@@ -44,7 +45,7 @@ import { ValueSourceContext } from 'Shared/FilterEditor/data';
 
 import { FlameGraph } from './FlameGraph';
 import { SpanDrawer } from './SpanDrawer';
-import { SpanTable } from './SpanTable';
+import { SpanTable, sortSpans } from './SpanTable';
 import { Waterfall } from './Waterfall';
 import {
   type Baselines,
@@ -441,16 +442,24 @@ export function TraceExplorer({
     [view, columns, setColumns],
   );
 
+  const [tableSort, setTableSort] = useState<TableSort | null>(null);
+  const tableSpans = useMemo(
+    () =>
+      sortSpans(
+        matches ? scope.filter((s) => matches.has(s.spanId)) : scope,
+        tableSort,
+        trace,
+      ),
+    [scope, matches, tableSort, trace],
+  );
+
   // ↑ / ↓ in the pane: the rows as they are drawn
   const order = useMemo(
     () =>
       view === 'waterfall'
         ? rows.map((r) => r.span.spanId)
-        : (matches && view === 'spans'
-            ? scope.filter((s) => matches.has(s.spanId))
-            : scope
-          ).map((s) => s.spanId),
-    [view, rows, scope, matches],
+        : (view === 'spans' ? tableSpans : scope).map((s) => s.spanId),
+    [view, rows, scope, tableSpans],
   );
   const at = order.indexOf(spanId);
 
@@ -722,13 +731,13 @@ export function TraceExplorer({
             {view === 'spans' && (
               <SpanTable
                 trace={trace}
-                spans={
-                  matches ? scope.filter((s) => matches.has(s.spanId)) : scope
-                }
+                spans={tableSpans}
                 columns={tableColumns}
                 hueOf={hues.of}
                 selected={spanId}
                 onSelect={select}
+                sort={tableSort}
+                onSort={setTableSort}
               />
             )}
           </div>

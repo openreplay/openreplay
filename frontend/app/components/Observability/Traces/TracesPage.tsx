@@ -100,6 +100,7 @@ import { type TraceRow, TraceTable } from './TraceTable';
 import {
   FAMILY_SPAN_COLUMNS,
   OPERATION_COLUMNS,
+  RES_FIELD,
   SPAN_FAMILIES,
   type SpanFamily,
   TRACE_VIEW_CATEGORY,
@@ -829,6 +830,19 @@ function TracesPage() {
       { key: 'operation', name: 'span.name', carried: sum(f.spanNames) },
       { key: 'status', name: 'status.code', carried: sum(f.statusCodes) },
       { key: 'kind', name: 'span.kind', carried: sum(f.spanKinds) },
+      // resource keys the page names as fields (Environment, Pod)
+      ...(f.attributeKeys?.resource ?? [])
+        .filter(
+          (a) =>
+            RES_FIELD[a.key] &&
+            RES_FIELD[a.key] !== 'service' &&
+            (RES_FIELD[a.key] !== 'env' || a.key === store.envKey),
+        )
+        .map((a) => ({
+          key: RES_FIELD[a.key]!,
+          name: a.key,
+          carried: Math.min(total, a.count),
+        })),
       ...store.attributeKeys.map((a) => ({
         key: `${a.scope === 'span' ? 'attr' : 'res'}.${a.key}`,
         name: a.key,
@@ -838,7 +852,7 @@ function TracesPage() {
     return cards.sort(
       (a, b) => b.carried - a.carried || a.name.localeCompare(b.name),
     );
-  }, [store.facets, store.totals, store.attributeKeys]);
+  }, [store.facets, store.totals, store.attributeKeys, store.envKey]);
 
   const rows: TraceRow[] = traces
     ? store.pageTraces.map((trace) => ({ kind: 'trace', trace }))

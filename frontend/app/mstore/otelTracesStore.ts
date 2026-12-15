@@ -506,6 +506,8 @@ export default class OtelTracesStore {
   setRules = (rules: Filter[], outside = false) => {
     this.rules = rules;
     this.restCollapsed = outside;
+    // a view with every filter removed is no longer the one applied
+    if (!rules.length) this.viewId = null;
   };
 
   clearRules = () => {
@@ -1313,7 +1315,13 @@ export default class OtelTracesStore {
     const seq = ++this.keysAsked;
     try {
       const keys = await api.facetKeys();
-      if (seq === this.keysAsked) runInAction(() => (this.facetKeyList = keys));
+      if (seq !== this.keysAsked) return;
+      const before = this.envKey;
+      runInAction(() => (this.facetKeyList = keys));
+      if (this.envKey !== before && this.facetValueCache.has('env')) {
+        runInAction(() => this.facetValueCache.delete('env'));
+        this.loadFacetValues(['env']);
+      }
     } catch {
       /* the newer key stands */
     }

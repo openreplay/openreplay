@@ -62,7 +62,7 @@ export function buildValueMenu(
     label: t('Copy value'),
     onClick: () => void copyWithToast(value, t('Copied')),
   });
-  if (filterKey && column)
+  if (column)
     menu.push({
       key: 'col',
       icon: <Columns3 size={14} />,

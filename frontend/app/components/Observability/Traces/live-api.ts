@@ -74,6 +74,13 @@ const FAMILY_KEYS: Record<string, readonly string[]> = {
   graphql: ['graphql.operation.name', 'graphql.operation.type'],
 };
 
+const NOTHING: OtelTraceAttributeFilter = {
+  scope: 'span',
+  key: 'openreplay.none',
+  op: 'exists',
+  values: [],
+};
+
 const notIn = (all: string[], out: readonly string[]) => {
   const o = new Set(out.map((v) => v.toLowerCase()));
   return all.filter((v) => !o.has(v.toLowerCase()));
@@ -116,8 +123,14 @@ function toApiFilter(
       values: exclude.services,
     });
   if (family && family !== 'all') {
-    if (family === 'internal') out.spanKinds = ['Internal'];
-    else if (familyAttr[family])
+    if (family === 'internal') {
+      const kinds = out.spanKinds?.length
+        ? out.spanKinds.filter((k) => k === 'Internal')
+        : ['Internal'];
+      if (kinds.length) out.spanKinds = kinds;
+      // the type and a Kind rule exclude each other: a key no span has
+      else attributes.push(NOTHING);
+    } else if (familyAttr[family])
       attributes.push({
         scope: 'span',
         key: familyAttr[family],
