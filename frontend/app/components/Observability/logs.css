@@ -58,25 +58,68 @@
 .m-logs__facet.is-closed .m-logs__facet-head svg { transform: rotate(-90deg); }
 .m-logs__facet-row { display: flex; align-items: center; gap: var(--m-space-1); }
 .m-logs__facet-row > .m-logs__facet-head { flex: 1; min-width: 0; }
-.m-logs__facet-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--m-space-1);
-  flex: none;
+.m-logs__facet-val { position: relative; display: flex; min-width: 0; }
+.m-logs__facet-val > .m-checkrow,
+.m-logs__facet-tip { flex: 1; min-width: 0; }
+.m-logs__facet-tip { display: flex; }
+/* Only lies over the count at the row's end, on the row you are on */
+.m-logs__facet-only {
+  position: absolute;
+  top: 50%;
+  right: var(--m-space-2);
+  transform: translateY(-50%);
   height: 1.375rem;
-  padding: 0 var(--m-space-1) 0 var(--m-space-2);
-  border-radius: var(--m-radius-full);
-  background: var(--m-pill-on-bg);
-  border: 1px solid var(--m-pill-on-border);
-  color: var(--m-pill-on-fg);
+  padding: 0 var(--m-space-3);
+  border: 1px solid var(--m-border-default);
+  border-radius: var(--m-radius-chip);
+  background: var(--m-surface-default);
+  color: var(--m-content-secondary);
   font-size: var(--m-text-2xs);
   font-weight: var(--m-weight-medium);
-  font-variant-numeric: tabular-nums;
-  transition: background-color var(--m-duration-instant) var(--m-ease-out), color var(--m-duration-instant) var(--m-ease-out);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--m-duration-instant) var(--m-ease-out), color var(--m-duration-instant) var(--m-ease-out);
 }
-.m-logs__facet-clear svg { color: inherit; opacity: 0.7; }
-.m-logs__facet-clear:hover { background: var(--m-pill-on-border); }
-.m-logs__facet-clear:hover svg { opacity: 1; }
+.m-logs__facet-val:hover .m-logs__facet-only,
+.m-logs__facet-val:focus-within .m-logs__facet-only { opacity: 1; pointer-events: auto; }
+.m-logs__facet-only:hover { color: var(--m-content-primary); border-color: var(--m-border-strong); }
+.m-logs__facet-all {
+  flex: none;
+  height: var(--m-control-height-xs);
+  padding: 0 var(--m-space-3);
+  border-radius: var(--m-radius-control);
+  color: var(--m-content-muted);
+  font-size: var(--m-text-2xs);
+  font-weight: var(--m-weight-medium);
+  white-space: nowrap;
+  transition: color var(--m-duration-instant) var(--m-ease-out), background-color var(--m-duration-instant) var(--m-ease-out);
+}
+.m-logs__facet-all:hover { color: var(--m-content-primary); background: var(--m-action-subtle-bg-hover); }
+.m-logs__facet-val:not(:has(.m-logs__facet-only)):hover .m-checkrow__meta,
+.m-logs__facet-val:not(:has(.m-logs__facet-only)):focus-within .m-checkrow__meta { visibility: visible; }
+.m-logs__facet-val:hover .m-checkrow__meta,
+.m-logs__facet-val:focus-within .m-checkrow__meta { visibility: hidden; }
+@media (hover: none) {
+  .m-logs__facet-only { position: static; transform: none; align-self: center; margin-left: var(--m-space-2); opacity: 1; pointer-events: auto; }
+  .m-logs__facet-val:hover .m-checkrow__meta,
+  .m-logs__facet-val:focus-within .m-checkrow__meta { visibility: visible; }
+}
+/* a key nobody narrowed draws its ticks quietly, so the accent points at the cut */
+.m-logs__facet-body.is-all .m-checkrow--on .m-checkrow__box,
+.m-logs__facet-body.is-all .m-checkrow--on:hover .m-checkrow__box {
+  background: transparent;
+  border-color: var(--m-border-default);
+  color: var(--m-content-decorative);
+}
+.m-logs__facet-body.is-all .m-checkrow--on,
+.m-logs__facet-body.is-all .m-checkrow--on .m-checkrow__label { color: var(--m-content-muted); }
+.m-logs__facet-body:not(.is-all) .m-checkrow:not(.m-checkrow--on),
+.m-logs__facet-body:not(.is-all) .m-checkrow:not(.m-checkrow--on) .m-checkrow__label { color: var(--m-content-decorative); }
+.m-logs__facet-body .m-checkrow__meta { color: var(--m-content-decorative); }
+.m-logs__facet-body .m-checkrow:hover,
+.m-logs__facet-body .m-checkrow:hover .m-checkrow__label { color: var(--m-content-primary); }
+.m-logs__facet-mark { display: block; width: 3px; height: 12px; border-radius: var(--m-radius-full); }
 .m-logs__facet-body { display: flex; flex-direction: column; gap: 2px; padding-top: var(--m-space-2); }
 .m-logs__facet-body .m-search { margin: var(--m-space-1) var(--m-space-2) var(--m-space-2); }
 .m-logs__facet-body .m-checkrow { padding-block: var(--m-space-1); min-height: 2rem; font-size: var(--m-text-sm); }

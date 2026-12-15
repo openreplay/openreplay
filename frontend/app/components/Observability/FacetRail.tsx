@@ -3,7 +3,14 @@ import { CheckRow } from '@/ui/inputs/CheckRow';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { PopoverSearch } from '@/ui/overlays/PopoverSearch';
 import { PopoverPanel } from '@/ui/overlays/popover';
-import { ChevronDown, ListPlus, PanelLeftClose, Search, X } from 'lucide-react';
+import { Tooltip } from '@/ui/overlays/tooltip';
+import {
+  ChevronDown,
+  ListFilter,
+  ListPlus,
+  PanelLeftClose,
+  Search,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,6 +20,7 @@ export interface FacetValue {
   value: string;
   label: string;
   count: number;
+  /** ticked: every box is, until the facet's rules leave it out */
   on: boolean;
 }
 
@@ -23,9 +31,18 @@ export interface FacetRailProps {
     values: readonly FacetValue[];
     loading?: boolean;
     failed?: boolean;
+    /** a value's own colour mark (Status: OK, Unset, Error) */
+    marks?: Readonly<Record<string, string>>;
   }[];
-  onToggle: (key: string, value: string) => void;
-  onClearFacet: (key: string) => void;
+  /** tick or untick a box; `listed` is every value the facet shows */
+  onToggle: (key: string, value: string, listed: readonly string[]) => void;
+  /** this value and no other */
+  onOnly: (key: string, value: string) => void;
+  /** every box ticked again: no filter */
+  onSelectAll: (key: string) => void;
+  /** Drilldown on this one attribute */
+  onDrill?: (key: string) => void;
+  drillKey?: string | null;
   onHide: () => void;
   facetKeys: readonly string[];
   onFacetKeys: (keys: string[]) => void;
@@ -37,7 +54,10 @@ const SHOWN = 6;
 export function FacetRail({
   facets,
   onToggle,
-  onClearFacet,
+  onOnly,
+  onSelectAll,
+  onDrill,
+  drillKey,
   onHide,
   facetKeys,
   onFacetKeys,
@@ -71,8 +91,12 @@ export function FacetRail({
           values={f.values}
           loading={f.loading}
           failed={f.failed}
+          marks={f.marks}
+          drilled={drillKey === f.key}
           onToggle={onToggle}
-          onClear={() => onClearFacet(f.key)}
+          onOnly={onOnly}
+          onSelectAll={onSelectAll}
+          onDrill={onDrill}
         />
       ))}
     </aside>
@@ -159,16 +183,24 @@ function Facet({
   values,
   loading,
   failed,
+  marks,
+  drilled,
   onToggle,
-  onClear,
+  onOnly,
+  onSelectAll,
+  onDrill,
 }: {
   facetKey: string;
   label: string;
   values: readonly FacetValue[];
   loading?: boolean;
   failed?: boolean;
-  onToggle: (key: string, value: string) => void;
-  onClear: () => void;
+  marks?: Readonly<Record<string, string>>;
+  drilled?: boolean;
+  onToggle: (key: string, value: string, listed: readonly string[]) => void;
+  onOnly: (key: string, value: string) => void;
+  onSelectAll: (key: string) => void;
+  onDrill?: (key: string) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
@@ -183,12 +215,22 @@ function Facet({
     if (searching) setQ('');
     setSearching((s) => !s);
   };
-  const picked = values.filter((v) => v.on).length;
+  const ticked = values.filter((v) => v.on).length;
+  const untouched = ticked === values.length;
+  const listed = values.map((v) => v.value);
+  const order = marks ? Object.keys(marks) : null;
+  const sorted = order
+    ? [...values].sort(
+        (x, y) =>
+          (order.indexOf(x.value) + 1 || 99) -
+          (order.indexOf(y.value) + 1 || 99),
+      )
+    : values;
   const searchable = values.length > 8;
   const term = searchable && searching ? q : '';
   const lower = term.toLowerCase();
   const shown = (
-    term ? values.filter((v) => v.label.toLowerCase().includes(lower)) : values
+    term ? sorted.filter((v) => v.label.toLowerCase().includes(lower)) : sorted
   ).slice(0, all || term ? undefined : SHOWN);
   const hidden = values.length - SHOWN;
   return (
@@ -215,23 +257,35 @@ function Facet({
             onClick={toggleSearch}
           />
         )}
-        {picked > 0 && (
+        {onDrill && untouched && open && (
+          <IconButton
+            icon={<ListFilter size={13} />}
+            label={t('Drill into {{label}}', { label })}
+            variant="ghost"
+            size="xs"
+            pressed={drilled}
+            onClick={() => onDrill(facetKey)}
+          />
+        )}
+        {!untouched && (
           <button
             type="button"
-            className="m-logs__facet-clear"
-            onClick={onClear}
-            aria-label={t('Clear {{label}}: {{n}} picked', {
-              label,
-              n: picked,
+            className="m-logs__facet-all"
+            onClick={() => onSelectAll(facetKey)}
+            aria-label={t('Select all {{label}} values', {
+              label: label.toLowerCase(),
             })}
           >
-            {t('{{n}} picked', { n: picked })}
-            <X size={12} aria-hidden="true" />
+            {t('Select all')}
           </button>
         )}
       </div>
       {open && (
-        <div className="m-logs__facet-body" role="menu" aria-label={label}>
+        <div
+          className={`m-logs__facet-body${untouched ? ' is-all' : ''}`}
+          role="group"
+          aria-label={label}
+        >
           {searchable && searching && (
             <div
               ref={fieldRef}
@@ -252,20 +306,57 @@ function Facet({
               />
             </div>
           )}
-          {shown.map((v) => (
-            <CheckRow
-              key={v.value}
-              on={v.on}
-              onToggle={() => onToggle(facetKey, v.value)}
-              meta={
-                <span className={v.count === 0 ? 'is-zero' : undefined}>
-                  {compactCount(v.count)}
-                </span>
-              }
-            >
-              {v.label}
-            </CheckRow>
-          ))}
+          {shown.map((v) => {
+            // unticking the one box left selects all instead of emptying the list
+            const last = v.on && ticked === 1 && values.length > 1;
+            const mark = marks?.[v.value];
+            const row = (
+              <CheckRow
+                boxed
+                on={v.on}
+                onToggle={() => onToggle(facetKey, v.value, listed)}
+                icon={
+                  mark ? (
+                    <span
+                      className="m-logs__facet-mark"
+                      style={{ background: mark }}
+                    />
+                  ) : undefined
+                }
+                meta={
+                  <span className={v.count === 0 ? 'is-zero' : undefined}>
+                    {compactCount(v.count)}
+                  </span>
+                }
+              >
+                {v.label}
+              </CheckRow>
+            );
+            return (
+              <div key={v.value} className="m-logs__facet-val">
+                {last ? (
+                  <Tooltip
+                    title={t('Unchecking this selects all')}
+                    side="right"
+                  >
+                    <span className="m-logs__facet-tip">{row}</span>
+                  </Tooltip>
+                ) : (
+                  row
+                )}
+                {values.length > 1 && !last && (
+                  <button
+                    type="button"
+                    className="m-logs__facet-only"
+                    onClick={() => onOnly(facetKey, v.value)}
+                    aria-label={t('Only {{value}}', { value: v.label })}
+                  >
+                    {t('Only')}
+                  </button>
+                )}
+              </div>
+            );
+          })}
           {shown.length === 0 && (
             <span className="m-logs__more">
               {loading

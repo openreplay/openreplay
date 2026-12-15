@@ -7,6 +7,12 @@ import {
 } from 'mobx';
 
 import {
+  facetNamed,
+  facetOn,
+  facetToggleValues,
+  replaceFacet,
+} from 'App/components/Observability/facet-rules';
+import {
   DEFAULT_LOG_PRESET,
   EXPORT_LIMIT,
   type LogRule,
@@ -736,6 +742,48 @@ export default class OtelLogsStore {
       true,
     );
   };
+
+  /** a rail box: untick to leave a value out, all ticked again is no
+      filter; the level has no exclude in the API, so it narrows instead */
+  toggleFacet = (key: string, value: string, listed: readonly string[]) => {
+    const next = facetToggleValues(this.ruleList, key, value, listed, {
+      same: (a, b) => sameValue(key, a, b),
+      includeOnly: key === 'level',
+    });
+    this.setRules(
+      replaceFacet(
+        this.rules,
+        key,
+        next
+          ? {
+              ...logFilter(key, this.labelOf(key)),
+              operator: next.operator,
+              value: next.values,
+            }
+          : null,
+      ),
+      true,
+    );
+  };
+
+  /** this value and no other */
+  onlyFacet = (key: string, value: string) =>
+    this.setRules(
+      replaceFacet(this.rules, key, {
+        ...logFilter(key, this.labelOf(key)),
+        value: [value],
+      }),
+      true,
+    );
+
+  /** every box ticked again */
+  allFacet = (key: string) =>
+    this.setRules(replaceFacet(this.rules, key, null), true);
+
+  facetOn = (key: string, value: string) =>
+    facetOn(this.ruleList, key, value, (a, b) => sameValue(key, a, b));
+
+  facetNamed = (key: string) => facetNamed(this.ruleList, key);
 
   clearFacet = (key: string) => {
     this.setRules(

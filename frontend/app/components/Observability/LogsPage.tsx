@@ -708,21 +708,21 @@ function LogsPage() {
       <FacetRail
         facets={facetKeys.map((key) => {
           const { values, loading, failed } = store.facetValuesOf(key);
-          const on = store.valuesOn(key);
           // the API matches these values exactly, case included
           const list = values.map((v) => ({
             value: v.value,
             label: valueLabel(t, key, v.value),
             count: v.count,
-            on: on.includes(v.value),
+            on: store.facetOn(key, v.value),
           }));
-          for (const v of on)
+          // a value the rules name stays listed, so its box can be put back
+          for (const v of store.facetNamed(key))
             if (!list.some((x) => x.value === v))
               list.push({
                 value: v,
                 label: valueLabel(t, key, v),
                 count: 0,
-                on: true,
+                on: store.facetOn(key, v),
               });
           return {
             key,
@@ -732,8 +732,9 @@ function LogsPage() {
             failed,
           };
         })}
-        onToggle={(k, v) => store.toggleValue(k, v)}
-        onClearFacet={store.clearFacet}
+        onToggle={store.toggleFacet}
+        onOnly={store.onlyFacet}
+        onSelectAll={store.allFacet}
         onHide={() => store.setRail(false)}
         facetKeys={facetKeys}
         onFacetKeys={store.setFacetKeys}
