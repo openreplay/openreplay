@@ -11,7 +11,7 @@
   align-items: center;
   gap: var(--m-space-3);
   min-width: 0;
-  height: var(--m-control-height-sm);
+  height: var(--m-entry-h);
   padding-left: var(--m-space-4);
 }
 /* one line always: a pill that doesn't fit wraps out of the clipped box whole,
@@ -36,6 +36,7 @@
 .m-recs__shortcut-back {
   flex: none;
   max-width: 14rem;
+  height: var(--m-entry-h);
   gap: var(--m-space-2);
   padding-inline: var(--m-space-2);
   color: var(--m-content-muted);
@@ -48,6 +49,7 @@
 }
 .m-recs__shortcut {
   max-width: 16rem;
+  height: var(--m-entry-h);
   border-radius: var(--m-radius-full);
   gap: var(--m-space-2);
   color: var(--m-content-secondary);

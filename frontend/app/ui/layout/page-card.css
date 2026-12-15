@@ -417,6 +417,7 @@
   min-width: 0;
 }
 .m-page__headsearch .m-recs__entryfield {
+  --m-entry-h: var(--m-page-head-row);
   flex: 1 1 auto;
   min-width: 0;
 }

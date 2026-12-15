@@ -40,6 +40,9 @@
   :root [data-trigger='bar'] .m-fbar__filter {
     height: var(--m-control-height-md);
   }
+  :root .m-recs__entryfield {
+    --m-entry-h: var(--m-control-height-md);
+  }
 }
 
 /* kit pieces that draw their own box: a bigger box where there is room, else
