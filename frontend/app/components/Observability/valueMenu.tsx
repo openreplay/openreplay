@@ -23,20 +23,35 @@ export interface ValueMenuInput {
   column?: { on: boolean; onToggle: () => void };
   /** after Filter by and Exclude */
   extra?: readonly MenuItem[];
+  /** the API can leave this value out */
+  canExclude?: boolean;
 }
 
 /** One menu for every value on Observability: Filter by, Exclude, Copy value,
     Add column. */
 export function buildValueMenu(
   t: TFunction,
-  { filterKey, name, value, state, onTerm, column, extra }: ValueMenuInput,
+  {
+    filterKey,
+    name,
+    value,
+    state,
+    onTerm,
+    column,
+    extra,
+    canExclude = true,
+  }: ValueMenuInput,
 ): MenuItem[] {
   const menu: MenuItem[] = [];
   if (filterKey) {
     const k = filterKey;
     menu.push(
-      ...termMenuItems(t, `${name}: ${value}`, state, (op, on) =>
-        onTerm(k, value, op, on),
+      ...termMenuItems(
+        t,
+        `${name}: ${value}`,
+        state,
+        (op, on) => onTerm(k, value, op, on),
+        canExclude,
       ),
     );
   }

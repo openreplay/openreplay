@@ -93,6 +93,7 @@ export interface TraceExplorerProps {
       on: boolean,
     ) => void;
     onSlower: (ms: number) => void;
+    canFilter: (key: string, op: 'is' | 'isNot') => boolean;
   };
   baselines: Baselines;
   logs: readonly TraceLogLine[];
@@ -332,7 +333,7 @@ export function TraceExplorer({
             .filter((s) => asking.every((r) => spanOk(s, r, trace)))
             .map((s) => s.spanId)
         : [],
-     
+
     [scope, rules, searching, trace],
   );
   const matches = useMemo(
@@ -739,6 +740,7 @@ export function TraceExplorer({
           }}
           rules={outer.rules}
           onTerm={outer.onTerm}
+          canFilter={outer.canFilter}
           columnOf={columnOf}
           hueOf={hues.of}
           onSlower={outer.onSlower}

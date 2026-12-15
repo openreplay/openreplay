@@ -485,7 +485,7 @@ export default class OtelTracesService extends BaseService {
     signal?: AbortSignal,
   ): Promise<OtelTraceDetail> => {
     const r = await this.client.get(
-      `/PROJECT_ID/traces/${id}`,
+      `/PROJECT_ID/traces/${encodeURIComponent(id)}`,
       undefined,
       undefined,
       undefined,

@@ -88,6 +88,8 @@ export interface SpanDrawerProps {
     operator: 'is' | 'isNot',
     on: boolean,
   ) => void;
+  /** the list behind can filter by this key (and leave it out) */
+  canFilter: (key: string, op: 'is' | 'isNot') => boolean;
   /** the view on screen can show this key as a column */
   columnOf: (key: string) => { on: boolean; onToggle: () => void } | undefined;
   onOpenLogs?: (traceId: string) => void;
@@ -121,6 +123,7 @@ export function SpanDrawer({
   dock,
   rules,
   onTerm,
+  canFilter,
   columnOf,
   onOpenLogs,
   onSelectSpan,
@@ -171,13 +174,14 @@ export function SpanDrawer({
     extra?: readonly MenuItem[],
   ) =>
     buildValueMenu(t, {
-      filterKey: key,
+      filterKey: key && canFilter(key, 'is') ? key : null,
       name,
       value,
       state: stateOf(key, value),
       onTerm,
       column: key ? columnOf(key) : undefined,
       extra,
+      canExclude: key ? canFilter(key, 'isNot') : false,
     });
 
   // ↑ and ↓ walk the spans as the view draws them
@@ -231,7 +235,6 @@ export function SpanDrawer({
       },
       { id: 'scope', title: t('Scope'), items: scope.map(item), folded: true },
     ];
-     
   }, [span, trace, rules, columnOf, t]);
 
   const raw = useMemo(() => (span ? otelSpanRow(span) : null), [span]);

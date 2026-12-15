@@ -124,6 +124,16 @@ const STATUS_MARKS: Record<string, string> = {
 /** keys the page filters by that need an API column of their own */
 const FIELD_ONLY = ['peer', 'message', 'exception', 'trace'];
 const TRACE_ID = /^[0-9a-f]{32}$/i;
+/** keys only the search inside one trace can ask */
+const IN_TRACE_ONLY = new Set([
+  'type',
+  'parent',
+  'children',
+  'events',
+  'event',
+  'spanid',
+  'any',
+]);
 const FACETABLE = [
   'service',
   'operation',
@@ -292,6 +302,16 @@ function TracesPage() {
 
   // keys the API has no column for are left out, with their facets
   const caps = store.caps;
+  // what the list behind a drawer can filter by, and leave out
+  const canFilter = (key: string, op: 'is' | 'isNot') => {
+    if (FIELD_ONLY.includes(key)) return caps.fields.includes(key as never);
+    if (IN_TRACE_ONLY.has(key)) return false;
+    if (op === 'isNot')
+      return (
+        key !== 'session' && (key !== 'operation' || caps.excludeOperation)
+      );
+    return true;
+  };
   const supported = (key: string) =>
     !FIELD_ONLY.includes(key) || caps.fields.includes(key as never);
   const facetKeys = store.facetKeys.filter(supported);
@@ -703,7 +723,14 @@ function TracesPage() {
           marks: key === 'status' ? STATUS_MARKS : undefined,
         };
       })}
-      onToggle={store.toggleFacet}
+      onToggle={(key, value, listed) => {
+        if (!store.toggleFacet(key, value, listed))
+          toast.info(
+            t("{{label}} can't be left out yet. Use Only to keep one.", {
+              label: traceKeyLabel(t, key),
+            }),
+          );
+      }}
       onOnly={store.onlyFacet}
       onSelectAll={store.allFacet}
       onDrill={store.drillInto}
@@ -1078,7 +1105,7 @@ function TracesPage() {
                             }
                           : undefined
                       }
-                      noExclude={[]}
+                      noExclude={caps.excludeOperation ? [] : ['operation']}
                     />
                   ) : store.grouped && store.operations ? (
                     <OperationsTable
@@ -1176,6 +1203,8 @@ function TracesPage() {
         rules={store.ruleList}
         onTerm={termBehind}
         onSlower={slowerBehind}
+        canFilter={canFilter}
+        traceStatus={caps.traceRows}
         baselines={store.baselines}
         logs={store.traceLogs}
         logsNear={store.logsNear}

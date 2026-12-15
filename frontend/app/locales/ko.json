@@ -3418,5 +3418,6 @@
   "Copy the {{noun}} id: {{id}}": "Copy the {{noun}} id: {{id}}",
   "{{what}} {{now}}. Click for {{next}}": "{{what}} {{now}}. Click for {{next}}",
   "{{what}} {{now}}. Switch to {{next}}": "{{what}} {{now}}. Switch to {{next}}",
-  "All ways to display": "All ways to display"
+  "All ways to display": "All ways to display",
+  "{{label}} can't be left out yet. Use Only to keep one.": "{{label}} can't be left out yet. Use Only to keep one."
 }

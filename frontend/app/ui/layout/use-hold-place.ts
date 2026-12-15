@@ -37,7 +37,6 @@ export function useHoldPlace(filtered: boolean) {
       }
       last.current = now;
     }
-     
   }, []);
 
   useLayoutEffect(sync);
@@ -55,11 +54,12 @@ export function useHoldPlace(filtered: boolean) {
       ro.disconnect();
       sc.removeEventListener('scroll', seen);
     };
-     
   }, [sync]);
 
   const frame = useRef(0);
+  const filteredRef = useRef(filtered);
   useLayoutEffect(() => {
+    filteredRef.current = filtered;
     if (!filtered && below.current) below.current.style.minHeight = '';
   }, [filtered]);
 
@@ -72,6 +72,9 @@ export function useHoldPlace(filtered: boolean) {
       sync();
       if (Date.now() < until.current)
         frame.current = requestAnimationFrame(tick);
+      // a press that added no filter (a page, a sort) keeps no height
+      else if (!filteredRef.current && below.current)
+        below.current.style.minHeight = '';
     };
     frame.current = requestAnimationFrame(tick);
   }, [sync]);

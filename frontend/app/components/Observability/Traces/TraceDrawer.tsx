@@ -36,6 +36,7 @@ import {
   termState,
 } from './traces-logic';
 import {
+  STATUS_LABEL,
   type Trace,
   type TraceLogLine,
   fmtCount,
@@ -65,6 +66,10 @@ export interface TraceDrawerProps {
     on: boolean,
   ) => void;
   onSlower: (ms: number) => void;
+  canFilter: (key: string, op: 'is' | 'isNot') => boolean;
+  /** the list's rows are whole traces, with a status of their own (else the
+      root span's status is what the list filters by) */
+  traceStatus: boolean;
   baselines: Baselines;
   logs: readonly TraceLogLine[];
   logsNear: (t: Trace, signal: AbortSignal) => Promise<TraceLogLine[]>;
@@ -112,6 +117,8 @@ export function TraceDrawer({
   rules,
   onTerm,
   onSlower,
+  canFilter,
+  traceStatus,
   baselines,
   logs,
   logsNear,
@@ -158,9 +165,11 @@ export function TraceDrawer({
         e.target instanceof HTMLElement &&
         (e.target.isContentEditable ||
           /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ||
-          e.target.closest('[role="menu"], [role="listbox"]'))
+          e.target.closest('[role="menu"], [role="listbox"], [role="tree"]'))
       )
         return;
+      // the waterfall walks its own rows with j / k
+      if (e.defaultPrevented) return;
       if (e.key === 'j') onNext?.();
       else if (e.key === 'k') onPrev?.();
       else if (e.key === 'f' || e.key === 'F') setFull((f) => !f);
@@ -183,7 +192,11 @@ export function TraceDrawer({
   const slow = trace ? slowWords(trace.root, baselines) : null;
   const status = trace?.root.attrs['http.response.status_code'];
   const stateOf = (key: string, value: string) => termState(rules, key, value);
-  const statusWord = trace && trace.errors > 0 ? 'Error' : 'OK';
+  const statusWord = trace
+    ? traceStatus && trace.errors > 0
+      ? 'Error'
+      : STATUS_LABEL[trace.root.status]
+    : 'OK';
   const service = trace ? answeredBy(trace) : '';
   const near = useCallback(
     (signal: AbortSignal) =>
@@ -418,7 +431,7 @@ export function TraceDrawer({
           spanId={span.spanId}
           onSelectSpan={onSelectSpan}
           onOpenLogs={onOpenLogs}
-          outer={{ rules, onTerm, onSlower }}
+          outer={{ rules, onTerm, onSlower, canFilter }}
           baselines={baselines}
           logs={logs}
           logsNear={near}

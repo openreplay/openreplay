@@ -161,6 +161,13 @@ const FIELD_ATTR: Record<string, [OtelTraceAttributeFilter['scope'], string]> =
     env: ['resource', 'deployment.environment.name'],
     pod: ['resource', 'k8s.pod.name'],
   };
+/** older SDKs send `deployment.environment`; the page reads the one the
+    project's spans carry */
+function setEnvKey(older: boolean) {
+  FIELD_ATTR.env[1] = older
+    ? 'deployment.environment'
+    : 'deployment.environment.name';
+}
 const OPS: Record<string, OtelTraceAttributeFilter['op']> = {
   is: 'is',
   isNot: 'isNot',
@@ -185,6 +192,9 @@ export function rulesToTraceFilter(
       f.exclude ??= {};
       f.exclude[key] = [...(f.exclude[key] ?? []), ...values];
     } else f[key] = [...(f[key] ?? []), ...values];
+    const cap = OTEL_TRACES_LIMITS.maxListValues;
+    if (out) f.exclude![key] = f.exclude![key]!.slice(0, cap);
+    else f[key] = f[key]!.slice(0, cap);
   };
   const words: string[] = [];
   for (const r of rules) {
@@ -510,15 +520,32 @@ export default class OtelTracesStore {
     this.setRules(replaceFacet(this.rules, key, next), true);
   };
 
-  /** a box: untick to leave it out, all ticked again is no filter */
-  toggleFacet = (key: string, value: string, listed: readonly string[]) => {
+  /** a box: untick to leave it out, all ticked again is no filter. Where the
+      API can't leave a span name out, unticking keeps the other listed ones,
+      which is only right when the list holds them all: returns false then */
+  toggleFacet = (
+    key: string,
+    value: string,
+    listed: readonly string[],
+  ): boolean => {
+    const includeOnly = key === 'operation' && !this.caps.excludeOperation;
     const next = facetToggleValues(this.ruleList, key, value, listed, {
-      includeOnly: key === 'operation' && !this.caps.excludeOperation,
+      includeOnly,
     });
+    const untouched = !this.rules.some(
+      (r) => r.name === key && (r.operator === 'is' || r.operator === 'isNot'),
+    );
+    if (
+      includeOnly &&
+      untouched &&
+      listed.length >= OTEL_TRACES_LIMITS.maxListValues
+    )
+      return false;
     this.replaceFacet(
       key,
       next ? this.make(key, next.operator, next.values) : null,
     );
+    return true;
   };
 
   onlyFacet = (key: string, value: string) =>
@@ -791,7 +818,8 @@ export default class OtelTracesStore {
       this.nextCursor = null;
       this.facetValueCache.clear();
     }
-    const windowKey = `${filter.startTime}|${filter.endTime}`;
+    // ranked once per window as picked: a preset's moving edges don't ask again
+    const windowKey = JSON.stringify(this.window);
     const asks = [
       this.askList(filter, controller),
       this.askSignals(filter, controller),
@@ -926,6 +954,11 @@ export default class OtelTracesStore {
       .facets(filter, controller.signal)
       .then((r) => {
         if (this.controller !== controller) return;
+        const res = r.attributeKeys?.resource ?? [];
+        setEnvKey(
+          !res.some((k) => k.key === 'deployment.environment.name') &&
+            res.some((k) => k.key === 'deployment.environment'),
+        );
         runInAction(() => {
           this.facets = r;
           this.facetsFailed = false;
@@ -1068,14 +1101,24 @@ export default class OtelTracesStore {
         const r = await api.traces(req, controller.signal);
         if (this.controller !== controller) return;
         runInAction(() => {
-          this.traceRows = this.traceRows.concat(r.traces.map(summaryOf));
+          const held = new Set(this.traceRows.map((t) => t.id));
+          this.traceRows = this.traceRows.concat(
+            r.traces.map(summaryOf).filter((t) => !held.has(t.id)),
+          );
           this.nextCursor = r.nextCursor;
         });
       } else {
         const r = await api.search(req, controller.signal);
         if (this.controller !== controller) return;
         runInAction(() => {
-          this.spanRows = this.spanRows.concat(r.spans.map(spanOfApi));
+          const held = new Set(
+            this.spanRows.map((x) => `${x.traceId}:${x.spanId}`),
+          );
+          this.spanRows = this.spanRows.concat(
+            r.spans
+              .map(spanOfApi)
+              .filter((x) => !held.has(`${x.traceId}:${x.spanId}`)),
+          );
           this.nextCursor = r.nextCursor;
         });
       }
@@ -1403,7 +1446,13 @@ export default class OtelTracesStore {
       this.traceMissing = false;
       return;
     }
-    if (this.openTrace?.id !== id) void this.loadTrace(id);
+    if (this.openTrace?.id === id) {
+      // back on the trace shown: a load still out for another one is stale
+      this.traceController?.abort();
+      this.traceLoading = false;
+      return;
+    }
+    void this.loadTrace(id);
   };
 
   selectSpan = (id: string) => {
@@ -1429,7 +1478,7 @@ export default class OtelTracesStore {
     this.traceMissing = false;
     try {
       const r = await api.trace(id, controller.signal);
-      if (this.traceController !== controller) return;
+      if (this.traceController !== controller || this.openId !== id) return;
       const trace = assembleTrace(r.traceId, r.spans.map(spanOfApi), {
         truncated: r.spansTruncated,
       });

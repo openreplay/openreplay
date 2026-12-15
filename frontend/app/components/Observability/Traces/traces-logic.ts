@@ -1347,7 +1347,10 @@ export function readTracesLink(search: string): TracesLink | null {
       family: FAMILY_KEYS.has(v.f) ? v.f : 'all',
       rules: Array.isArray(v.r) ? v.r.filter(isRule) : [],
       window,
-      trace: typeof v.o === 'string' ? v.o : null,
+      trace:
+        typeof v.o === 'string' && /^[0-9a-f]{32}$/i.test(v.o)
+          ? v.o.toLowerCase()
+          : null,
       span: typeof v.s === 'string' ? v.s : null,
     };
   } catch {
