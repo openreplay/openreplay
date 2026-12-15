@@ -60,7 +60,7 @@ function onThesePages(
 function TagWatch() {
   const { t } = useTranslation();
   const history = useHistory();
-  const { projectsStore, searchStore, sessionStore } = useStore();
+  const { filterStore, projectsStore, searchStore, sessionStore } = useStore();
   const { player } = React.useContext(PlayerContext);
   const [editing, setEditing] = React.useState<TagItem | 'new' | null>(null);
   const [q, setQ] = React.useState('');
@@ -91,8 +91,14 @@ function TagWatch() {
     : onPages;
 
   const findSessions = (tagId: number) => {
-    searchStore.addFilterByKeyAndValue('tag', tagId.toString());
-    history.push(withSiteId(sessions(), projectsStore.getSiteId() as any));
+    // every tag is a TAG_TRIGGER event in the catalogue, told apart by its id
+    const f = filterStore.findEvent({
+      name: 'TAG_TRIGGER',
+      id: String(tagId),
+    });
+    if (!f.id) return;
+    searchStore.addFilter(f);
+    history.push(withSiteId(sessions(), projectsStore.activeSiteId));
   };
 
   if (editing != null) {
