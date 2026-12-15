@@ -1128,7 +1128,7 @@ function TracesPage() {
                         <SkeletonRows rows={Math.min(store.pageSize, 12)} />
                       ) : (
                         <TraceTable
-                          sortable={caps.sort ? undefined : ['start']}
+                          sortable={caps.sort ? undefined : []}
                           rows={rows}
                           withDate={withDate}
                           zone={zone}
