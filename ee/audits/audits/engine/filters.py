@@ -121,6 +121,14 @@ def _cond(expr, kind, op, values, p, what):
     return "(" + joiner.join(tpl.format(e=expr, v=p.add(v)) for v in values) + ")"
 
 
+REVERSED = {"isNot": "is", "notContains": "contains"}
+
+
+def _negative(f):
+    nested = f.get("filters") or []
+    return bool(nested) and all(n.get("operator", "is") in REVERSED for n in nested)
+
+
 def _event_cond(f, p):
     name = f["name"]
     conds = [f"`$event_name` = {p.add(name)}"]
@@ -141,17 +149,26 @@ def _event_cond(f, p):
 
 
 def compile_filter_group(group):
-    """Return (session_conds, event_having, event_names, params, description).
+    """Return (session_conds, event_having, event_names, params, description, excluded).
 
     session_conds: list of conditions on experimental.sessions.
     event_having:  HAVING expression over product_analytics.events grouped by
                    session_id, or None when no event filter is present.
+    excluded:      condition on product_analytics.events rows; sessions with such an event are
+                   left out (an event filter whose properties are all negative, as the API
+                   counts it), or None.
     """
     p = Params()
-    session_conds, seq, extra, names, described = [], [], [], set(), []
+    session_conds, seq, extra, names, described, excluded = [], [], [], set(), [], []
     for f in (group or {}).get("filters") or []:
         name = f.get("name", "")
         op = f.get("operator", "is")
+        if f.get("isEvent") and _negative(f):
+            hit = dict(f, filters=[dict(n, operator=REVERSED[n.get("operator", "is")]) for n in f["filters"]])
+            excluded.append(_event_cond(hit, p))
+            nested = " and ".join(f"{n['name']} {n['operator']} {_say(n.get('value'))}" for n in hit["filters"])
+            described.append(f"no {name} event where {nested}")
+            continue
         if f.get("isEvent"):
             seq.append(_event_cond(f, p))
             names.add(name)
@@ -183,4 +200,4 @@ def compile_filter_group(group):
         else:
             raise UnsupportedFilter(f"eventsOrder '{order}'")
     having = " AND ".join(parts) if parts else None
-    return session_conds, having, sorted(names), p.values, described
+    return session_conds, having, sorted(names), p.values, described, (" AND ".join(excluded) if excluded else None)

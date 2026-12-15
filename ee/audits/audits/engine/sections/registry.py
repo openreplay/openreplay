@@ -129,9 +129,10 @@ def needs_sample(keys):
 
 
 def plan(keys, compare_ok):
-    """[(collector, window)] to run for these sections; `coverage` (missing days) always runs, and
-    `sample` (the sessions the AI reads) only when a chosen AI stage reads it."""
-    jobs = {("coverage", "cur")}
+    """[(collector, window)] to run for these sections; `coverage` (missing days) and `summary` (the
+    report's totals) always run, and `sample` (the sessions the AI reads) only when a chosen AI stage
+    reads it."""
+    jobs = {("coverage", "cur"), ("summary", "cur")}
     if needs_sample(keys):
         jobs.add(("sample", "cur"))
     for k in keys:

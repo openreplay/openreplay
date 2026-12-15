@@ -125,7 +125,7 @@ class LocalStore:
             self.outcome["startedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         return dict(self.audit)
 
-    def heartbeat(self, project_id, audit_id, processed=None):
+    def heartbeat(self, project_id, audit_id, processed=None, claimed_at=None):
         with self.lock:
             self.processed = processed or 0
             size = self.audit.get("sample_size") or 0
@@ -135,7 +135,7 @@ class LocalStore:
                 logger.info("%s: %s%% (%s of %s sessions)", self.label or audit_id, pct, self.processed, size)
             return self.status_now == "running"
 
-    def finish(self, project_id, audit_id, report, html_key=None, pdf_key=None, metadata=None):
+    def finish(self, project_id, audit_id, report, html_key=None, pdf_key=None, metadata=None, claimed_at=None):
         with self.lock:
             if self.status_now != "running":
                 return False
@@ -146,7 +146,7 @@ class LocalStore:
                                 **({"metadata": metadata} if metadata is not None else {}))
             return True
 
-    def fail(self, project_id, audit_id, cause, metadata=None):
+    def fail(self, project_id, audit_id, cause, metadata=None, claimed_at=None):
         with self.lock:
             if self.status_now != "running":
                 return False
@@ -154,13 +154,13 @@ class LocalStore:
             self._write_outcome(error=cause, **({"metadata": metadata} if metadata is not None else {}))
             return True
 
-    def save_metadata(self, project_id, audit_id, metadata):
+    def save_metadata(self, project_id, audit_id, metadata, claimed_at=None):
         """What the worker would write to public.audits.metadata, into outcome.json."""
         with self.lock:
             self._write_outcome(metadata=metadata)
             return True
 
-    def release(self, project_id, audit_id):
+    def release(self, project_id, audit_id, claimed_at=None):
         with self.lock:
             if self.status_now != "running":
                 return False
@@ -173,6 +173,9 @@ class LocalStore:
 
     def status(self, audit_id):
         return self.status_now
+
+    def notify_settings(self, audit_id):
+        return None
 
     def recipients(self, project_id, user_ids, creator_id):
         """The creator, whatever the list says: a local run writes its one email to a file."""

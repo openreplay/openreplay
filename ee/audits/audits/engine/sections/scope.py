@@ -56,20 +56,27 @@ class Scope:
 
     def __init__(self, pid, filter_group=None, prefix=""):
         self.pid = int(pid)
-        conds, having, names, params, described = compile_filter_group(filter_group or {"filters": []})
+        conds, having, names, params, described, excluded = compile_filter_group(filter_group or {"filters": []})
         if prefix:
             conds = [_PARAM.sub(lambda m: "{" + prefix + m.group(1) + ":", c) for c in conds]
             having = _PARAM.sub(lambda m: "{" + prefix + m.group(1) + ":", having) if having else having
+            excluded = _PARAM.sub(lambda m: "{" + prefix + m.group(1) + ":", excluded) if excluded else excluded
             params = {prefix + k: v for k, v in params.items()}
         # event names come from the filter (user input), so they are bound, never inlined
         self.names = {f"{prefix}n{i}": n for i, n in enumerate(names)}
-        self.conds, self.having, self.described = conds, having, described
+        self.conds, self.having, self.described, self.excluded = conds, having, described, excluded
         self.params = {**params, **self.names}
-        self.filtered = bool(conds or having)
+        self.filtered = bool(conds or having or excluded)
 
     def _where(self, w):
-        return " AND ".join([f"project_id = {self.pid}", f"datetime >= toDateTime({int(w[0])})",
-                             f"datetime < toDateTime({int(w[1])})"] + self.conds)
+        out = [f"project_id = {self.pid}", f"datetime >= toDateTime({int(w[0])})",
+               f"datetime < toDateTime({int(w[1])})"] + self.conds
+        if self.excluded:
+            out.append(f"""session_id NOT IN (
+            SELECT session_id FROM product_analytics.events
+            WHERE project_id = {self.pid} AND created_at >= toDateTime({int(w[0])})
+              AND created_at < toDateTime({int(w[1])}) + INTERVAL 1 DAY AND {self.excluded})""")
+        return " AND ".join(out)
 
     def _having(self, w):
         if not self.having:
@@ -127,6 +134,7 @@ class UnionScope(Scope):
         self.pid = int(pid)
         self.conds = list(one.conds) if one else []
         self.having = one.having if one else ""
+        self.excluded = one.excluded if one else None
         self.names = dict(one.names) if one else {}
         self.params = {k: v for p in self.parts for k, v in p.params.items()}
         self.everyone = any(not p.filtered for p in self.parts)

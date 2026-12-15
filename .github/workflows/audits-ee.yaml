@@ -15,6 +15,9 @@ on:
 
 name: Build and Deploy audits EE
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: Deploy

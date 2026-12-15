@@ -173,17 +173,22 @@ def send(store, audit, outcome, report=None, link_template=None, site=None, send
     """Email the audit's recipients when `outcome` is ready; any other outcome sends nothing. Never
     raises: a failed email must not change the audit's outcome. Returns how many emails were
     handed to SMTP."""
-    ids = recipient_ids(audit, outcome)
-    if not ids:
+    if outcome != "ready":
         return 0
     aid = audit.get("audit_id")
     try:
+        current = store.notify_settings(aid)
+        if current is not None:
+            audit = dict(audit, **current)
+        ids = recipient_ids(audit, outcome)
+        if not ids:
+            return 0
         if not store.mark_notified(aid):
             logger.info("audit %s: its email has already been sent", aid)
             return 0
         who = store.recipients(audit["project_id"], ids, audit["user_id"])
         if not who["people"]:
-            logger.info("audit %s: no recipient is still active with an email address, nothing sent", aid)
+            logger.info("audit %s: no recipient can still receive it, nothing sent", aid)
             return 0
         link = report_link(link_template, site, audit["project_id"], aid)
         if sender is None:

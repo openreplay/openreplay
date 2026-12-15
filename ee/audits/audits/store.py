@@ -27,11 +27,15 @@ import logging
 logger = logging.getLogger(__name__)
 
 NOW = "(now() at time zone 'utc')"
+OWN_CLAIM = "(%(claimed)s::timestamp IS NULL OR started_at = %(claimed)s::timestamp)"
+PLAN_WITHOUT_ROLES = ("CASE WHEN to_jsonb(t) ? 'plan' THEN coalesce(to_jsonb(t) -> 'plan' ->> 'type', '') <> 'enterprise' "
+                      "ELSE FALSE END")
 
 # What the worker needs to run an audit; the engine reads the rest itself.
 # queued_seconds: from create to this claim (the run's metadata records it).
 CLAIM_RETURNING = f"""RETURNING a.audit_id::text AS audit_id, a.project_id, a.user_id, a.name, a.segment_name,
                   a.sample_size, a.requested_sample_size, a.notify, a.notify_user_ids, a.attempts, a.report_type,
+                  a.started_at AS claimed_at,
                   round(extract(epoch FROM {NOW} - a.created_at)::numeric, 1)::float AS queued_seconds"""
 
 STALE_CAUSE = ("The report job stopped responding while it ran this audit, so it was stopped. "
@@ -93,7 +97,7 @@ class Store:
 
     # ---- while running ---------------------------------------------------------------------
 
-    def heartbeat(self, project_id, audit_id, processed=None):
+    def heartbeat(self, project_id, audit_id, processed=None, claimed_at=None):
         """Renew the lease and move the progress bar. False means the audit is no longer
         running (cancelled or deleted under the job): the cue to stop."""
         row = self._run(f"""
@@ -102,12 +106,13 @@ class Store:
                 processed_sessions = CASE WHEN %(processed)s::int IS NULL THEN processed_sessions
                                           ELSE LEAST(GREATEST(%(processed)s::int, processed_sessions), sample_size) END
             WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid AND deleted_at IS NULL AND status = 'running'
-            RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "processed": processed})
+              AND {OWN_CLAIM}
+            RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "processed": processed, "claimed": claimed_at})
         return row is not None
 
     # ---- outcomes --------------------------------------------------------------------------
 
-    def finish(self, project_id, audit_id, report, html_key=None, pdf_key=None, metadata=None):
+    def finish(self, project_id, audit_id, report, html_key=None, pdf_key=None, metadata=None, claimed_at=None):
         """Store the report (and the run's metadata) and move to ready in one statement, so a ready
         audit always has a report to serve. False when the audit left running first (cancelled/deleted)."""
         row = self._run(f"""
@@ -117,39 +122,43 @@ class Store:
                 html_key = COALESCE(%(html)s, html_key), pdf_key = COALESCE(%(pdf)s, pdf_key), error = NULL,
                 metadata = COALESCE(%(meta)s::jsonb, metadata)
             WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid AND deleted_at IS NULL AND status = 'running'
+              AND {OWN_CLAIM}
             RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "report": json.dumps(report, ensure_ascii=False),
                                     "health": report.get("health"), "html": html_key, "pdf": pdf_key,
-                                    "meta": _json(metadata)})
+                                    "meta": _json(metadata), "claimed": claimed_at})
         return row is not None
 
-    def fail(self, project_id, audit_id, cause, metadata=None):
+    def fail(self, project_id, audit_id, cause, metadata=None, claimed_at=None):
         row = self._run(f"""
             UPDATE public.audits
             SET status = 'failed', error = %(cause)s, finished_at = {NOW}, heartbeat_at = NULL,
                 metadata = COALESCE(%(meta)s::jsonb, metadata)
             WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid AND deleted_at IS NULL AND status = 'running'
+              AND {OWN_CLAIM}
             RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "cause": (cause or "")[:1000],
-                                    "meta": _json(metadata)})
+                                    "meta": _json(metadata), "claimed": claimed_at})
         return row is not None
 
-    def save_metadata(self, project_id, audit_id, metadata):
+    def save_metadata(self, project_id, audit_id, metadata, claimed_at=None):
         """Record a run's metadata whatever the audit's status: a run that was cancelled or deleted
         under the job still took time and tokens. False when there is no such audit."""
-        return self._run("""
+        return self._run(f"""
             UPDATE public.audits SET metadata = %(meta)s::jsonb
-            WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid
-            RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "meta": _json(metadata) or "{}"}) is not None
+            WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid AND {OWN_CLAIM}
+            RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "meta": _json(metadata) or "{}",
+                                    "claimed": claimed_at}) is not None
 
-    def release(self, project_id, audit_id):
+    def release(self, project_id, audit_id, claimed_at=None):
         """Hand a running audit back to the queue (worker shutdown). The next claim starts it
         again from the beginning, and the claim this run made is given back: a deploy is not
         the audit's fault."""
-        row = self._run("""
+        row = self._run(f"""
             UPDATE public.audits
             SET status = 'queued', started_at = NULL, heartbeat_at = NULL, processed_sessions = 0,
                 attempts = GREATEST(attempts - 1, 0)
             WHERE project_id = %(pid)s AND audit_id = %(aid)s::uuid AND deleted_at IS NULL AND status = 'running'
-            RETURNING audit_id""", {"pid": project_id, "aid": audit_id})
+              AND {OWN_CLAIM}
+            RETURNING audit_id""", {"pid": project_id, "aid": audit_id, "claimed": claimed_at})
         return row is not None
 
     def reap_stale(self, minutes, max_attempts=MAX_ATTEMPTS):
@@ -206,16 +215,27 @@ class Store:
             return None
         return "deleted" if row["deleted"] else row["status"]
 
+    def notify_settings(self, audit_id):
+        return self._run("""
+            SELECT notify, notify_user_ids FROM public.audits WHERE audit_id = %(aid)s::uuid""", {"aid": audit_id})
+
     def recipients(self, project_id, user_ids, creator_id):
-        """Who an audit's email goes to: those of user_ids still active, with an address, in the
-        project's tenant (in the order given; the API checked their access when they were picked),
-        plus the project's name and the creator's, for the note under the email."""
+        """Who an audit's email goes to: those of user_ids who may still open the project's audits
+        (active, with an address, in the project's tenant, a role that covers the project and,
+        where roles apply, the AUDITS permission), in the order given, plus the project's name and
+        the creator's, for the note under the email."""
         ids = [int(i) for i in user_ids or []]
-        people = self._run("""
+        people = self._run(f"""
             SELECT u.user_id, u.email, coalesce(u.name, '') AS name
             FROM public.users u
-            JOIN public.projects p ON p.project_id = %(pid)s AND p.tenant_id = u.tenant_id
-            WHERE u.user_id = ANY(%(ids)s) AND u.deleted_at IS NULL AND coalesce(u.email, '') <> ''""",
+            JOIN public.projects p ON p.project_id = %(pid)s AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL
+            JOIN public.tenants t ON t.tenant_id = u.tenant_id AND t.deleted_at IS NULL
+            JOIN public.roles r ON r.role_id = u.role_id
+            WHERE u.user_id = ANY(%(ids)s) AND u.deleted_at IS NULL AND NOT u.service_account
+              AND coalesce(u.email, '') <> ''
+              AND (r.all_projects OR EXISTS (SELECT 1 FROM public.roles_projects rp
+                                             WHERE rp.role_id = r.role_id AND rp.project_id = p.project_id))
+              AND ({PLAN_WITHOUT_ROLES} OR 'AUDITS' = ANY(r.permissions))""",
                            {"pid": project_id, "ids": ids}, many=True) if ids else []
         order = {uid: n for n, uid in enumerate(ids)}
         people.sort(key=lambda p: order.get(p["user_id"], len(ids)))

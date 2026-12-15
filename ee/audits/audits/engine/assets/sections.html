@@ -621,7 +621,7 @@ function buildSlides(R) {
   M.compare = cmp; M.period = per; M.scope = M.scope || { kind: 'full' };
   for (const s of R.sections) { s.group = LEGACY_GROUPS[s.group] || s.group; by[s.key] = s; }
   const add = (o) => S.push(o);
-  const insight = (sec, short, ins, extra = '') => ins && ins.text && add({ sec, short: short + ': insight', ins, ai: true, src: [ins.basis, extra].filter(Boolean).join(' ') });
+  const insight = (sec, short, ins, extra = '') => ins && ins.text && add({ sec, short: short + ': insight', ins, ai: true, src: [esc(ins.basis), extra].filter(Boolean).join(' ') });
   const empty = (sec, short, title, text, src = '', opts = {}) => add({ sec, short, title, body: `<div class="empty-s">${esc(text)}</div>`, src, ...opts });
   const failed = (s) => add({ sec: s.group, short: TITLES[s.key], title: TITLES[s.key], ai: s.kind === 'ai',
     body: `<div class="failed-s"><b>${s.unavailable ? 'Not available for this period.' : 'This part could not be built.'}</b><span>${esc(s.error)}</span></div>`, src: '' });
@@ -844,7 +844,7 @@ const SLIDES = {
       const name = (c) => (c.kind === 'all' ? 'All sessions' : c.name) + (c.few ? ' · few' : '');
       X.listSlide('journeys', 'Journeys by group', 'Journeys by group', d.groupFacts, d.journeys.map((j, i) => ({ n: i + 1, t: esc(j.name),
         meta: `<div class="gbars" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">${cols.map((c, g) => `<div><small>${esc(name(c))}</small><span class="ibar"><i style="width:${Math.max(0.6, (100 * j.cells[g]) / max)}%"></i></span><b class="num">${share(j.cells[g])}</b></div>`).join('')}</div>` })),
-        `Share of each group’s visits, by journey. Groups: all sessions, the largest shared segments and the commonest values of the project’s metadata, with at least 30 sessions read (${cols.filter((c) => c.kind !== 'all').map((c) => `${c.name} ${fmt(c.sessions)} read`).join(', ')}); under 50 read is few, read with care. Bars share one scale, up to ${max}%.`, { ai: true });
+        `Share of each group’s visits, by journey. Groups: all sessions, the largest shared segments and the commonest values of the project’s metadata, with at least 30 sessions read (${cols.filter((c) => c.kind !== 'all').map((c) => `${esc(c.name)} ${fmt(c.sessions)} read`).join(', ')}); under 50 read is few, read with care. Bars share one scale, up to ${max}%.`, { ai: true });
     }
   },
   'journeys.actions'(s, d, X) {

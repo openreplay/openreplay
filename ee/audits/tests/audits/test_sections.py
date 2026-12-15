@@ -64,7 +64,11 @@ class TestRegistry(unittest.TestCase):
         jobs = registry.plan(["web.numbers", "journeys.actions", "journeys.overview"], compare_ok=True)
         self.assertEqual(jobs.count(("sample", "cur")), 1)
         jobs = registry.plan(["journeys.overview", "journeys.popular", "journeys.issues"], compare_ok=True)
-        self.assertEqual(jobs, [("coverage", "cur"), ("frictions", "cur"), ("journeyPeople", "cur"), ("sample", "cur")])
+        self.assertEqual(jobs, [("coverage", "cur"), ("frictions", "cur"), ("journeyPeople", "cur"), ("sample", "cur"),
+                                ("summary", "cur")])
+
+    def test_the_report_totals_are_read_whatever_the_chapters(self):
+        self.assertIn(("summary", "cur"), registry.plan(["adoption.features", "adoption.retention"], compare_ok=True))
 
     def test_check_orders_and_rejects(self):
         self.assertEqual(registry.check(["ux.numbers", "web.numbers"]), ["web.numbers", "ux.numbers"])
@@ -118,6 +122,17 @@ class TestScope(unittest.TestCase):
         self.assertNotIn("HAVING", sql)
         self.assertIn("datetime < toDateTime(86400)", sql)
         self.assertNotIn("GROUP BY", s.ids((0, DAY)))
+
+    def test_a_negative_event_filter_leaves_out_sessions_with_that_event(self):
+        g = {"filters": [{"name": "CLICK", "isEvent": True, "value": [], "operator": "is",
+                          "filters": [{"name": "label", "operator": "isNot", "value": ["Save"]}]}]}
+        s = Scope(1, g, prefix="s1_")
+        self.assertTrue(s.filtered)
+        for sql in (s.sessions((0, DAY), []), s.ids((0, DAY))):
+            self.assertIn("session_id NOT IN (", sql)
+            self.assertNotIn("HAVING", sql)
+            self.assertIn("{s1_f1:String}", sql)
+        self.assertEqual(s.params["s1_f1"], "Save")
 
     def test_event_filters_are_bound_and_prefixed(self):
         g = {"filters": [{"name": "CLICK", "isEvent": True, "value": [], "operator": "is",
@@ -1214,20 +1229,20 @@ class FakeStore:
     def __init__(self):
         self.finished, self.failed = None, None
 
-    def heartbeat(self, pid, aid, processed):
+    def heartbeat(self, pid, aid, processed, claimed_at=None):
         return True
 
-    def finish(self, pid, aid, report, html_key=None, pdf_key=None, metadata=None):
+    def finish(self, pid, aid, report, html_key=None, pdf_key=None, metadata=None, claimed_at=None):
         self.finished = (report, html_key)
         self.metadata = metadata
         return True
 
-    def fail(self, pid, aid, cause, metadata=None):
+    def fail(self, pid, aid, cause, metadata=None, claimed_at=None):
         self.failed = cause
         self.metadata = metadata
         return True
 
-    def release(self, pid, aid):
+    def release(self, pid, aid, claimed_at=None):
         return True
 
 
@@ -1708,8 +1723,8 @@ class TestSegmentsScope(unittest.TestCase):
     def test_the_ai_sample_reads_the_same_segments(self):
         from audits.engine import collect
         from audits.engine.filters import compile_filter_group
-        conds, having, names, params, described = collect.sample_scope({"segments": TWO, "filter": {"filters": []}}, 7, 0, DAY)
-        self.assertEqual((len(conds), having, names), (1, None, []))
+        conds, having, names, params, described, excluded = collect.sample_scope({"segments": TWO, "filter": {"filters": []}}, 7, 0, DAY)
+        self.assertEqual((len(conds), having, names, excluded), (1, None, [], None))
         self.assertTrue(conds[0].startswith("session_id IN (") and ") OR session_id IN (" in conds[0])
         self.assertTrue(params and all(k.startswith("u") for k in params))
         self.assertEqual(collect.sample_scope({"segments": [], "filter": TWO[0]["filter"]}, 7, 0, DAY), compile_filter_group(TWO[0]["filter"]))

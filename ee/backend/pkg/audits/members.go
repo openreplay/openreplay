@@ -8,8 +8,8 @@ import (
 
 // Members says which users may be emailed an audit's report: active users of
 // the project's tenant with an email address who can open the project (their
-// role covers all projects or lists this one) and, on an enterprise plan, have
-// the AUDITS permission. Satisfied by NewMembers.
+// role covers all projects or lists this one) and, where roles apply (EE, or an
+// enterprise plan), have the AUDITS permission. Satisfied by NewMembers.
 type Members interface {
 	Allowed(projectID int, ids []uint64) (map[uint64]bool, error)
 }
@@ -38,7 +38,8 @@ func (m *projectMembers) Allowed(projectID int, ids []uint64) (map[uint64]bool, 
 		  AND coalesce(u.email, '') <> ''
 		  AND (r.all_projects OR EXISTS (SELECT 1 FROM public.roles_projects rp
 		                                 WHERE rp.role_id = r.role_id AND rp.project_id = p.project_id))
-		  AND (coalesce(t.plan ->> 'type', '') <> 'enterprise' OR 'AUDITS' = ANY(r.permissions))`, projectID, asInt)
+		  AND (CASE WHEN to_jsonb(t) ? 'plan' THEN coalesce(to_jsonb(t) -> 'plan' ->> 'type', '') <> 'enterprise' ELSE FALSE END
+		       OR 'AUDITS' = ANY(r.permissions))`, projectID, asInt)
 	if err != nil {
 		return nil, fmt.Errorf("read audit recipients: %w", err)
 	}

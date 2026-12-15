@@ -282,6 +282,7 @@ One engine, two ways to run it; only settings differ.
 In EE the Helm chart sets everything: the worker runs only with an enterprise license and
 `global.audits.enabled` (default true), and the api chart sets `AUDITS_ENABLED`, `AUDITS_AI=false`
 and `AUDITS_RUNNER=queue` on every EE install. The worker needs Postgres (UPDATE on `public.audits`;
-SELECT on `public.users`, `public.projects`, `public.saved_searches`, `public.tenants`), ClickHouse
+SELECT on `public.users`, `public.projects`, `public.saved_searches`, `public.tenants`,
+`public.roles`, `public.roles_projects`), ClickHouse
 over HTTP, SMTP (`EMAIL_*`) and `SITE_URL`, and a stop timeout of at least 120 seconds so a running
 audit goes back to the queue on a deploy.

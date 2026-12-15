@@ -24,7 +24,7 @@ def prop(name, op, value):
 
 class Filters(unittest.TestCase):
     def test_url_path_becomes_a_location_event_condition(self):
-        conds, having, names, params, said = compile_filter_group({"filters": [prop("urlPath", "is", ["/client/account"])]})
+        conds, having, names, params, said, _ = compile_filter_group({"filters": [prop("urlPath", "is", ["/client/account"])]})
         self.assertEqual(conds, [])
         self.assertIn("`$event_name` = 'LOCATION'", having)
         self.assertEqual(names, ["LOCATION"])
@@ -34,22 +34,22 @@ class Filters(unittest.TestCase):
 
     def test_then_uses_sequence_match_and_and_uses_count(self):
         group = {"filters": [ev("CLICK", [prop("label", "contains", ["login"])]), ev("ISSUE", [prop("issue_type", "is", ["bad_request"])])]}
-        _, having, names, _, _ = compile_filter_group({**group, "eventsOrder": "then"})
+        _, having, names, _, _, _ = compile_filter_group({**group, "eventsOrder": "then"})
         self.assertIn("sequenceMatch('(?1).*(?2)')", having)
         self.assertEqual(names, ["CLICK", "ISSUE"])
-        _, having, _, _, _ = compile_filter_group({**group, "eventsOrder": "and"})
+        _, having, _, _, _, _ = compile_filter_group({**group, "eventsOrder": "and"})
         self.assertEqual(having.count("countIf("), 2)
         self.assertIn(" AND ", having)
-        _, having, _, _, _ = compile_filter_group({**group, "eventsOrder": "or"})
+        _, having, _, _, _, _ = compile_filter_group({**group, "eventsOrder": "or"})
         self.assertIn(" OR ", having)
 
     def test_empty_value_means_any(self):
-        conds, having, _, _, _ = compile_filter_group({"filters": [prop("userId", "is", []), ev("CLICK")]})
+        conds, having, _, _, _, _ = compile_filter_group({"filters": [prop("userId", "is", []), ev("CLICK")]})
         self.assertEqual(conds, ["notEmpty(ifNull(user_id, ''))"])
         self.assertIn("countIf((`$event_name` =", having)
 
     def test_session_columns_and_numeric_status(self):
-        conds, having, _, params, _ = compile_filter_group({"filters": [
+        conds, having, _, params, _, _ = compile_filter_group({"filters": [
             prop("metadata_1", "is", ["pay_as_you_go"]), prop("userCountry", "isNot", ["FR", "DE"]),
             ev("REQUEST", [prop("status", "=", ["400"]), prop("urlPath", "contains", ["/v2/"])])]})
         self.assertEqual(len(conds), 2)
@@ -68,6 +68,51 @@ class Filters(unittest.TestCase):
 
     def test_no_filters_is_all_traffic(self):
         self.assertEqual(compile_filter_group({"filters": []})[:3], ([], None, []))
+
+    def test_all_negative_event_filter_excludes_sessions(self):
+        conds, having, names, params, said, excluded = compile_filter_group(
+            {"filters": [ev("CLICK", [prop("label", "isNot", ["Save"])])]})
+        self.assertEqual((conds, having, names), ([], None, []))
+        self.assertIn("`$event_name` = ", excluded)
+        self.assertIn(" = {f1:String}", excluded)
+        self.assertNotIn("!=", excluded)
+        self.assertEqual(set(params.values()), {"CLICK", "Save"})
+        self.assertEqual(said, ['no CLICK event where label is "Save"'])
+
+    def test_negative_and_positive_event_filters_split(self):
+        _, having, names, _, _, excluded = compile_filter_group({"filters": [
+            ev("CLICK", [prop("label", "notContains", ["Save"])]),
+            ev("INPUT", [prop("label", "is", ["email"])])]})
+        self.assertIn("countIf(", having)
+        self.assertEqual(names, ["INPUT"])
+        self.assertIn("positionCaseInsensitive(", excluded)
+        self.assertIn("> 0", excluded)
+
+    def test_mixed_event_properties_stay_positive(self):
+        _, having, names, _, _, excluded = compile_filter_group(
+            {"filters": [ev("CLICK", [prop("label", "isNot", ["Save"]), prop("label", "contains", ["Sa"])])]})
+        self.assertIsNone(excluded)
+        self.assertIn("!=", having)
+        self.assertEqual(names, ["CLICK"])
+
+
+class Period(unittest.TestCase):
+    def read_window(self, end_ts, period_end):
+        audit = {"projectId": 7, "name": "Checkout", "periodStart": 100 * 86400, "periodEnd": period_end,
+                 "periodDays": 7, "sampleSize": 500, "filter": {"filters": []}, "segments": []}
+        seen = []
+        with mock.patch.object(collect, "data_floor", return_value=0), \
+                mock.patch.object(collect, "load_centroids", return_value=None), \
+                mock.patch.object(collect, "population", side_effect=lambda pid, s, e, *a, **k: seen.append((s, e)) or []):
+            with self.assertRaises(SystemExit):
+                collect.collect(types.SimpleNamespace(end_ts=end_ts, review=10), audit)
+        return seen[0]
+
+    def test_a_stored_period_end_bounds_the_sessions(self):
+        self.assertEqual(self.read_window(None, 107 * 86400), (100 * 86400, 107 * 86400))
+
+    def test_an_explicit_end_still_wins(self):
+        self.assertEqual(self.read_window(105 * 86400, 107 * 86400), (100 * 86400, 105 * 86400))
 
 
 class Weights(unittest.TestCase):

@@ -201,7 +201,7 @@ def load_centroids(pid):
     return rows[0]
 
 
-def population(pid, start, end, session_conds, having, names, fparams, model):
+def population(pid, start, end, session_conds, having, names, fparams, model, excluded=None):
     """One row per session (the sessions table holds duplicate rows, so every
     read groups by session_id)."""
     if model:
@@ -213,6 +213,11 @@ def population(pid, start, end, session_conds, having, names, fparams, model):
         cluster = "-1"
     where = ["project_id = {pid:UInt16}", "datetime >= toDateTime({start:UInt32})", "datetime < toDateTime({end:UInt32})"]
     where += session_conds
+    if excluded:
+        where.append(f"""session_id NOT IN (
+            SELECT session_id FROM product_analytics.events
+            WHERE project_id = {{pid:UInt16}} AND created_at >= toDateTime({{start:UInt32}})
+              AND created_at < toDateTime({{end:UInt32}}) + INTERVAL 1 DAY AND {excluded})""")
     params = {"pid": pid, "start": start, "end": end, **fparams}
     events = ""
     if having:
@@ -611,8 +616,8 @@ def sample_scope(audit, pid, start, end):
         from .sections.scope import UnionScope  # here: the sections package imports this module
         u = UnionScope(pid, segs)
         if not u.filtered:
-            return [], None, [], {}, u.described
-        return [f"session_id IN ({u.ids((start, end))})"], None, [], dict(u.params), u.described
+            return [], None, [], {}, u.described, None
+        return [f"session_id IN ({u.ids((start, end))})"], None, [], dict(u.params), u.described, None
     return compile_filter_group(audit["filter"])
 
 
@@ -623,7 +628,7 @@ def collect(args, audit=None):
     if getattr(args, "review", None) is None:
         args.review = audit.get("reviewDepth") or review_depth(audit["sampleSize"])
     pid = audit["projectId"]
-    end = int(args.end_ts or time.time())
+    end = int(args.end_ts or audit.get("periodEnd") or time.time())
     # a stored period is the window the data sections read, so the session sample reads the same one
     requested_start = int(audit["periodStart"]) if audit.get("periodStart") else end - audit["periodDays"] * 86400
     floor = data_floor(pid)
@@ -644,13 +649,13 @@ def collect(args, audit=None):
                       note=f"Sessions from {split_at} on, compared with {round((before[1] - before[0]) / 86400)} days before it.",
                       compareStart=before[0], compareEnd=before[1], splitAt=split_at)
 
-    session_conds, having, names, fparams, described = sample_scope(audit, pid, start, end)
-    filtered = bool(session_conds or having)
+    session_conds, having, names, fparams, described, excluded = sample_scope(audit, pid, start, end)
+    filtered = bool(session_conds or having or excluded)
     model = load_centroids(pid)
 
     print(f"[collect] {audit['name']} · project {pid} · {period['effectiveDays']} days · filter: {described or 'none'}")
     base_rows = population(pid, start, end, [], None, [], {}, model)
-    pop_rows = population(pid, start, end, session_conds, having, names, fparams, model) if filtered else base_rows
+    pop_rows = population(pid, start, end, session_conds, having, names, fparams, model, excluded) if filtered else base_rows
     if not pop_rows:
         raise SystemExit("The audit matches no sessions in this period. Nothing to report.")
     matched_ids = {r["id"] for r in pop_rows}
@@ -734,7 +739,7 @@ def collect(args, audit=None):
                                                       shared={"autoFeatures": ctx.shared.get("autoFeatures")}))
                 cmp = modules.compare("rest", "Rest of the project", "This segment", rest, pop_rows, other, mods)
         elif t.get("compare") == "period":
-            b_rows = population(pid, before[0], before[1], session_conds, having, names, fparams, None)
+            b_rows = population(pid, before[0], before[1], session_conds, having, names, fparams, None, excluded)
             print(f"[collect] comparison: {len(b_rows)} sessions before {period['splitAt']}")
             other = modules.run(side, modules.Ctx(pid, before[0], before[1], b_rows, inputs,
                                                   shared={"autoFeatures": ctx.shared.get("autoFeatures")}))

@@ -182,7 +182,8 @@ class Run:
 
     def beat(self):
         try:
-            if not self.store.heartbeat(self.audit["project_id"], self.audit["audit_id"], self.processed()):
+            if not self.store.heartbeat(self.audit["project_id"], self.audit["audit_id"], self.processed(),
+                                        claimed_at=self.audit.get("claimed_at")):
                 self.reason = self.reason or "cancelled"
         except Exception as e:  # a missed beat is not fatal; the lease is 10 minutes
             logger.warning("audit %s: heartbeat failed: %s", self.audit["audit_id"], str(e)[:200])
@@ -286,7 +287,7 @@ class Worker:
 
     def run_audit(self, a):
         """Run one claimed audit to an outcome: ready, failed, cancelled or released."""
-        pid, aid = a["project_id"], a["audit_id"]
+        pid, aid, claim = a["project_id"], a["audit_id"], a.get("claimed_at")
         t0 = time.time()
         run = Run(self.store, a, self.s.heartbeat_s, self.shutdown)
         clock = runinfo.Clock(t0)
@@ -321,13 +322,13 @@ class Worker:
                 raise
             clock.enter("finish")
             meta = self.metadata(a, run, clock, "ready", report, keys, work)
-            if self.store.finish(pid, aid, report, keys["html"], keys["pdf"], metadata=meta):
+            if self.store.finish(pid, aid, report, keys["html"], keys["pdf"], metadata=meta, claimed_at=claim):
                 outcome = "ready"
             else:
                 outcome = "cancelled"
                 self.outputs.delete(keys.values())
         except Stopped as e:
-            if e.reason == "shutdown" and self.store.release(pid, aid):
+            if e.reason == "shutdown" and self.store.release(pid, aid, claimed_at=claim):
                 outcome = "released"
             else:
                 outcome = "cancelled"
@@ -338,7 +339,7 @@ class Worker:
             else:
                 logger.error("audit %s failed:\n%s", aid, traceback.format_exc())
             meta = self.metadata(a, run, clock, "failed", report, keys, work, error=e)
-            outcome = "failed" if self.store.fail(pid, aid, cause, metadata=meta) else "cancelled"
+            outcome = "failed" if self.store.fail(pid, aid, cause, metadata=meta, claimed_at=claim) else "cancelled"
         finally:
             run.close()
             if outcome == "cancelled":  # the run still took time and tokens
@@ -371,7 +372,7 @@ class Worker:
         if not save:
             return
         try:
-            save(a["project_id"], a["audit_id"], meta)
+            save(a["project_id"], a["audit_id"], meta, claimed_at=a.get("claimed_at"))
         except Exception as e:  # the outcome is already stored; the metadata is a record, not a step
             logger.warning("audit %s: run metadata not stored: %s", a["audit_id"], str(e)[:200])
 
