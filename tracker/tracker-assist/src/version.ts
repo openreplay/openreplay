@@ -1,1 +1,1 @@
-export const pkgVersion = "11.0.24";
+export const pkgVersion = "11.0.25";

@@ -137,6 +137,14 @@ export interface Options {
    * @default false
    */
   requestConfirm: boolean;
+  /**
+   * While an agent watches the session, send the recording to the agent only
+   * and pause sending it to the backend, so the page uploads one stream
+   * instead of two. The saved replay has a gap for that time and continues
+   * from a full snapshot once the last agent leaves. Needs tracker 20.0.1+.
+   * @default false
+   */
+  singleStream: boolean;
 }
 
 enum CallingState {
@@ -208,6 +216,7 @@ export default class Assist {
         recordingConfirm: {},
         sessionConfirm: {},
         requestConfirm: false,
+        singleStream: false,
         socketHost: "",
         compressionEnabled: false,
         compressionMinBatchSize: 5000,
@@ -267,6 +276,8 @@ export default class Assist {
       if (this.assistDemandedRestart) {
         return;
       }
+      // before clean(): its socket disconnect must not find a pause to resume
+      this.pausableApp.setNetworkPaused?.(false);
       this.clean();
       // tracker stop => kill the connection completely; a genuine tracker
       // restart must reconnect with a fresh socket (new session/tab identity)
@@ -595,14 +606,27 @@ export default class Assist {
     }
     const finish = () => {
       this.restartInProgress = false;
+      if (!this.app.active()) {
+        // the restart failed: nothing may stay paused for a later tracker start
+        this.pausableApp.setNetworkPaused?.(false);
+      }
       const callbacks = this.pendingRestartCallbacks;
       this.pendingRestartCallbacks = [];
       return callbacks;
     };
     this.assistDemandedRestart = true;
     try {
+      const app = this.pausableApp;
+      const singleStream = this.options.singleStream && !!app.setNetworkPaused;
+      if (singleStream) {
+        // stop(false) leaves the worker's unsent batch behind
+        this.app.forceFlushBatch();
+      }
       this.app.stop(false);
       this.app.clearBuffers();
+      if (singleStream) {
+        app.setNetworkPaused?.(this.singleStreamWanted);
+      }
     } catch (e) {
       // a throwing stop must not leave restartInProgress set forever
       this.assistDemandedRestart = false;
@@ -626,6 +650,8 @@ export default class Assist {
                 this.app.debug.error(e);
               }
             });
+            // agents may have come or gone while the restart was in flight
+            this.syncSingleStream();
           })
           .catch((e) => {
             this.assistDemandedRestart = false;
@@ -634,6 +660,38 @@ export default class Assist {
           });
       }, 100);
     });
+  }
+
+  /** trackers before 20.0.1 can't pause the network stream */
+  private get pausableApp() {
+    return this.app as App & {
+      networkPaused?: boolean;
+      setNetworkPaused?: (paused: boolean) => void;
+    };
+  }
+
+  /** singleStream: true while the recording should reach the agents only */
+  private get singleStreamWanted(): boolean {
+    return (
+      this.options.singleStream &&
+      this.agentsConnected &&
+      this.sessionApproved &&
+      !!this.socket?.connected
+    );
+  }
+
+  /**
+   * singleStream: moves the recording between the backend and the agents.
+   * Done through a tracker restart, so the new target gets a full snapshot.
+   */
+  private syncSingleStream() {
+    const app = this.pausableApp;
+    if (!this.options.singleStream || !app.setNetworkPaused) {
+      return;
+    }
+    if (!!app.networkPaused !== this.singleStreamWanted) {
+      this.restartTracking();
+    }
   }
 
   /** trackers before 20.0 have no getSanitizedTitle */
@@ -733,6 +791,7 @@ export default class Assist {
 
     socket.on("disconnect", () => {
       this.clearSocketStableReset();
+      this.syncSingleStream();
     });
 
     // stale socket with our tabId still in the room (page reload); socket.io
@@ -935,6 +994,7 @@ export default class Assist {
         // no one left waiting for an answer
         this.closeSessionConfirmWindow();
       }
+      this.syncSingleStream();
     });
 
     socket.on("NO_AGENT", () => {
@@ -948,6 +1008,7 @@ export default class Assist {
         handleCallEnd();
       }
       this.closeSessionConfirmWindow();
+      this.syncSingleStream();
     });
 
     socket.on("call_end", (socketId, msg) => {

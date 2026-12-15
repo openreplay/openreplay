@@ -1,3 +1,7 @@
+## 20.0.1
+
+- recording batches and canvas frames can be paused while an Assist agent watches the session (tracker-assist 11.0.25 `singleStream` option); the session stays open on the backend and recording continues from a full snapshot afterwards
+
 ## 20.0.0
 
 - `randomizeMaskLength` option: masked text shows a random number of stars, from none to one per hidden character (spaces kept), and masked inputs drop up to a third, so the stars no longer show the length of what they hide. The count depends only on the length and a random key kept in `localStorage` (cleared by `discard()`), so repeats show the same stars and can't be pooled into the real length. `<select>` values and their options keep exact lengths, so the chosen option still shows

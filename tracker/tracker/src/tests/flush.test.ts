@@ -98,6 +98,38 @@ describe('forceFlushBatch', () => {
     app.stopCallbacks.slice(stops).forEach((cb) => cb())
   })
 
+  test('a paused network sends commits to the commit callbacks only', () => {
+    const committed: any[] = []
+    app.attachCommitCallback((messages) => committed.push(messages.map((message) => message[0])))
+    app.setNetworkPaused(true)
+
+    app.send([MType.CustomEvent, 'assist', '{}'])
+    app.commit()
+    expect(committed).toEqual([[MType.Timestamp, MType.TabData, MType.CustomEvent]])
+    expect(posted).toEqual([])
+
+    app.send([MType.CustomEvent, 'assist', '{}'])
+    app.forceFlushBatch()
+    expect(posted).toEqual(['forceFlushBatch'])
+
+    app.setNetworkPaused(false)
+    app.commitCallbacks.pop()
+  })
+
+  test('a paused network still gets a keepalive batch so the session stays open', () => {
+    app.setNetworkPaused(true)
+
+    for (let i = 0; i < 1000; i++) app.commit()
+    expect(posted).toEqual([])
+
+    app.send([MType.CustomEvent, 'assist', '{}'])
+    app.commit()
+    expect(posted).toHaveLength(1)
+    expect(posted[0].map((message) => message[0])).toEqual([MType.Timestamp, MType.TabData])
+
+    app.setNetworkPaused(false)
+  })
+
   test('does not hand over messages before the tracker is active', () => {
     app.activityState = COLD_START
     app.messages.push([MType.CustomEvent, 'early', '{}'])
