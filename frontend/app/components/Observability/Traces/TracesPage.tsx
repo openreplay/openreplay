@@ -276,7 +276,14 @@ function TracesPage() {
     const id = window.setInterval(() => {
       if (!document.hidden) store.tick();
     }, store.refreshEvery * 1000);
-    return () => window.clearInterval(id);
+    const onVisible = () => {
+      if (!document.hidden) store.tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [relative, store.refreshEvery, store.paused]);
 
   // another view closes the one opened

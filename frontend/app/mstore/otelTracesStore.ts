@@ -418,7 +418,7 @@ export default class OtelTracesStore {
 
   /** builds a rule's chip label; the page sets it with its translations */
   labelOf: (key: string) => string = (key) => key;
-  /** what the API answers beyond PR 5338; the page hides the rest */
+  /** what the API answers beyond its base endpoints; the page hides the rest */
   caps: TraceCaps = api.caps;
 
   private controller: AbortController | null = null;
@@ -442,6 +442,7 @@ export default class OtelTracesStore {
       | 'viewsSite'
       | 'viewsSeq'
       | 'keysAsked'
+      | 'viewsListing'
     >(this, {
       controller: false,
       landed: false,
@@ -452,6 +453,7 @@ export default class OtelTracesStore {
       viewsSite: false,
       viewsSeq: false,
       keysAsked: false,
+      viewsListing: false,
       rules: observableRef,
       window: observableRef,
       baselines: observableRef,
@@ -1347,6 +1349,7 @@ export default class OtelTracesStore {
   loadViews = async (siteId: string, viewer: TraceViewsViewer) => {
     const seq = ++this.viewsSeq;
     this.viewer = viewer;
+    this.viewsListing = true;
     if (this.viewsSite !== siteId) {
       this.viewsSite = siteId;
       this.views = [];
@@ -1361,7 +1364,17 @@ export default class OtelTracesStore {
       });
     } catch {
       /* no views to offer */
+    } finally {
+      if (seq === this.viewsSeq) this.viewsListing = false;
     }
+  };
+
+  private viewsListing = false;
+
+  /** a list asked before a change would undo it: ask again */
+  private afterViewChange = () => {
+    if (this.viewsListing && this.viewsSite && this.viewer)
+      void this.loadViews(this.viewsSite, this.viewer);
   };
 
   get view(): TraceView | null {
@@ -1372,8 +1385,7 @@ export default class OtelTracesStore {
     return this.view != null && !sameTraceRules(this.view.rules, this.ruleList);
   }
 
-  isOwnView = (v: TraceView) =>
-    v.userId === this.viewer?.id || v.userId === '-1';
+  isOwnView = (v: TraceView) => v.userId === this.viewer?.id;
 
   get canEditView(): boolean {
     const v = this.view;
@@ -1393,9 +1405,12 @@ export default class OtelTracesStore {
   saveView = async (name: string, isPublic: boolean) => {
     if (this.viewSaving) return;
     const rules = this.ruleList;
+    const site = this.viewsSite;
     this.viewSaving = true;
     try {
       const r = await api.createView({ name, isPublic, data: { rules } });
+      if (site !== this.viewsSite || !this.viewer) return;
+      const { id: userId, name: userName } = this.viewer;
       runInAction(() => {
         this.views = [
           ...this.views,
@@ -1403,13 +1418,14 @@ export default class OtelTracesStore {
             id: r.searchId,
             name: r.name ?? name,
             rules,
-            userId: this.viewer?.id ?? '-1',
-            userName: this.viewer?.name ?? '',
+            userId,
+            userName,
             isPublic: r.isPublic ?? isPublic,
           },
         ];
         this.viewId = r.searchId;
       });
+      this.afterViewChange();
     } finally {
       runInAction(() => (this.viewSaving = false));
     }
@@ -1417,7 +1433,7 @@ export default class OtelTracesStore {
 
   updateView = async () => {
     const v = this.view;
-    if (!v) return;
+    if (!v || this.viewSaving) return;
     const rules = this.ruleList;
     this.viewSaving = true;
     try {
@@ -1431,6 +1447,7 @@ export default class OtelTracesStore {
           x.id === v.id ? { ...x, rules } : x,
         );
       });
+      this.afterViewChange();
     } finally {
       runInAction(() => (this.viewSaving = false));
     }
@@ -1444,6 +1461,7 @@ export default class OtelTracesStore {
       this.views = this.views.filter((v) => v.id !== id);
       if (this.viewId === id) this.viewId = null;
     });
+    this.afterViewChange();
   };
 
   /* ── the open trace ────────────────────────────────────────────────── */

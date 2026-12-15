@@ -202,7 +202,7 @@ export interface OtelTraceViewBody {
   data: Record<string, unknown>;
 }
 
-/* ── proposed endpoints: what the Traces design reads that PR 5338 lacks ── */
+/* ── proposed endpoints: what the Traces design reads that the API lacks yet ── */
 
 /** one row per trace: the search's rules match a trace when any of its spans
     does, except duration and status, which are the trace's own */
@@ -285,7 +285,7 @@ export interface OtelTraceBaseline {
   count: number;
 }
 
-/** What a Traces API answers beyond PR 5338's endpoints; the page hides the
+/** What the traces API answers beyond its base endpoints; the page hides the
     rest. */
 export interface TraceCaps {
   /** trace rows that count their spans and errors, matched on any span */
@@ -310,8 +310,8 @@ export interface TraceCaps {
   logsByTraceId: boolean;
 }
 
-/** Everything the Traces page asks; the mock answers all of it, the API the
-    endpoints PR 5338 has. */
+/** Everything the Traces page asks. The traces API answers part of it; `caps`
+    says which of the rest it can, and the page hides what it can't. */
 export interface TracesApi {
   caps: TraceCaps;
   search: (

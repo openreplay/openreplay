@@ -11,7 +11,7 @@ import type {
   TracesApi,
 } from 'App/services/OtelTracesService';
 
-/** the endpoints PR 5338 has, as OtelTracesService (or a stand-in) answers them */
+/** the endpoints the traces API has, as OtelTracesService answers them */
 export type TracesTransport = Pick<
   TracesApi,
   | 'search'
@@ -33,7 +33,7 @@ type LogsSearch = (
   signal?: AbortSignal,
 ) => Promise<OtelLogsSearchResponse>;
 
-/** what PR 5338 answers; everything else the page hides */
+/** what the traces API answers today; everything else the page hides */
 export const LIVE_CAPS: TraceCaps = {
   traceRows: false,
   sort: false,
@@ -79,7 +79,7 @@ const notIn = (all: string[], out: readonly string[]) => {
   return all.filter((v) => !o.has(v.toLowerCase()));
 };
 
-/** the page's filter as PR 5338 reads it: exclusions it can't say become the
+/** the page's filter as the traces API reads it: exclusions it can't say become the
     rest of a closed list (status, kind) or an attribute (service); keys it
     has no column for are dropped */
 function toApiFilter(
@@ -142,7 +142,7 @@ const logOf = (l: OtelLogsSearchResponse['logs'][number]): OtelTraceLog => ({
 
 const unsupported = () => Promise.reject(new Error('Not in the traces API'));
 
-/** The Traces page on PR 5338's API: rows are root spans, the charts are
+/** The Traces page on the traces API: rows are root spans, the charts are
     counts and failures, span types come from attribute-key counts. */
 export function liveTracesApi(
   transport: TracesTransport,

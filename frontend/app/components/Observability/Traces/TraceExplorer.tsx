@@ -261,7 +261,6 @@ export function TraceExplorer({
   };
 
   /* ── the span's pane ──────────────────────────────────────────────── */
-  const [full, setFull] = useState(false);
   const [paneOpen, setPaneOpen] = useState(true);
   const host = useRef<HTMLDivElement>(null);
   const [boxH, setBoxH] = useState(560);
@@ -296,7 +295,6 @@ export function TraceExplorer({
     setCollapsed(new Set());
     setOpenGroups(new Set());
     setFocus(null);
-    setFull(false);
     setPaneOpen(true);
   }
   const clearSearch = target.clear;
@@ -460,13 +458,10 @@ export function TraceExplorer({
     <ValueSourceContext.Provider value={values as any}>
       <div
         ref={host}
-        className={`m-trc-split is-rows${full ? ' is-full' : ''}`}
+        className="m-trc-split is-rows"
         style={{ '--m-trc-h': `${boxH}px` } as CSSProperties}
       >
-        <div
-          className="m-trc-main"
-          {...(full ? { inert: true, hidden: true } : {})}
-        >
+        <div className="m-trc-main">
           <div className="m-trc-bar">
             <Segmented<View>
               ariaLabel={t('How to read the trace')}
@@ -594,7 +589,7 @@ export function TraceExplorer({
                             style={{ background: k.color }}
                             aria-hidden="true"
                           />
-                          {k.label}
+                          {colorBy === 'service' ? k.label : t(k.label)}
                         </span>
                       ))}
                     </div>
@@ -741,19 +736,7 @@ export function TraceExplorer({
         <SpanDrawer
           trace={trace}
           span={paneOpen ? span : null}
-          dock={{
-            onClose: () => {
-              setPaneOpen(false);
-              setFull(false);
-            },
-            width: 480,
-            onWidth: () => undefined,
-            max: 1200,
-            full,
-            onFull: setFull,
-            placement: 'below',
-            embedded: true,
-          }}
+          onClose={() => setPaneOpen(false)}
           rules={outer.rules}
           onTerm={outer.onTerm}
           canFilter={outer.canFilter}

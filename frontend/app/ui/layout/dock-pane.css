@@ -7,14 +7,7 @@
   min-height: 0;
   max-width: 100%;
   background: var(--m-surface-default);
-  animation: m-dock-in var(--m-duration-normal) var(--m-ease-out);
-}
-.m-dock.is-full {
-  flex: 1;
-  width: auto;
-}
-.m-dock__handle {
-  left: 0;
+  border-top: 1px solid var(--m-border-subtle);
 }
 .m-dock__line {
   --m-dock-line-h: 3.25rem;
@@ -62,27 +55,20 @@
 .m-dock__rest .m-drawer__eyebrow + .m-drawer__meta {
   margin-top: var(--m-space-2);
 }
-.m-dock.is-below .m-logs__tablist {
-  top: 3.25rem;
-}
-.m-dock.is-below .m-logs__pane {
-  --m-kv-sticky-top: calc(3.25rem + var(--m-logs-tabs-h));
-}
-.m-dock.is-below .m-logs__rawbar {
-  top: calc(3.25rem + var(--m-logs-tabs-h));
-}
-.m-dock.is-below {
-  width: auto;
-  border-top: 1px solid var(--m-border-subtle);
-}
-.m-dock.is-below .m-dock__body {
-  overflow-y: visible;
-}
-.m-dock.is-below .m-logs__rawbar {
-  top: calc(3.25rem + var(--m-logs-tabs-h));
-}
 .m-dock__rest > .m-drawer__facts:first-child {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+.m-dock__body {
+  overflow-y: visible;
+}
+.m-dock .m-logs__tablist {
+  top: 3.25rem;
+}
+.m-dock .m-logs__pane {
+  --m-kv-sticky-top: calc(3.25rem + var(--m-logs-tabs-h));
+}
+.m-dock .m-logs__rawbar {
+  top: calc(3.25rem + var(--m-logs-tabs-h));
 }

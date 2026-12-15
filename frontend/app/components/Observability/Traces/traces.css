@@ -64,17 +64,7 @@
   color: var(--m-content-muted);
   font-variant-numeric: tabular-nums;
 }
-.m-trc-signal__action {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  display: flex;
-  transform: translateY(-50%);
-  line-height: normal;
-}
-.m-trc-signal__action.is-idle {
-  visibility: hidden;
-}
+
 .m-trc-signal__sub:empty {
   display: none;
 }
@@ -138,12 +128,7 @@ span.m-trc-signals__pair {
   color: var(--m-content-secondary);
   font-variant-numeric: tabular-nums;
 }
-.m-trc-signals__swatch--bar {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  margin-right: var(--m-space-1);
-}
+
 .m-trc-signal__brush {
   position: absolute;
   top: 8px;
@@ -181,9 +166,6 @@ span.m-trc-signals__pair {
 @media (max-width: 1180px) {
   .m-trc-signals__row {
     gap: var(--m-space-5);
-  }
-  .m-trc-signal__action {
-    display: none;
   }
 }
 @media (max-width: 1120px) {
@@ -334,14 +316,6 @@ span.m-trc-signals__pair {
   font-size: var(--m-text-xs);
   color: var(--m-content-muted);
 }
-.m-trc-status--lg {
-  font-size: var(--m-text-lg);
-  font-weight: var(--m-weight-semibold);
-  color: var(--m-content-primary);
-}
-.m-trc-status--lg.is-error {
-  color: var(--m-content-danger);
-}
 
 .m-trc-share__key {
   display: inline-flex;
@@ -364,27 +338,7 @@ span.m-trc-signals__pair {
   min-height: 0;
   min-width: 0;
 }
-.m-trc-split.is-drawer {
-  height: var(--m-trc-h, 36rem);
-}
-.m-trc-split.is-drawer .m-trc-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.m-trc-split.is-drawer .m-trc-views {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-}
-.m-trc-split.is-drawer .m-dock {
-  border-left: 1px solid var(--m-border-subtle);
-}
-.m-trc-split.is-drawer .m-dock .m-pane-handle__line {
-  background: transparent;
-}
+
 .m-trc-split.is-rows {
   flex-direction: column;
 }
@@ -399,17 +353,13 @@ span.m-trc-signals__pair {
 .m-trc-split.is-rows .m-trc-wf {
   --m-trc-name-w: 30%;
 }
-.m-trc-split.is-full {
-  height: var(--m-trc-h, 36rem);
-}
-.m-trc-split.is-full .m-dock {
-  border: 0;
-}
+
 .m-trc-main[hidden] {
   display: none;
 }
 .m-trc-rules {
   margin-bottom: var(--m-space-4);
+  padding-inline-start: 2px;
 }
 .m-trc-rules .m-fchips__stack {
   display: flex;
@@ -755,10 +705,7 @@ span.m-trc-signals__pair {
   font-variant-numeric: tabular-nums;
   color: var(--m-content-primary);
 }
-.m-trc-step.is-danger .m-trc-step__text,
-.m-trc-step.is-danger .m-trc-step__text b {
-  color: var(--m-content-danger);
-}
+
 .m-trc-note {
   display: flex;
   align-items: center;
@@ -988,33 +935,6 @@ span.m-trc-signals__pair {
   overflow-wrap: anywhere;
 }
 
-.m-trc-headfacts {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--m-space-3);
-}
-.m-trc-headfacts__dur {
-  font-family: var(--m-font-num);
-  font-size: var(--m-text-md);
-  font-weight: var(--m-weight-semibold);
-  color: var(--m-content-primary);
-}
-.m-trc-headline {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--m-space-1) var(--m-space-6);
-  font-size: var(--m-text-xs);
-}
-.m-trc-headline__failure {
-  color: var(--m-content-danger);
-  cursor: pointer;
-}
-.m-trc-headline__failure:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 .m-trc-bar__search .m-recs__entryfield,
 .m-trc-bar__search .m-fbar__triggerwrap {
   width: 100%;
@@ -1068,15 +988,12 @@ span.m-trc-signals__pair {
   margin: 0;
   padding: 0;
   border-radius: var(--m-radius-chip);
+  background: none !important;
 }
 .m-trc-door--chip .m-chip {
   height: var(--m-control-height-sm);
 }
 
-.m-trc-door--chip {
-  padding: 0;
-  background: none !important;
-}
 .m-trc-door--chip:hover .m-chip,
 .m-trc-door--chip[data-state='open'] .m-chip {
   filter: brightness(1.15);
@@ -1161,7 +1078,6 @@ span.m-trc-signals__pair {
 .m-trc-sheet [data-slot='drawer-head'] .m-drawer__meta {
   align-items: baseline;
 }
-.m-trc-sheet [data-slot='drawer-head'] .m-drawer__meta > .m-btn,
 .m-trc-sheet
   [data-slot='drawer-head']
   .m-drawer__meta
@@ -1203,9 +1119,6 @@ span.m-trc-signals__pair {
   border-radius: 0;
   background: none;
   box-shadow: none;
-}
-.m-trc-rules {
-  padding-inline-start: 2px;
 }
 .m-trc-rules .m-fchips .m-fchip {
   grid-template-columns: auto auto !important;

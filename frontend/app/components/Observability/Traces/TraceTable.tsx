@@ -114,7 +114,7 @@ const opt = <T,>(cond: boolean, c: Column<T>): Column<T>[] => (cond ? [c] : []);
 /**
  * The list: traces, or spans. A trace reads when, what was asked, who
  * answered, how long and whether it failed. No user column: the list is the
- * telemetry. Time, Service, Duration and Status sort.
+ * telemetry. `sortable` limits sorting to what the API can order by.
  */
 export function TraceTable({
   rows,

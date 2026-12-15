@@ -19,7 +19,7 @@ import {
 import { JsonTree } from '@/ui/data/json-tree';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { Segmented } from '@/ui/inputs/toggle-group';
-import { DockPane, type DockPaneProps } from '@/ui/layout/DockPane';
+import { DockPane } from '@/ui/layout/DockPane';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/layout/tabs';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import {
@@ -69,17 +69,7 @@ import {
 export interface SpanDrawerProps {
   trace: Trace;
   span: Span | null;
-  dock: Pick<
-    DockPaneProps,
-    | 'onClose'
-    | 'width'
-    | 'onWidth'
-    | 'max'
-    | 'full'
-    | 'onFull'
-    | 'placement'
-    | 'embedded'
-  >;
+  onClose: () => void;
   /** the rules a value's menu reads and writes: the list's, behind the drawer */
   rules: readonly TraceRule[];
   onTerm: (
@@ -121,7 +111,7 @@ type Correlate = 'trace' | 'time';
 export function SpanDrawer({
   trace,
   span,
-  dock,
+  onClose,
   rules,
   onTerm,
   canFilter,
@@ -415,14 +405,9 @@ export function SpanDrawer({
   return (
     <DockPane
       open
-      {...dock}
+      onClose={onClose}
       name={t('the span')}
-      leading={
-        dock.placement === 'below' ? (
-          <Depth trace={trace} span={span} hue={hueOf?.(span)} />
-        ) : undefined
-      }
-      eyebrow={dock.placement === 'below' ? undefined : t('Span')}
+      leading={<Depth trace={trace} span={span} hue={hueOf?.(span)} />}
       title={span.name}
       brief={
         <>

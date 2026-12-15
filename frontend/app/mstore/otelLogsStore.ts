@@ -1333,7 +1333,7 @@ export default class OtelLogsStore {
 
   updateView = async () => {
     const v = this.view;
-    if (!v) return;
+    if (!v || this.viewSaving) return;
     const rules = this.ruleList;
     this.viewSaving = true;
     try {

@@ -73,10 +73,10 @@ const codesOf = (run: readonly SignalBucket[]) => {
 };
 
 /**
- * The three signals: Traces (or Spans), Errors, Duration. One time axis: a
- * pointer reads the same minute in every head, and every chart narrows the
- * window on a drag. Errors stack by the HTTP code of the first failure, four
- * shades of the error red and a grey Other; the head is the key.
+ * The signals: Traces (or Spans), Errors and, with percentiles, Duration. One
+ * time axis: a pointer reads the same minute in every head, and every chart
+ * narrows the window on a drag. Errors stack by the HTTP code of the first
+ * failure where the API splits them, four shades of red and a grey Other.
  */
 export function TraceSignals({
   buckets,
@@ -94,8 +94,8 @@ export function TraceSignals({
   onCode,
   percentiles = true,
 }: TraceSignalsProps) {
-  const { t: tr } = useTranslation();
-  const t = useChartTheme();
+  const { t } = useTranslation();
+  const theme = useChartTheme();
   const [hover, setHover] = useState<number | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [hotLine, setHotLine] = useState<'p50' | 'p95' | null>(null);
@@ -109,8 +109,8 @@ export function TraceSignals({
     const v = getComputedStyle(document.documentElement)
       .getPropertyValue('--m-mark-danger')
       .trim();
-    return /^#[0-9a-f]{6}$/i.test(v) ? v : t.danger;
-  }, [t]);
+    return /^#[0-9a-f]{6}$/i.test(v) ? v : theme.danger;
+  }, [theme]);
   const shades = useMemo(
     () => [
       danger,
@@ -140,11 +140,11 @@ export function TraceSignals({
       colour: shades[i],
     }));
     const rest = all - segs.reduce((n, g) => n + g.n, 0);
-    if (rest > 0) segs.push({ name: tr('Other'), n: rest, colour: t.axis });
+    if (rest > 0) segs.push({ name: t('Other'), n: rest, colour: theme.axis });
     return segs
       .filter((g) => g.n > 0)
       .map((g) => ({ ...g, pct: (g.n / all) * 100 }));
-  }, [focus, buckets, named, shades, t, tr]);
+  }, [focus, buckets, named, shades, theme, t]);
   const read = useMemo(() => {
     if (!focus) return total;
     const count = focus.reduce((n, b) => n + b.count, 0);
@@ -168,12 +168,12 @@ export function TraceSignals({
   const perMin = buckets.length ? total.count / Math.max(1, minutes) : 0;
   const rate =
     perMin >= 1
-      ? tr('{{n}}/min', { n: fmtCount(Math.round(perMin)) })
-      : tr('{{n}}/h', { n: (perMin * 60).toFixed(1).replace(/\.0$/, '') });
+      ? t('{{n}}/min', { n: fmtCount(Math.round(perMin)) })
+      : t('{{n}}/h', { n: (perMin * 60).toFixed(1).replace(/\.0$/, '') });
 
   const common = {
     labels,
-    t,
+    theme,
     hover,
     setHover,
     setBrush,
@@ -183,13 +183,13 @@ export function TraceSignals({
     step: STEP_WORDS(step),
   };
   // two lines, two hues: chart slots 1 (p50) and 5 (p95); each figure wears its line's colour
-  const p95Hue = t.series[4] ?? t.text;
-  const p50Hue = t.series[0] ?? t.axis;
+  const p95Hue = theme.series[4] ?? theme.text;
+  const p50Hue = theme.series[0] ?? theme.axis;
   const span =
     brush && focus && focus.length
       ? `${clockLabel(focus[0].from, withDate, zone, secs)}${
           focus.length > 1
-            ? ` ${tr('to')} ${clockLabel(focus[focus.length - 1].to, withDate, zone, secs)}`
+            ? ` ${t('to')} ${clockLabel(focus[focus.length - 1].to, withDate, zone, secs)}`
             : ''
         }`
       : null;
@@ -209,15 +209,15 @@ export function TraceSignals({
             {
               type: 'bar',
               data: buckets.map((b) => b.count),
-              color: t.axis,
+              color: theme.axis,
             },
           ]}
           yFormat={(v) => compactCount(v)}
-          ariaLabel={tr('{{what}} over time', { what: noun[1] })}
+          ariaLabel={t('{{what}} over time', { what: noun[1] })}
         />
         <SignalChart
           {...common}
-          title={tr('Errors')}
+          title={t('Errors')}
           figure={fmtCount(read.errors)}
           sub={
             !focus && read.count && failedBy.length === 0
@@ -230,7 +230,7 @@ export function TraceSignals({
               <span
                 className="m-trc-mix"
                 role="img"
-                aria-label={tr('Errors by HTTP code: {{list}}', {
+                aria-label={t('Errors by HTTP code: {{list}}', {
                   list: shareOf
                     .map((g) => `${g.name} ${Math.round(g.pct)}%`)
                     .join(', '),
@@ -260,11 +260,13 @@ export function TraceSignals({
                     <>
                       <span
                         className="m-ckey__mark"
-                        style={{ background: at >= 0 ? shades[at] : t.axis }}
+                        style={{
+                          background: at >= 0 ? shades[at] : theme.axis,
+                        }}
                         aria-hidden="true"
                       />
                       <span className="m-trc-signals__key">
-                        {k === NO_CODE ? tr('No code') : k}
+                        {k === NO_CODE ? t('No code') : k}
                       </span>{' '}
                       {fmtCount(n)}
                     </>
@@ -280,8 +282,8 @@ export function TraceSignals({
                       lit={hot === k}
                       title={
                         codeActive(k)
-                          ? tr('Show every code again')
-                          : tr('Only {{code}}', { code: k })
+                          ? t('Show every code again')
+                          : t('Only {{code}}', { code: k })
                       }
                       onMouseEnter={() => setHot(k)}
                       onMouseLeave={() => setHot(null)}
@@ -307,7 +309,7 @@ export function TraceSignals({
                     <DropdownMenuTrigger asChild>
                       <ChartKey
                         className="m-trc-signals__pair"
-                        aria-label={tr('{{n}} more HTTP codes', {
+                        aria-label={t('{{n}} more HTTP codes', {
                           n: failedBy.length - 3,
                         })}
                       >
@@ -328,12 +330,12 @@ export function TraceSignals({
                             <span
                               className="m-trc-signals__swatch"
                               style={{
-                                background: at >= 0 ? shades[at] : t.axis,
+                                background: at >= 0 ? shades[at] : theme.axis,
                               }}
                               aria-hidden="true"
                             />
                             <span style={{ flex: 1 }}>
-                              {k === NO_CODE ? tr('No code') : k}
+                              {k === NO_CODE ? t('No code') : k}
                             </span>
                             <b className="m-trc-more__n">{fmtCount(n)}</b>
                           </DropdownMenuItem>
@@ -367,20 +369,20 @@ export function TraceSignals({
                         {
                           type: 'bar' as const,
                           stack: 'codes',
-                          dim: hot != null && hot !== tr('Other'),
+                          dim: hot != null && hot !== t('Other'),
                           data: buckets.map(
                             (b) =>
                               b.errors -
                               named.reduce((n, k) => n + (b.byCode[k] ?? 0), 0),
                           ),
-                          color: t.axis,
+                          color: theme.axis,
                         },
                       ]
                     : []),
                 ]
           }
           yFormat={(v) => compactCount(v)}
-          ariaLabel={tr('Errors over time')}
+          ariaLabel={t('Errors over time')}
           categoryAt={(i, v) => {
             const b = buckets[i];
             if (!b || !(v > 0)) return null;
@@ -389,14 +391,14 @@ export function TraceSignals({
               top += b.byCode[k] ?? 0;
               if (v <= top) return (b.byCode[k] ?? 0) > 0 ? k : null;
             }
-            return v <= b.errors && b.errors - top > 0 ? tr('Other') : null;
+            return v <= b.errors && b.errors - top > 0 ? t('Other') : null;
           }}
           onCategory={setHot}
         />
         {percentiles && (
           <SignalChart
             {...common}
-            title={tr('Duration')}
+            title={t('Duration')}
             figure={null}
             keyed={(
               [
@@ -444,7 +446,7 @@ export function TraceSignals({
               },
             ]}
             yFormat={(v) => fmtDuration(v)}
-            ariaLabel={tr('Duration over time, p50 and p95')}
+            ariaLabel={t('Duration over time, p50 and p95')}
           />
         )}
       </div>
@@ -452,7 +454,7 @@ export function TraceSignals({
         {back && (
           <Button variant="subtle" size="sm" onClick={back.onBack}>
             <Undo2 size={13} aria-hidden="true" />
-            {tr('Back to {{label}}', { label: back.label })}
+            {t('Back to {{label}}', { label: back.label })}
           </Button>
         )}
         <span
@@ -466,16 +468,16 @@ export function TraceSignals({
               {brush && (
                 <span className="m-trc-signals__cue">
                   {' '}
-                  · {tr('release to narrow')}
+                  · {t('release to narrow')}
                 </span>
               )}
             </>
           ) : (
             <>
-              {tr('Bars of {{step}}', { step: STEP_WORDS(step) })}
+              {t('Bars of {{step}}', { step: STEP_WORDS(step) })}
               <span className="m-trc-signals__cue">
                 {' '}
-                · {tr('drag across any chart to narrow')}
+                · {t('drag across any chart to narrow')}
               </span>
             </>
           )}
@@ -492,14 +494,14 @@ export function TraceSignals({
             onClick={() => (slowActive ? onSlowOff?.() : onSlower(total.p95))}
             title={
               slowActive
-                ? tr('Show every one again')
-                : tr('Keep only the {{what}} that took {{d}} or more', {
+                ? t('Show every one again')
+                : t('Keep only the {{what}} that took {{d}} or more', {
                     what: noun[1],
                     d: fmtDuration(total.p95),
                   })
             }
           >
-            {tr('Slower than p95')}
+            {t('Slower than p95')}
             {slowActive && <X size={12} aria-hidden="true" />}
           </Button>
         )}
@@ -528,7 +530,7 @@ function SignalChart({
   series,
   yFormat,
   labels,
-  t,
+  theme,
   hover,
   step,
   setHover,
@@ -549,7 +551,7 @@ function SignalChart({
   series: Series[];
   yFormat: (v: number) => string;
   labels: string[];
-  t: ChartTheme;
+  theme: ChartTheme;
   hover: number | null;
   step: string;
   setHover: (i: number | null) => void;
@@ -585,11 +587,11 @@ function SignalChart({
     )
     .join('|');
   const option = useMemo(() => {
-    const base = baseOption(t);
+    const base = baseOption(theme);
     return {
       ...base,
       animationDuration: 0,
-      animationDurationUpdate: t.duration,
+      animationDurationUpdate: theme.duration,
       grid: { left: 52, right: 4, top: 8, bottom: 26, containLabel: false },
       tooltip: { show: false },
       xAxis: {
@@ -597,11 +599,11 @@ function SignalChart({
         data: labels,
         boundaryGap: true,
         axisTick: { show: false },
-        axisLine: { show: true, lineStyle: { color: t.grid } },
+        axisLine: { show: true, lineStyle: { color: theme.grid } },
         axisLabel: {
-          color: t.textMuted,
-          fontFamily: t.font,
-          fontSize: t.fontSize - 1,
+          color: theme.textMuted,
+          fontFamily: theme.font,
+          fontSize: theme.fontSize - 1,
           margin: 12,
           hideOverlap: true,
         },
@@ -612,12 +614,12 @@ function SignalChart({
         splitNumber: 2,
         minInterval: series[0]?.type === 'bar' ? 1 : undefined,
         axisLabel: {
-          color: t.textMuted,
-          fontFamily: t.font,
-          fontSize: t.fontSize - 1,
+          color: theme.textMuted,
+          fontFamily: theme.font,
+          fontSize: theme.fontSize - 1,
           formatter: (v: number) => yFormat(v),
         },
-        splitLine: { lineStyle: { color: t.grid } },
+        splitLine: { lineStyle: { color: theme.grid } },
       },
       series: series.map((s) =>
         s.type === 'bar'
@@ -649,7 +651,7 @@ function SignalChart({
             },
       ),
     };
-  }, [labels, t, seriesKey]);
+  }, [labels, theme, seriesKey]);
 
   useEffect(() => {
     const c = inst;

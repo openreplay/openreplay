@@ -459,29 +459,25 @@
 @supports not selector(::-webkit-scrollbar) {
   .m-page__body,
   .m-drawer__body,
-  .m-logs__rail,
-  .m-tfit {
+  .m-logs__rail {
     scrollbar-width: thin;
     scrollbar-color: var(--m-border-strong) transparent;
   }
 }
 .m-page__body::-webkit-scrollbar,
 .m-drawer__body::-webkit-scrollbar,
-.m-logs__rail::-webkit-scrollbar,
-.m-tfit::-webkit-scrollbar {
+.m-logs__rail::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 .m-page__body::-webkit-scrollbar-track,
 .m-drawer__body::-webkit-scrollbar-track,
-.m-logs__rail::-webkit-scrollbar-track,
-.m-tfit::-webkit-scrollbar-track {
+.m-logs__rail::-webkit-scrollbar-track {
   background: transparent;
 }
 .m-page__body::-webkit-scrollbar-thumb,
 .m-drawer__body::-webkit-scrollbar-thumb,
-.m-logs__rail::-webkit-scrollbar-thumb,
-.m-tfit::-webkit-scrollbar-thumb {
+.m-logs__rail::-webkit-scrollbar-thumb {
   border-radius: var(--m-radius-full);
   background: var(--m-border-strong);
 }
