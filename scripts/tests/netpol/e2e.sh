@@ -200,12 +200,15 @@ else
   sc=$(cat "$RUN/code")
   [ "$sc" = 200 ] && res E9-search PASS "api -> CH logs/search http 200" || res E9-search FAIL "logs/search http $sc: $(head -c 150 "$RUN/body")"
   since=$(date -u -d "@$((RUN_ID))" +%Y-%m-%dT%H:%M:%SZ)
-  kubectl -n app logs deploy/otel-collector-openreplay --since-time="$since" >"$RUN/collector.log" 2>&1 || true
-  if grep -qE 'dial tcp|i/o timeout|connection refused|no route to host|context deadline' "$RUN/collector.log"; then
-    res E9-export FAIL "collector -> CH network error: $(grep -m1 -oE '(dial tcp|i/o timeout|connection refused|no route to host|context deadline)[^\"]{0,80}' "$RUN/collector.log")"
-  elif grep -qE '"error": "code: [0-9]+' "$RUN/collector.log"; then
-    res E9-export PASS "collector reached CH (server error: $(grep -m1 -oE 'code: [0-9]+, message: [^,\"]{0,60}' "$RUN/collector.log"), F31)"
-  else res E9-export FAIL "no export result in collector log"; fi
+  # With otel-collector.kafka.enabled=true the writer pod exports to CH.
+  exp=otel-collector-openreplay
+  kubectl -n app get deploy "$exp-writer" >/dev/null 2>&1 && exp=$exp-writer
+  kubectl -n app logs deploy/$exp --since-time="$since" >"$RUN/export.log" 2>&1 || true
+  if grep -qE 'dial tcp|i/o timeout|connection refused|no route to host|context deadline' "$RUN/export.log"; then
+    res E9-export FAIL "$exp network error: $(grep -m1 -oE '(dial tcp|i/o timeout|connection refused|no route to host|context deadline)[^\"]{0,80}' "$RUN/export.log")"
+  elif grep -qE '"error": "code: [0-9]+' "$RUN/export.log"; then
+    res E9-export PASS "$exp reached CH (server error: $(grep -m1 -oE 'code: [0-9]+, message: [^,\"]{0,60}' "$RUN/export.log"), F31)"
+  else res E9-export FAIL "no export result in $exp log"; fi
 fi
 
 # E10/E11: tasks evaluated the alert and sent the webhook to the internet.
