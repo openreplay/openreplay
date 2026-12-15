@@ -1,3 +1,4 @@
+import { LINE_SMOOTH, echartsSmooth } from '@/ui/data/line-smooth';
 import { BarChart, LineChart } from 'echarts/charts';
 import React from 'react';
 
@@ -128,7 +129,7 @@ function TimeseriesChart(props: Props) {
           type,
           stack: stack ? 'total' : undefined,
           showSymbol: false,
-          smooth: type === 'line',
+          ...(type === 'line' ? echartsSmooth(LINE_SMOOTH) : {}),
           lineStyle: type === 'line' ? { width: 2 } : undefined,
           areaStyle: type === 'line' && area ? { opacity: 0.2 } : undefined,
           itemStyle: { color: s.color },

@@ -289,7 +289,10 @@ function Line({ retention, inGrid, onDrill, selected }: Omit<Props, 'view'>) {
           role="status"
           style={{ left: x(tip.d), top: Math.max(T, y(tip.v)) }}
         >
-          <div>{t('Day {{n}}', { n: tip.d })}</div>
+          <div>
+            {dayName(addDays(retention.start, tip.d))} ·{' '}
+            {t('Day {{n}}', { n: tip.d })}
+          </div>
           <div className="m-ret__tip-row">
             <span>
               <i aria-hidden="true" />
