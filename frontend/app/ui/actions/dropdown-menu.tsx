@@ -24,7 +24,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         className={cn(
           'm-pop z-[var(--m-z-dropdown)] min-w-40 rounded-surface border border-border-default bg-surface-raised',
-          'm-elevated p-3 outline-none',
+          'm-elevated p-2 outline-none',
           className,
         )}
         {...props}
@@ -41,7 +41,7 @@ export function DropdownMenuItem({
   return (
     <D.Item
       className={cn(
-        'flex h-[var(--m-control-height-md)] cursor-pointer select-none items-center gap-4 rounded-control px-5 text-sm outline-none',
+        'flex h-[var(--m-control-height-md)] cursor-pointer select-none items-center gap-4 rounded-control px-4 text-sm outline-none',
 
         'm-hover',
         'text-content-secondary data-[highlighted]:bg-surface-hover data-[highlighted]:text-content-primary',

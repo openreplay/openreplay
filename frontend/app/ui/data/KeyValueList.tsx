@@ -120,6 +120,8 @@ function KeyName({ name, query }: { name: string; query: string }) {
 
 function Row({ item, query }: { item: KeyValueItem; query: string }) {
   const { t } = useTranslation();
+  // the menu opens where the value was clicked, not at the row's left edge
+  const [at, setAt] = useState(0);
   if (item.block) return <BlockRow item={item} query={query} />;
   const cls = `m-kv__row${item.state ? ` is-${item.state}` : ''}`;
   const inner = (
@@ -127,7 +129,9 @@ function Row({ item, query }: { item: KeyValueItem; query: string }) {
       <span className="m-kv__key" title={item.key}>
         <KeyName name={item.key} query={query} />
       </span>
-      <span className={`m-kv__value${item.tone ? ` is-${item.tone}` : ''}`}>
+      <span
+        className={`m-kv__value${item.tone ? ` is-${item.tone}` : ''}${item.value === '-' || item.value === '' ? ' is-empty' : ''}`}
+      >
         <Highlight text={item.value} query={query} />
       </span>
       {item.state === 'out' ? (
@@ -157,11 +161,32 @@ function Row({ item, query }: { item: KeyValueItem; query: string }) {
     <div role="listitem">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className={cls}>
+          <button
+            type="button"
+            className={cls}
+            onPointerDown={(e) =>
+              setAt(
+                Math.max(
+                  0,
+                  Math.round(
+                    e.clientX - e.currentTarget.getBoundingClientRect().left,
+                  ) - 12,
+                ),
+              )
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown')
+                setAt(0);
+            }}
+          >
             {inner}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="m-kv__menu">
+        <DropdownMenuContent
+          align="start"
+          alignOffset={at}
+          className="m-kv__menu"
+        >
           <DropdownMenuItems items={item.menu} />
         </DropdownMenuContent>
       </DropdownMenu>

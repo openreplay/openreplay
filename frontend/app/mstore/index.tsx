@@ -24,6 +24,7 @@ import LoginStore from './loginStore';
 import MetricStore from './metricStore';
 import NotificationStore from './notificationStore';
 import OtelLogsStore from './otelLogsStore';
+import OtelTracesStore from './otelTracesStore';
 import ProjectsStore from './projectsStore';
 import RecordingsStore from './recordingsStore';
 import RoleStore from './roleStore';
@@ -93,6 +94,7 @@ export class RootStore {
   analyticsStore: AnalyticsStore;
   issuesStore: IssuesStore;
   otelLogsStore: OtelLogsStore;
+  otelTracesStore: OtelTracesStore;
 
   constructor() {
     this.dashboardStore = new DashboardStore();
@@ -126,6 +128,7 @@ export class RootStore {
     this.analyticsStore = new AnalyticsStore();
     this.issuesStore = new IssuesStore();
     this.otelLogsStore = new OtelLogsStore();
+    this.otelTracesStore = new OtelTracesStore();
     // Before any component renders: child effects (the integration callback
     // among them) run ahead of Router's own mount effect.
     this.initClient();

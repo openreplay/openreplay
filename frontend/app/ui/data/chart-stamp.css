@@ -1,0 +1,43 @@
+:root {
+  --m-stamp-lane: 22px;
+}
+.m-cstamp__line {
+  position: absolute;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--m-border-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--m-duration-fast) var(--m-ease-out);
+}
+.m-cstamp__line.is-on {
+  opacity: 1;
+}
+.m-cstamp__chip {
+  position: absolute;
+  bottom: calc(-1 * var(--m-stamp-lane));
+  display: inline-flex;
+  align-items: center;
+  gap: var(--m-space-3);
+  padding: 1px 6px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-content-primary);
+  color: var(--m-surface-default);
+  font-size: var(--m-text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition:
+    left var(--m-duration-normal) var(--m-ease-out),
+    opacity var(--m-duration-fast) var(--m-ease-out),
+    transform var(--m-duration-fast) var(--m-ease-out);
+}
+.m-cstamp__chip.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.m-cstamp__step {
+  opacity: 0.6;
+}

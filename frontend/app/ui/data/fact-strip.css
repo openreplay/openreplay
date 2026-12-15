@@ -1,13 +1,13 @@
 .m-facts {
   display: grid;
-  gap: var(--m-space-5) var(--m-space-6);
+  gap: var(--m-space-2) var(--m-space-6);
   margin: 0;
   min-width: 0;
 }
 .m-facts__cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
 }
 .m-facts__cell dt {
@@ -17,19 +17,21 @@
   white-space: nowrap;
 }
 .m-facts__cell dd {
-  margin: 0;
+  /* the value's line is a door's box, so doors and plain values line up */
+  margin: 0 calc(-1 * var(--m-space-3));
+  padding: 0 var(--m-space-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--m-text-sm);
   font-weight: var(--m-weight-regular);
-  /* in rem, so a mono value's line box matches to the subpixel */
-  line-height: calc(var(--m-text-sm) * 1.4);
+  line-height: var(--m-control-height-sm);
   color: var(--m-content-primary);
 }
 .m-facts__cell dd.is-mono {
   font-family: var(--m-font-mono);
   font-size: var(--m-text-xs);
+  line-height: var(--m-control-height-sm);
   font-variant-numeric: tabular-nums;
 }
 .m-facts__cell dd.is-danger {
@@ -50,9 +52,11 @@
 }
 .m-facts__door {
   display: inline-block;
-  max-width: calc(100% + 12px);
-  margin: -2px -6px;
-  padding: 2px 6px;
+  max-width: calc(100% + 2 * var(--m-space-3));
+  height: var(--m-control-height-sm);
+  margin: 0 calc(-1 * var(--m-space-3));
+  padding: 0 var(--m-space-3);
+  vertical-align: top;
   overflow: hidden;
   border: 0;
   border-radius: var(--m-radius-control);
@@ -74,7 +78,7 @@
   outline-offset: 1px;
 }
 .m-facts__door.is-in {
-  box-shadow: inset 2px 0 0 var(--m-accent-bright);
+  background: var(--m-surface-active);
 }
 .m-facts__door.is-out {
   text-decoration: line-through;

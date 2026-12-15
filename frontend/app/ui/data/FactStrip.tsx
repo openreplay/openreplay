@@ -21,6 +21,8 @@ export interface Fact {
   empty?: boolean;
   /** opened from the value, which hovers like a row */
   menu?: readonly MenuItem[];
+  /** takes its whole row: a sentence, not a word (a span's error) */
+  wide?: boolean;
   /** already in the search: filtered by, or left out */
   state?: 'in' | 'out';
 }
@@ -78,7 +80,11 @@ export function FactStrip({
             .filter(Boolean)
             .join(' ');
           return (
-            <div key={f.label} className="m-facts__cell">
+            <div
+              key={f.label}
+              className="m-facts__cell"
+              style={f.wide ? { gridColumn: '1 / -1' } : undefined}
+            >
               <dt>{f.label}</dt>
               <dd
                 className={cls || undefined}

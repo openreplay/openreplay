@@ -106,10 +106,7 @@ export function navTree(t: TFunction, f: NavFlags): readonly NavGroup[] {
       icon: 'observability',
       items: [
         leaf('observability', MENU.LOGS, t('Logs')),
-        {
-          ...leaf('observability', MENU.TRACES, t('Traces')),
-          badge: t('Soon'),
-        },
+        leaf('observability', MENU.TRACES, t('Traces')),
         {
           ...leaf('observability', MENU.OTEL_METRICS, t('Metrics')),
           badge: t('Soon'),

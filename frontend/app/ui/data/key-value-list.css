@@ -10,6 +10,9 @@
   top: var(--m-kv-sticky-top, 0);
   z-index: 1;
   padding-block: var(--m-space-3);
+  /* as wide as the rows' hover, which reaches past the text */
+  margin-inline: calc(-1 * var(--m-space-3));
+  padding-inline: var(--m-space-3);
   background: var(--m-surface-default);
 }
 .m-kv__search .m-search {
@@ -56,6 +59,7 @@
 .m-kv__title {
   font-size: var(--m-text-sm);
   font-weight: var(--m-weight-medium);
+  color: var(--m-content-primary);
 }
 .m-kv__count {
   font-size: var(--m-text-xs);
@@ -103,15 +107,18 @@ button.m-kv__row[data-state='open'] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--m-content-secondary);
+  color: var(--m-content-muted);
 }
 .m-kv__path {
-  color: var(--m-content-muted);
+  color: var(--m-content-decorative);
 }
 .m-kv__value {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--m-content-primary);
+}
+.m-kv__value.is-empty {
+  color: var(--m-content-disabled);
 }
 .m-kv__value.is-danger,
 .m-kv__block.is-danger {

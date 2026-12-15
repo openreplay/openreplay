@@ -7,6 +7,12 @@ import {
 } from 'mobx';
 
 import {
+  facetNamed,
+  facetOn,
+  facetToggleValues,
+  replaceFacet,
+} from 'App/components/Observability/facet-rules';
+import {
   DEFAULT_LOG_PRESET,
   EXPORT_LIMIT,
   type LogRule,
@@ -135,6 +141,8 @@ export default class OtelLogsStore {
   zoomStack: LogWindow[] = [];
   page = 1;
   display: LogsDisplay = 'data';
+  /** Drilldown on one attribute, from a facet's icon */
+  drillKey: string | null = null;
   columns: string[] = [];
   formatJson = true;
   /** keys put on the rail; null keeps the defaults */
@@ -628,6 +636,8 @@ export default class OtelLogsStore {
   setRules = (rules: Filter[], outside = false) => {
     this.rules = rules;
     this.restCollapsed = outside;
+    // a view with every filter removed is no longer the one applied
+    if (!rules.length) this.viewId = null;
   };
 
   clearRules = () => {
@@ -736,6 +746,48 @@ export default class OtelLogsStore {
       true,
     );
   };
+
+  /** a rail box: untick to leave a value out, all ticked again is no
+      filter; the level has no exclude in the API, so it narrows instead */
+  toggleFacet = (key: string, value: string, listed: readonly string[]) => {
+    const next = facetToggleValues(this.ruleList, key, value, listed, {
+      same: (a, b) => sameValue(key, a, b),
+      includeOnly: key === 'level',
+    });
+    this.setRules(
+      replaceFacet(
+        this.rules,
+        key,
+        next
+          ? {
+              ...logFilter(key, this.labelOf(key)),
+              operator: next.operator,
+              value: next.values,
+            }
+          : null,
+      ),
+      true,
+    );
+  };
+
+  /** this value and no other */
+  onlyFacet = (key: string, value: string) =>
+    this.setRules(
+      replaceFacet(this.rules, key, {
+        ...logFilter(key, this.labelOf(key)),
+        value: [value],
+      }),
+      true,
+    );
+
+  /** every box ticked again */
+  allFacet = (key: string) =>
+    this.setRules(replaceFacet(this.rules, key, null), true);
+
+  facetOn = (key: string, value: string) =>
+    facetOn(this.ruleList, key, value, (a, b) => sameValue(key, a, b));
+
+  facetNamed = (key: string) => facetNamed(this.ruleList, key);
 
   clearFacet = (key: string) => {
     this.setRules(
@@ -866,6 +918,18 @@ export default class OtelLogsStore {
 
   setDisplay = (d: LogsDisplay) => {
     this.display = d;
+    if (d === 'data') this.drillKey = null;
+  };
+
+  setDrillKey = (key: string | null) => {
+    this.drillKey = key;
+  };
+
+  /** a facet's icon: Drilldown on that one attribute, again to show them all */
+  drillInto = (key: string) => {
+    const same = this.display === 'drill' && this.drillKey === key;
+    this.display = 'drill';
+    this.drillKey = same ? null : key;
   };
 
   toggleColumn = (key: string) => {
@@ -1271,7 +1335,7 @@ export default class OtelLogsStore {
 
   updateView = async () => {
     const v = this.view;
-    if (!v) return;
+    if (!v || this.viewSaving) return;
     const rules = this.ruleList;
     this.viewSaving = true;
     try {

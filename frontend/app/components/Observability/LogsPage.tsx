@@ -5,9 +5,9 @@ import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { DisplayShell } from '@/ui/filters/DisplayMenu';
 import { RefreshControl } from '@/ui/filters/RefreshControl';
 import { SegmentIndicator } from '@/ui/filters/SegmentIndicator';
+import { ViewSwitch } from '@/ui/filters/ViewSwitch';
 import { DateRange } from '@/ui/inputs/DateRange';
 import { Switch } from '@/ui/inputs/switch';
-import { Segmented } from '@/ui/inputs/toggle-group';
 import { ListFooter } from '@/ui/layout/ListFooter';
 import { NewRowsBand } from '@/ui/layout/NewRowsBand';
 import { PageCard, PagePanel } from '@/ui/layout/PageCard';
@@ -18,10 +18,18 @@ import {
   useRowsChoice,
   useRowsPerPage,
 } from '@/ui/layout/rows-per-page';
+import { useHoldPlace } from '@/ui/layout/use-hold-place';
 import { useViewport } from '@/ui/layout/use-viewport';
 import { toast } from '@/ui/overlays/toast';
 import { Tooltip } from '@/ui/overlays/tooltip';
-import { Bookmark, ChartColumn, PanelLeftOpen, Undo2 } from 'lucide-react';
+import {
+  Bookmark,
+  ChartColumn,
+  LayoutGrid,
+  PanelLeftOpen,
+  Table2,
+  Undo2,
+} from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import {
   type CSSProperties,
@@ -110,6 +118,7 @@ import {
   withLink,
 } from './logs-logic';
 import './logs.css';
+import { behindNotice } from './valueMenu';
 
 const DAY = 86_400_000;
 const REFRESH_CHOICES = [5, 10, 30, 60];
@@ -146,6 +155,8 @@ function LogsPage() {
   const [railDragging, setRailDragging] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [naming, setNaming] = useState(false);
+  // a filter set from the rail, the legend or a drawer never moves the page
+  const { ref: holdRef, hold } = useHoldPlace(store.rules.length > 0);
   store.labelOf = (k) => keyLabel(t, k);
 
   useEffect(() => {
@@ -708,21 +719,21 @@ function LogsPage() {
       <FacetRail
         facets={facetKeys.map((key) => {
           const { values, loading, failed } = store.facetValuesOf(key);
-          const on = store.valuesOn(key);
           // the API matches these values exactly, case included
           const list = values.map((v) => ({
             value: v.value,
             label: valueLabel(t, key, v.value),
             count: v.count,
-            on: on.includes(v.value),
+            on: store.facetOn(key, v.value),
           }));
-          for (const v of on)
+          // a value the rules name stays listed, so its box can be put back
+          for (const v of store.facetNamed(key))
             if (!list.some((x) => x.value === v))
               list.push({
                 value: v,
                 label: valueLabel(t, key, v),
                 count: 0,
-                on: true,
+                on: store.facetOn(key, v),
               });
           return {
             key,
@@ -732,8 +743,11 @@ function LogsPage() {
             failed,
           };
         })}
-        onToggle={(k, v) => store.toggleValue(k, v)}
-        onClearFacet={store.clearFacet}
+        onToggle={store.toggleFacet}
+        onOnly={store.onlyFacet}
+        onSelectAll={store.allFacet}
+        onDrill={store.drillInto}
+        drillKey={store.display === 'drill' ? store.drillKey : null}
         onHide={() => store.setRail(false)}
         facetKeys={facetKeys}
         onFacetKeys={store.setFacetKeys}
@@ -757,7 +771,7 @@ function LogsPage() {
           />
         )}
 
-        {!phone && store.view ? (
+        {!phone && store.rules.length > 0 && store.view ? (
           <SegmentIndicator
             kind="view"
             name={store.view.name}
@@ -790,214 +804,229 @@ function LogsPage() {
           !phone && filters && <PagePanel spills>{filters}</PagePanel>
         )}
 
-        <PagePanel>
-          <div
-            className={`m-logs${store.railOpen ? '' : ' m-logs--rail-hidden'}${railDragging ? ' is-resizing' : ''}`}
-            style={
-              {
-                '--m-logs-rail-w': `${store.railWidth}px`,
-                '--m-logs-rail-cur':
-                  store.railOpen && withRail ? `${store.railWidth}px` : '0px',
-              } as CSSProperties
-            }
-          >
-            {!phone && (
-              // kept without a rail: it holds the grid's first column
-              <div
-                className="m-logs__railbox"
-                {...(!store.railOpen || !withRail
-                  ? { inert: true, 'aria-hidden': true }
-                  : {})}
-              >
-                <div className="m-logs__railfill">{withRail && rail}</div>
-              </div>
-            )}
-            {withRail && (
-              <PaneHandle
-                className="m-logs__handle"
-                open={store.railOpen}
-                width={store.railWidth}
-                min={180}
-                max={420}
-                closeBelow={120}
-                onWidth={store.setRailWidth}
-                onOpen={store.setRail}
-                onDragging={setRailDragging}
-                name={t('the facets')}
-              />
-            )}
-            <div className="m-logs__main">
-              {withRail && !store.railOpen && (
-                <div className="m-logs__edge">
-                  <span className="m-logs__edge-show">
-                    <IconButton
-                      icon={<PanelLeftOpen size={14} />}
-                      label={t('Show the facets')}
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => store.setRail(true)}
-                    />
-                  </span>
+        <div
+          ref={holdRef}
+          className="m-hold-below"
+          onPointerDownCapture={hold}
+          onKeyDownCapture={hold}
+        >
+          <PagePanel>
+            <div
+              className={`m-logs${store.railOpen ? '' : ' m-logs--rail-hidden'}${railDragging ? ' is-resizing' : ''}`}
+              style={
+                {
+                  '--m-logs-rail-w': `${store.railWidth}px`,
+                  '--m-logs-rail-cur':
+                    store.railOpen && withRail ? `${store.railWidth}px` : '0px',
+                } as CSSProperties
+              }
+            >
+              {!phone && (
+                // kept without a rail: it holds the grid's first column
+                <div
+                  className="m-logs__railbox"
+                  {...(!store.railOpen || !withRail
+                    ? { inert: true, 'aria-hidden': true }
+                    : {})}
+                >
+                  <div className="m-logs__railfill">{withRail && rail}</div>
                 </div>
               )}
-              <div className="m-logs__bar" ref={bar}>
-                <span className="m-logs__bar-legend" ref={setLegendSlot} />
-                <span className="m-logs__headend">
-                  <Segmented
-                    ariaLabel={t('Display as')}
-                    value={store.display}
-                    onChange={(v) => store.setDisplay(v as 'data' | 'drill')}
-                    options={[
-                      {
-                        value: 'data',
-                        label: t('Data'),
-                        title: t('Every line, newest first'),
-                      },
-                      {
-                        value: 'drill',
-                        label: t('Drilldown'),
-                        title: t(
-                          'Every attribute of these lines, as how its values split',
-                        ),
-                      },
-                    ]}
-                  />
-                  {windowControl}
-                  <RefreshControl
-                    every={store.refreshEvery}
-                    paused={store.paused}
-                    choices={REFRESH_CHOICES}
-                    onEvery={store.setRefresh}
-                    onPause={store.setPaused}
-                    onRefresh={() =>
-                      relative
-                        ? void store.run()
-                        : store.setWindow({ preset: DEFAULT_LOG_PRESET })
-                    }
-                    refreshLabel={
-                      relative
-                        ? undefined
-                        : t('Back to {{label}}, refreshed', {
-                            label: presetLabel(DEFAULT_LOG_PRESET),
-                          })
-                    }
-                    unavailable={relative ? undefined : fixedRange}
-                  />
-                  <IconButton
-                    icon={<ChartColumn size={15} />}
-                    label={
-                      store.chartOpen
-                        ? t('Hide the chart')
-                        : t('Show the chart')
-                    }
-                    pressed={store.chartOpen}
-                    onClick={toggleChart}
-                  />
-                  <ExportControl
-                    total={store.total}
-                    totalKnown={store.totalKnown}
-                    loaded={store.logs.length}
-                    collect={store.collectExport}
-                    from={bounds.from}
-                    to={bounds.to}
-                    columns={store.columns}
-                    ruleCount={ruleCount}
-                    zone={zone}
-                  />
-                  {displayControl}
-                </span>
-              </div>
-              {chart}
-              <NewRowsBand
-                count={store.newCount}
-                label={t('Show {{n}} new lines', {
-                  n: compactCount(store.newCount),
-                  count: store.newCount,
-                })}
-                stickyTop="var(--m-logs-bar-h, 3rem)"
-                onShow={store.showNew}
-              />
-              {status === 'loading' ? (
-                <SkeletonRows rows={8} />
-              ) : store.logs.length === 0 ? (
-                empty
-              ) : store.display === 'drill' ? (
-                <LogDrilldown
-                  cards={drillCards(
-                    store.facets,
-                    store.total,
-                    store.facetOffer,
-                  )}
-                  total={store.total}
-                  valuesOf={store.facetValuesOf}
-                  onShown={store.loadFacetValues}
-                  epoch={store.fetchSeq}
-                  termState={store.termState}
-                  onTerm={store.setTerm}
-                  rules={store.ruleList}
+              {withRail && (
+                <PaneHandle
+                  className="m-logs__handle"
+                  open={store.railOpen}
+                  width={store.railWidth}
+                  min={180}
+                  max={420}
+                  closeBelow={120}
+                  onWidth={store.setRailWidth}
+                  onOpen={store.setRail}
+                  onDragging={setRailDragging}
+                  name={t('the facets')}
                 />
-              ) : (
-                <>
-                  {(store.pageError || store.searchFailed) &&
-                  store.pageRows.length === 0 ? (
-                    // a failed search has no page to ask again: search anew
-                    failed(
-                      store.searchFailed
-                        ? () => void store.run()
-                        : store.retryPage,
-                    )
-                  ) : store.pageLoading ? (
-                    <SkeletonRows rows={Math.min(store.pageSize, 12)} />
-                  ) : (
-                    <LogTable
-                      rows={store.pageRows}
-                      withDate={withDate}
-                      zone={zone}
-                      openId={store.openId}
-                      onOpen={store.openLog}
-                      onPlay={play}
-                      columns={store.columns}
-                      formatJson={store.formatJson}
+              )}
+              <div className="m-logs__main">
+                {withRail && !store.railOpen && (
+                  <div className="m-logs__edge">
+                    <span className="m-logs__edge-show">
+                      <IconButton
+                        icon={<PanelLeftOpen size={14} />}
+                        label={t('Show the facets')}
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => store.setRail(true)}
+                      />
+                    </span>
+                  </div>
+                )}
+                <div className="m-logs__bar" ref={bar}>
+                  <span className="m-logs__bar-legend" ref={setLegendSlot} />
+                  <span className="m-logs__headend">
+                    <ViewSwitch<'data' | 'drill'>
+                      ariaLabel={t('Display as')}
+                      value={store.display}
+                      onChange={store.setDisplay}
+                      options={[
+                        {
+                          value: 'data',
+                          label: t('Data'),
+                          icon: <Table2 size={15} />,
+                        },
+                        {
+                          value: 'drill',
+                          label: t('Drilldown'),
+                          icon: <LayoutGrid size={15} />,
+                        },
+                      ]}
                     />
-                  )}
-                  <ListFooter
-                    fit="logs"
-                    page={store.page}
-                    pageSize={store.pageSize}
-                    total={store.pagerTotal}
-                    noun={(count, n) =>
-                      store.capped
-                        ? t('the newest {{n}} · {{total}} in this window', {
-                            n,
-                            total: store.total.toLocaleString(),
-                          })
-                        : t('{{n}} lines', {
-                            count,
-                            // no histogram counted them: as many as loaded, and more
-                            n: store.totalKnown
-                              ? n
-                              : `${store.logs.length.toLocaleString()}+`,
-                          })
-                    }
-                    hint={
-                      store.capped
-                        ? t(
-                            'The newest {{n}} of {{total}}; narrow the window for the rest.',
-                            {
-                              n: compactCount(EXPORT_LIMIT),
-                              total: compactCount(store.total),
-                            },
-                          )
+                    {windowControl}
+                    <RefreshControl
+                      every={store.refreshEvery}
+                      paused={store.paused}
+                      choices={REFRESH_CHOICES}
+                      onEvery={store.setRefresh}
+                      onPause={store.setPaused}
+                      onRefresh={() =>
+                        relative
+                          ? void store.run()
+                          : store.setWindow({ preset: DEFAULT_LOG_PRESET })
+                      }
+                      refreshLabel={
+                        relative
+                          ? undefined
+                          : t('Back to {{label}}, refreshed', {
+                              label: presetLabel(DEFAULT_LOG_PRESET),
+                            })
+                      }
+                      unavailable={relative ? undefined : fixedRange}
+                    />
+                    <IconButton
+                      icon={<ChartColumn size={15} />}
+                      label={
+                        store.chartOpen
+                          ? t('Hide the chart')
+                          : t('Show the chart')
+                      }
+                      pressed={store.chartOpen}
+                      onClick={toggleChart}
+                    />
+                    <ExportControl
+                      total={store.total}
+                      totalKnown={store.totalKnown}
+                      loaded={store.logs.length}
+                      collect={store.collectExport}
+                      from={bounds.from}
+                      to={bounds.to}
+                      columns={store.columns}
+                      ruleCount={ruleCount}
+                      zone={zone}
+                    />
+                    {displayControl}
+                  </span>
+                </div>
+                {chart}
+                <NewRowsBand
+                  count={store.newCount}
+                  label={t('Show {{n}} new lines', {
+                    n: compactCount(store.newCount),
+                    count: store.newCount,
+                  })}
+                  stickyTop="var(--m-logs-bar-h, 3rem)"
+                  onShow={store.showNew}
+                />
+                {status === 'loading' ? (
+                  <SkeletonRows rows={8} />
+                ) : store.logs.length === 0 ? (
+                  empty
+                ) : store.display === 'drill' ? (
+                  <LogDrilldown
+                    cards={drillCards(
+                      store.facets,
+                      store.total,
+                      store.facetOffer,
+                    )}
+                    total={store.total}
+                    valuesOf={store.facetValuesOf}
+                    onShown={store.loadFacetValues}
+                    epoch={store.fetchSeq}
+                    termState={store.termState}
+                    onTerm={store.setTerm}
+                    rules={store.ruleList}
+                    scope={
+                      store.drillKey
+                        ? {
+                            key: store.drillKey,
+                            label: keyLabel(t, store.drillKey),
+                            onClear: () => store.setDrillKey(null),
+                          }
                         : undefined
                     }
-                    onPage={store.setPage}
-                    onPageSize={(n) => setRowsPerPage(n)}
                   />
-                </>
-              )}
+                ) : (
+                  <>
+                    {(store.pageError || store.searchFailed) &&
+                    store.pageRows.length === 0 ? (
+                      // a failed search has no page to ask again: search anew
+                      failed(
+                        store.searchFailed
+                          ? () => void store.run()
+                          : store.retryPage,
+                      )
+                    ) : store.pageLoading ? (
+                      <SkeletonRows rows={Math.min(store.pageSize, 12)} />
+                    ) : (
+                      <LogTable
+                        rows={store.pageRows}
+                        withDate={withDate}
+                        zone={zone}
+                        openId={store.openId}
+                        onOpen={store.openLog}
+                        onPlay={play}
+                        columns={store.columns}
+                        formatJson={store.formatJson}
+                      />
+                    )}
+                    <ListFooter
+                      locale="en-US"
+                      fit="logs"
+                      page={store.page}
+                      pageSize={store.pageSize}
+                      total={store.pagerTotal}
+                      noun={(count, n) =>
+                        store.capped
+                          ? t('the newest {{n}} · {{total}} in this window', {
+                              n,
+                              total: store.total.toLocaleString('en-US'),
+                            })
+                          : t('{{n}} lines', {
+                              count,
+                              // no histogram counted them: as many as loaded, and more
+                              n: store.totalKnown
+                                ? n
+                                : `${store.logs.length.toLocaleString('en-US')}+`,
+                            })
+                      }
+                      hint={
+                        store.capped
+                          ? t(
+                              'The newest {{n}} of {{total}}; narrow the window for the rest.',
+                              {
+                                n: compactCount(EXPORT_LIMIT),
+                                total: compactCount(store.total),
+                              },
+                            )
+                          : undefined
+                      }
+                      onPage={store.setPage}
+                      onPageSize={(n) => setRowsPerPage(n)}
+                    />
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </PagePanel>
+          </PagePanel>
+        </div>
       </PageCard>
       <LogDrawer
         line={store.openLine}
@@ -1015,6 +1044,16 @@ function LogsPage() {
         // the answer is the list; undoing a filter keeps the line open
         onTerm={(key, value, operator, on) => {
           store.setTerm(key, value, operator, on);
+          toast.info(
+            behindNotice(
+              t,
+              t('Logs list'),
+              keyLabel(t, key),
+              valueLabel(t, key, value),
+              operator,
+              on,
+            ),
+          );
           if (on) store.open(null);
         }}
         columns={store.columns}

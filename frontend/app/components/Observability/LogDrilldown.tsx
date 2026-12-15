@@ -1,3 +1,4 @@
+import { Button } from '@/ui/actions/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +9,7 @@ import {
 import { SearchField } from '@/ui/inputs/SearchField';
 import { ListFooter } from '@/ui/layout/ListFooter';
 import { Tooltip } from '@/ui/overlays/tooltip';
-import { CircleMinus, Copy, ListFilter } from 'lucide-react';
+import { CircleMinus, Copy, ListFilter, X } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import {
   type RefObject,
@@ -51,6 +52,14 @@ export interface LogDrilldownProps {
   ) => void;
   /** the search's rules: a card splits only the values they keep */
   rules: readonly LogRule[];
+  /** a key's name on its card; the Logs page's by default */
+  labelOf?: (key: string) => string;
+  /** "across 1,169 traces", where Logs says lines */
+  rowsText?: (n: string) => string;
+  /** one attribute only, from a facet's icon, and the way back to all */
+  scope?: { key: string; label: string; onClear: () => void };
+  /** keys whose values the API can't exclude */
+  noExclude?: readonly string[];
 }
 
 export const DRILL_SIZES = [12, 24, 48] as const;
@@ -127,20 +136,26 @@ export const LogDrilldown = observer(function LogDrilldown({
   termState,
   onTerm,
   rules,
+  labelOf,
+  rowsText,
+  scope,
+  noExclude = ['level'],
 }: LogDrilldownProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
+  const label = (key: string) => labelOf?.(key) ?? keyLabel(t, key);
+  const scoped = scope ? cards.filter((a) => a.key === scope.key) : cards;
   const shown = q
-    ? cards.filter(
+    ? scoped.filter(
         (a) =>
-          keyLabel(t, a.key).toLowerCase().includes(q) ||
+          label(a.key).toLowerCase().includes(q) ||
           a.name.toLowerCase().includes(q) ||
           valuesOf(a.key).values.some((v) =>
             valueLabel(t, a.key, v.value).toLowerCase().includes(q),
           ),
       )
-    : cards;
+    : scoped;
   const [page, setPage] = useState(1);
   const [choice, setChoice] = useState<number | 'fit'>('fit');
   const gridRef = useRef<HTMLDivElement>(null);
@@ -151,7 +166,7 @@ export const LogDrilldown = observer(function LogDrilldown({
     .map((a) => a.key)
     .sort()
     .join('|');
-  useEffect(() => setPage(1), [q, cardKeys]);
+  useEffect(() => setPage(1), [q, cardKeys, scope?.key]);
   const pages = Math.max(1, Math.ceil(shown.length / size));
   const at = Math.min(page, pages);
   const paged = shown.slice((at - 1) * size, at * size);
@@ -169,19 +184,40 @@ export const LogDrilldown = observer(function LogDrilldown({
           value={query}
           onChange={setQuery}
         />
+        {scope && (
+          <Button
+            variant="subtle"
+            size="sm"
+            onClick={scope.onClear}
+            aria-label={t('Show every attribute, not only {{label}}', {
+              label: scope.label,
+            })}
+          >
+            {t('Showing {{label}}', { label: scope.label })}
+            <X size={12} aria-hidden="true" />
+          </Button>
+        )}
         <span className="m-logs__drill-count">
-          {t('{{n}} attributes across {{lines}} lines', {
-            n: shown.length,
-            count: shown.length,
-            lines: compactCount(total),
-          })}
+          {rowsText
+            ? t('{{n}} attributes across {{rows}}', {
+                n: shown.length,
+                count: shown.length,
+                rows: rowsText(compactCount(total)),
+              })
+            : t('{{n}} attributes across {{lines}} lines', {
+                n: shown.length,
+                count: shown.length,
+                lines: compactCount(total),
+              })}
         </span>
       </div>
       {shown.length === 0 ? (
         <p className="m-logs__drill-none">
           {q
             ? t('No attribute or value matches “{{q}}”.', { q: query })
-            : t('No attributes in this window.')}
+            : scope
+              ? t('Nothing here carries {{label}}.', { label: scope.label })
+              : t('No attributes in this window.')}
         </p>
       ) : (
         <>
@@ -190,15 +226,19 @@ export const LogDrilldown = observer(function LogDrilldown({
               <DrillCardView
                 key={a.key}
                 card={a}
+                label={label(a.key)}
+                canExclude={!noExclude.includes(a.key)}
                 total={total}
                 values={valuesOf(a.key)}
                 termState={termState}
                 onTerm={onTerm}
                 rules={rules}
+                rowsText={rowsText}
               />
             ))}
           </div>
           <ListFooter
+            locale="en-US"
             page={at}
             pageSize={size}
             total={shown.length}
@@ -224,21 +264,26 @@ export const LogDrilldown = observer(function LogDrilldown({
 
 function DrillCardView({
   card: a,
+  label,
+  canExclude,
   total,
   values: { values, loading },
   termState,
   onTerm,
   rules,
+  rowsText,
 }: {
   card: Card;
+  label: string;
+  canExclude: boolean;
   total: number;
   values: { values: OtelValueCount[]; loading: boolean };
   termState: LogDrilldownProps['termState'];
   onTerm: LogDrilldownProps['onTerm'];
   rules: readonly LogRule[];
+  rowsText?: (n: string) => string;
 }) {
   const { t } = useTranslation();
-  const label = keyLabel(t, a.key);
   const presence = total ? a.carried / total : 0;
   // values are counted without their own key's filter, so each count is the
   // value's count in the list, as long as the list keeps that value: split
@@ -273,10 +318,17 @@ function DrillCardView({
           )}
         </span>
         <Tooltip
-          title={t('{{n}} of the lines carry {{name}}', {
-            n: a.carried.toLocaleString(),
-            name: a.name,
-          })}
+          title={
+            rowsText
+              ? t('{{rows}} carry {{name}}', {
+                  rows: rowsText(a.carried.toLocaleString('en-US')),
+                  name: a.name,
+                })
+              : t('{{n}} of the lines carry {{name}}', {
+                  n: a.carried.toLocaleString('en-US'),
+                  name: a.name,
+                })
+          }
         >
           <span className="m-logs__drill-presence">
             <svg
@@ -317,6 +369,7 @@ function DrillCardView({
               share={base ? v.count / base : 0}
               state={termState(a.key, v.value)}
               onTerm={onTerm}
+              canExclude={canExclude}
             />
           </li>
         ))}
@@ -328,6 +381,7 @@ function DrillCardView({
               value={v}
               state="out"
               onTerm={onTerm}
+              canExclude={canExclude}
             />
           </li>
         ))}
@@ -355,8 +409,10 @@ function DrillValueRow({
   share,
   state,
   onTerm,
+  canExclude,
 }: {
   attrKey: string;
+  canExclude: boolean;
   label: string;
   value: string;
   /** none for a value the list leaves out */
@@ -368,13 +424,12 @@ function DrillValueRow({
   const shown = valueLabel(t, attrKey, value);
   const pair = `${label}: ${shown}`;
   const items: MenuItem[] = [
-    // the API only takes levels to include
     ...termMenuItems(
       t,
       pair,
       state,
       (op, on) => onTerm(attrKey, value, op, on),
-      attrKey !== 'level',
+      canExclude,
     ),
     {
       key: 'copy',

@@ -1,4 +1,5 @@
 import { useChartTheme } from '@/ui/data/chart';
+import { LINE_SMOOTH_SMALL, echartsSmooth } from '@/ui/data/line-smooth';
 import { BarChart, LineChart } from 'echarts/charts';
 import React from 'react';
 
@@ -138,7 +139,7 @@ function Sparkline(props: Props) {
             type: type === 'area' ? 'line' : 'bar',
             data: rows.map((row) => row[valueKey] ?? 0),
             showSymbol: false,
-            smooth: type === 'area',
+            ...(type === 'area' ? echartsSmooth(LINE_SMOOTH_SMALL) : {}),
             lineStyle:
               type === 'area'
                 ? {

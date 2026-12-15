@@ -1,5 +1,7 @@
 /** How much a line chart's corners are eased, for every line in the app. */
 export const LINE_SMOOTH = 0.1;
+/** For the short strips: Traces' duration lines. */
+export const LINE_SMOOTH_SMALL = 0.2;
 
 /** The ECharts line series options for it. */
 export const echartsSmooth = (v: number) =>

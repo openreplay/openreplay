@@ -89,6 +89,7 @@ export function EntityDrawer({
 /** The drawer's head row, for content that renders inside a bare `Drawer`. Wrap it in
     `.m-drawer__head` when it is not passed as the drawer's `header`. */
 export function DrawerHeader({
+  leading,
   eyebrow,
   title,
   meta,
@@ -96,6 +97,8 @@ export function DrawerHeader({
   actions,
   onClose,
 }: {
+  /** a mark before the title block (a span's depth in its trace) */
+  leading?: ReactNode;
   eyebrow?: ReactNode;
   title: ReactNode;
   meta?: ReactNode;
@@ -106,6 +109,7 @@ export function DrawerHeader({
   const { t } = useTranslation();
   return (
     <>
+      {leading && <div className="m-drawer__leading">{leading}</div>}
       <div className="m-drawer__lead">
         {eyebrow && <p className="m-drawer__eyebrow">{eyebrow}</p>}
         {typeof title === 'string' ? (

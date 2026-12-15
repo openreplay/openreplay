@@ -151,11 +151,11 @@ export function ExportControl({
               <LoaderCircle size={13} className="m-spin" aria-hidden="true" />
               {totalKnown
                 ? t('{{shown}} of {{total}}', {
-                    shown: Math.min(loaded, n).toLocaleString(),
-                    total: n.toLocaleString(),
+                    shown: Math.min(loaded, n).toLocaleString('en-US'),
+                    total: n.toLocaleString('en-US'),
                   })
                 : t('{{n}} lines', {
-                    n: loaded.toLocaleString(),
+                    n: loaded.toLocaleString('en-US'),
                     count: loaded,
                   })}
             </span>
