@@ -82,7 +82,10 @@ const notIn = (all: string[], out: readonly string[]) => {
 /** the page's filter as PR 5338 reads it: exclusions it can't say become the
     rest of a closed list (status, kind) or an attribute (service); keys it
     has no column for are dropped */
-export function toApiFilter(req: OtelTracesFilter): OtelTracesFilter {
+function toApiFilter(
+  req: OtelTracesFilter,
+  familyAttr: Record<string, string> = FAMILY_ATTR,
+): OtelTracesFilter {
   const {
     exclude,
     fields: _fields,
@@ -114,10 +117,10 @@ export function toApiFilter(req: OtelTracesFilter): OtelTracesFilter {
     });
   if (family && family !== 'all') {
     if (family === 'internal') out.spanKinds = ['Internal'];
-    else if (FAMILY_ATTR[family])
+    else if (familyAttr[family])
       attributes.push({
         scope: 'span',
-        key: FAMILY_ATTR[family],
+        key: familyAttr[family],
         op: 'exists',
         values: [],
       });
@@ -145,31 +148,27 @@ export function liveTracesApi(
   transport: TracesTransport,
   searchLogs: LogsSearch,
 ): TracesApi {
+  // a type filters on the key its ranking found most spans under
+  const familyAttr = { ...FAMILY_ATTR };
+  const toApi = (req: OtelTracesFilter) => toApiFilter(req, familyAttr);
   return {
     caps: LIVE_CAPS,
     search: (req, signal) =>
       transport.search(
         {
-          ...toApiFilter({ ...req, rows: 'spans' }),
+          ...toApi({ ...req, rows: 'spans' }),
           limit: req.limit,
           cursor: req.cursor,
         },
         signal,
       ),
-    histogram: (filter, signal) =>
-      transport.histogram(toApiFilter(filter), signal),
-    facets: (filter, signal) =>
-      // counts are of spans whatever the list shows
-      transport.facets(toApiFilter({ ...filter, rows: 'spans' }), signal),
+    histogram: (filter, signal) => transport.histogram(toApi(filter), signal),
+    // counts are of what a row is: root spans in Traces
+    facets: (filter, signal) => transport.facets(toApi(filter), signal),
     facetValues: (filter, scope, key, signal) =>
       scope === 'field'
         ? Promise.resolve({ key, values: [], sampled: false })
-        : transport.facetValues(
-            toApiFilter({ ...filter, rows: 'spans' }),
-            scope,
-            key,
-            signal,
-          ),
+        : transport.facetValues(toApi(filter), scope, key, signal),
     facetKeys: () => transport.facetKeys(),
     suggest: (q, signal) => transport.suggest(q, signal),
     suggestValues: (source, key, q, signal) =>
@@ -183,7 +182,7 @@ export function liveTracesApi(
     traces: async (req, signal) => {
       const r = await transport.search(
         {
-          ...toApiFilter({ ...req, rows: 'traces' }),
+          ...toApi({ ...req, rows: 'traces' }),
           limit: req.limit,
           cursor: req.cursor,
         },
@@ -202,7 +201,7 @@ export function liveTracesApi(
       };
     },
     signals: async (filter, signal) => {
-      const r = await transport.histogram(toApiFilter(filter), signal);
+      const r = await transport.histogram(toApi(filter), signal);
       const buckets = r.buckets.map((b) => ({
         time: b.time,
         count: b.total,
@@ -238,8 +237,13 @@ export function liveTracesApi(
         internal:
           (r.spanKinds ?? []).find((k) => k.value === 'Internal')?.count ?? 0,
       };
-      for (const [fam, list] of Object.entries(FAMILY_KEYS))
-        out[fam] = Math.max(0, ...list.map((k) => keys.get(k) ?? 0));
+      for (const [fam, list] of Object.entries(FAMILY_KEYS)) {
+        const top = list.reduce((a, b) =>
+          (keys.get(b) ?? 0) > (keys.get(a) ?? 0) ? b : a,
+        );
+        familyAttr[fam] = top;
+        out[fam] = keys.get(top) ?? 0;
+      }
       return out;
     },
     baselines: () => Promise.resolve([]),

@@ -303,7 +303,9 @@ function TracesPage() {
   // keys the API has no column for are left out, with their facets
   const caps = store.caps;
   // what the list behind a drawer can filter by, and leave out
-  const canFilter = (key: string, op: 'is' | 'isNot') => {
+  const canFilter = (key: string, op: 'is' | 'isNot', fromRoot: boolean) => {
+    // a row is its root span: a value of another span would hide the trace
+    if (!caps.traceRows && store.mode === 'traces' && !fromRoot) return false;
     if (FIELD_ONLY.includes(key)) return caps.fields.includes(key as never);
     if (IN_TRACE_ONLY.has(key)) return false;
     if (op === 'isNot')
@@ -324,6 +326,7 @@ function TracesPage() {
       traceCatalogue(t, store.attributeKeys, {
         omit: FIELD_ONLY.filter((k) => !caps.fields.includes(k as never)),
         sessionAny: caps.hasSession,
+        operationOut: caps.excludeOperation,
       }),
     [store.facets, t, caps],
   );
@@ -850,7 +853,7 @@ function TracesPage() {
           />
         )}
 
-        {!phone && store.view ? (
+        {!phone && store.rules.length > 0 && store.view ? (
           <SegmentIndicator
             kind="view"
             name={store.view.name}
@@ -1080,14 +1083,17 @@ function TracesPage() {
                   key={`${store.mode}|${store.family}|${store.grouped}`}
                   className="m-step-in m-trc-answer"
                 >
-                  {store.loading ? (
+                  {store.loading || store.settling ? (
                     <SkeletonRows rows={8} />
                   ) : listEmpty ? (
                     empty
                   ) : store.display === 'drill' ? (
                     <LogDrilldown
                       cards={drillCards}
-                      total={store.totals?.count ?? store.total}
+                      total={
+                        store.totals?.count ??
+                        Math.max(store.total, store.loadedCount)
+                      }
                       valuesOf={store.facetValuesOf}
                       onShown={store.loadFacetValues}
                       epoch={store.fetchSeq}
@@ -1189,9 +1195,12 @@ function TracesPage() {
       </PageCard>
       <TraceDrawer
         openId={store.openId}
-        trace={store.openTrace}
+        // the last trace stays out of the header while the next one loads
+        trace={store.openTrace?.id === store.openId ? store.openTrace : null}
         loading={store.traceLoading}
         missing={store.traceMissing}
+        loadFailed={store.traceFailed}
+        onRetry={store.retryTrace}
         spanId={store.spanId}
         onSelectSpan={store.selectSpan}
         onClose={() => store.open(null)}
@@ -1204,7 +1213,7 @@ function TracesPage() {
         onTerm={termBehind}
         onSlower={slowerBehind}
         canFilter={canFilter}
-        traceStatus={caps.traceRows}
+        traceRows={caps.traceRows}
         baselines={store.baselines}
         logs={store.traceLogs}
         logsNear={store.logsNear}

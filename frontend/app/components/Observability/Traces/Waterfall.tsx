@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   useEffect,
+  useId,
   useMemo,
   useRef,
 } from 'react';
@@ -62,6 +63,8 @@ export function Waterfall({
   const { t } = useTranslation();
   const full = Math.max(0.001, extent.to - extent.from);
   const listRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
+  const rowId = (spanId: string) => `${uid}-${spanId}`;
 
   const from = extent.from;
   const span = full;
@@ -83,11 +86,14 @@ export function Waterfall({
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = rows.findIndex((r) => r.span.spanId === selected && !r.group);
+    // an open run's own rows follow its head; a folded one opens on its edge
     const step = (d: 1 | -1) => {
       let n = i + d;
-      while (rows[n]?.group) n += d;
+      while (rows[n]?.group && openGroups.has(rows[n]!.span.spanId)) n += d;
       const next = rows[n];
-      if (next) onSelect(next.span.spanId);
+      if (!next) return;
+      const g = next.group;
+      onSelect(g ? g[d === 1 ? 0 : g.length - 1]!.spanId : next.span.spanId);
     };
     if (e.key === 'ArrowDown' || e.key === 'j') {
       e.preventDefault();
@@ -159,6 +165,7 @@ export function Waterfall({
         className="m-trc-wf__rows"
         role="tree"
         aria-label={t('Spans of this trace')}
+        aria-activedescendant={selected ? rowId(selected) : undefined}
         tabIndex={0}
         onKeyDown={onKey}
       >
@@ -192,6 +199,7 @@ export function Waterfall({
               onPath={critical.has(r.span.spanId)}
               hue={hueOf(r.span)}
               selected={selected === r.span.spanId}
+              domId={rowId(r.span.spanId)}
               parent={kin?.parent === i}
               collapsed={collapsed.has(r.span.spanId)}
               onSelect={() => onSelect(r.span.spanId)}
@@ -269,6 +277,7 @@ function Row({
   onPath,
   hue,
   selected,
+  domId,
   parent,
   collapsed,
   onSelect,
@@ -278,6 +287,7 @@ function Row({
   onPath: boolean;
   hue: string;
   selected: boolean;
+  domId: string;
   parent: boolean;
   collapsed: boolean;
   onSelect: () => void;
@@ -308,6 +318,7 @@ function Row({
   return (
     <div
       className={`m-trc-wf__row${selected ? ' is-selected' : ''}${error ? ' is-error' : ''}${parent ? ' is-parent' : ''}${dim ? ' is-dim' : ''}`}
+      id={domId}
       role="treeitem"
       aria-level={row.depth + 1}
       aria-selected={selected}

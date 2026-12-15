@@ -71,6 +71,10 @@ export interface TraceSummary {
   errorCode?: string;
 }
 
+/** a row failed: any span when the API counts them, else its root */
+export const rowFailed = (t: TraceSummary) =>
+  t.errors != null ? t.errors > 0 : t.root.status === 'error';
+
 export interface Trace {
   id: string;
   /** parents before children, siblings by start */
@@ -203,8 +207,11 @@ export function assembleTrace(
   const roots = spans.filter((s) => !s.parentId || !byId.has(s.parentId));
   const kids = new Map<string, Span[]>();
   for (const s of spans)
-    if (s.parentId && byId.has(s.parentId))
-      kids.set(s.parentId, [...(kids.get(s.parentId) ?? []), s]);
+    if (s.parentId && byId.has(s.parentId)) {
+      const list = kids.get(s.parentId);
+      if (list) list.push(s);
+      else kids.set(s.parentId, [s]);
+    }
   const ordered: Span[] = [];
   const seen = new Set<string>();
   const walk = (s: Span) => {

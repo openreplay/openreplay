@@ -88,8 +88,9 @@ export interface SpanDrawerProps {
     operator: 'is' | 'isNot',
     on: boolean,
   ) => void;
-  /** the list behind can filter by this key (and leave it out) */
-  canFilter: (key: string, op: 'is' | 'isNot') => boolean;
+  /** the list behind can filter by this key (and leave it out), for a value
+      of the trace's root span or of another one */
+  canFilter: (key: string, op: 'is' | 'isNot', fromRoot: boolean) => boolean;
   /** the view on screen can show this key as a column */
   columnOf: (key: string) => { on: boolean; onToggle: () => void } | undefined;
   onOpenLogs?: (traceId: string) => void;
@@ -165,6 +166,7 @@ export function SpanDrawer({
     return () => controller.abort();
   }, [correlate, trace.id]);
 
+  const isRoot = span?.spanId === trace.root.spanId;
   const stateOf = (key: string | null, value: string) =>
     key ? termState(rules, key, value) : undefined;
   const menuOf = (
@@ -174,14 +176,14 @@ export function SpanDrawer({
     extra?: readonly MenuItem[],
   ) =>
     buildValueMenu(t, {
-      filterKey: key && canFilter(key, 'is') ? key : null,
+      filterKey: key && canFilter(key, 'is', isRoot) ? key : null,
       name,
       value,
       state: stateOf(key, value),
       onTerm,
       column: key ? columnOf(key) : undefined,
       extra,
-      canExclude: key ? canFilter(key, 'isNot') : false,
+      canExclude: key ? canFilter(key, 'isNot', isRoot) : false,
     });
 
   // ↑ and ↓ walk the spans as the view draws them
@@ -193,10 +195,11 @@ export function SpanDrawer({
         e.target instanceof HTMLElement &&
         (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ||
           e.target.closest(
-            '[role="menu"], [role="tree"], [role="listbox"], [role="tablist"]',
+            '[role="menu"], [role="tree"], [role="listbox"], [role="tablist"], [role="group"], [role="radiogroup"], [aria-haspopup]',
           ))
       )
         return;
+      if (e.defaultPrevented) return;
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       e.preventDefault();
       if (e.key === 'ArrowDown') onNext?.();

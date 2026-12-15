@@ -19,6 +19,7 @@ import {
   type Span,
   type TraceSummary,
   fmtDuration,
+  rowFailed,
 } from './traces-model';
 
 export type TraceRow =
@@ -194,7 +195,7 @@ export function TraceTable({
           <DurationCell
             ms={r.trace.duration}
             max={max}
-            error={(r.trace.errors ?? 0) > 0}
+            error={rowFailed(r.trace)}
             span={r.trace.root}
             baselines={baselines}
           />
@@ -221,10 +222,8 @@ export function TraceTable({
         r.kind === 'trace' && (
           <StatusCell
             t={t}
-            error={
-              (r.trace.errors ?? (r.trace.root.status === 'error' ? 1 : 0)) > 0
-            }
-            unset={!r.trace.errors && r.trace.root.status === 'unset'}
+            error={rowFailed(r.trace)}
+            unset={!rowFailed(r.trace) && r.trace.root.status === 'unset'}
             code={r.trace.root.attrs['http.response.status_code']}
           />
         ),
@@ -373,9 +372,7 @@ export function TraceTable({
       onSort={onSort}
       rowClassName={(r) => {
         const err =
-          r.kind === 'trace'
-            ? (r.trace.errors ?? 0) > 0
-            : r.span.status === 'error';
+          r.kind === 'trace' ? rowFailed(r.trace) : r.span.status === 'error';
         const id = r.kind === 'trace' ? r.trace.id : r.span.traceId;
         return `m-trc-row${err ? ' is-error' : ''}${openId === id ? ' is-open' : ''}`;
       }}

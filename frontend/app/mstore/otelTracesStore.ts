@@ -161,13 +161,14 @@ const FIELD_ATTR: Record<string, [OtelTraceAttributeFilter['scope'], string]> =
     env: ['resource', 'deployment.environment.name'],
     pod: ['resource', 'k8s.pod.name'],
   };
-/** older SDKs send `deployment.environment`; the page reads the one the
-    project's spans carry */
-function setEnvKey(older: boolean) {
-  FIELD_ATTR.env[1] = older
-    ? 'deployment.environment'
-    : 'deployment.environment.name';
-}
+export const ENV_KEY = 'deployment.environment.name';
+/** older SDKs send `deployment.environment` */
+const OLD_ENV_KEY = 'deployment.environment';
+const fieldAttr = (
+  key: string,
+  envKey: string,
+): [OtelTraceAttributeFilter['scope'], string] | undefined =>
+  key === 'env' ? ['resource', envKey] : FIELD_ATTR[key];
 const OPS: Record<string, OtelTraceAttributeFilter['op']> = {
   is: 'is',
   isNot: 'isNot',
@@ -179,6 +180,7 @@ const OPS: Record<string, OtelTraceAttributeFilter['op']> = {
     for the rest, proposed fields for keys it has no column for. */
 export function rulesToTraceFilter(
   rules: readonly TraceRule[],
+  envKey = ENV_KEY,
 ): Omit<OtelTracesFilter, 'startTime' | 'endTime'> {
   const f: Omit<OtelTracesFilter, 'startTime' | 'endTime'> = {};
   const push = <
@@ -257,7 +259,7 @@ export function rulesToTraceFilter(
           });
         continue;
       default: {
-        const at = FIELD_ATTR[r.name];
+        const at = fieldAttr(r.name, envKey);
         const scope = at
           ? at[0]
           : r.name.startsWith('attr.')
@@ -286,9 +288,10 @@ export function rulesToTraceFilter(
 /** where a rail key's values come from */
 function facetSource(
   key: string,
+  envKey: string,
 ): { scope: 'span' | 'resource' | 'field'; name: string } | null {
-  if (FIELD_ATTR[key])
-    return { scope: FIELD_ATTR[key][0], name: FIELD_ATTR[key][1] };
+  const at = fieldAttr(key, envKey);
+  if (at) return { scope: at[0], name: at[1] };
   if (key === 'peer' || key === 'exception' || key === 'message')
     return { scope: 'field', name: key };
   if (key.startsWith('attr.')) return { scope: 'span', name: key.slice(5) };
@@ -408,6 +411,8 @@ export default class OtelTracesStore {
   openTrace: Trace | null = null;
   traceLoading = false;
   traceMissing = false;
+  /** the trace didn't load for another reason than not being there */
+  traceFailed = false;
   traceLogs: TraceLogLine[] = [];
   logsTruncated = false;
 
@@ -436,6 +441,7 @@ export default class OtelTracesStore {
       | 'viewer'
       | 'viewsSite'
       | 'viewsSeq'
+      | 'keysAsked'
     >(this, {
       controller: false,
       landed: false,
@@ -445,6 +451,7 @@ export default class OtelTracesStore {
       viewer: false,
       viewsSite: false,
       viewsSeq: false,
+      keysAsked: false,
       rules: observableRef,
       window: observableRef,
       baselines: observableRef,
@@ -468,7 +475,20 @@ export default class OtelTracesStore {
       this.family,
       this.sort,
       this.grouped,
+      this.rules.some((r) => r.name === 'env') ? this.envKey : '',
     ]);
+  }
+
+  /** what a row is; until a run asks for it, the rows on hand are another
+      table's */
+  get shape(): string {
+    return `${this.mode}|${this.family}|${this.grouped}`;
+  }
+
+  private ranShape: string | null = null;
+
+  get settling(): boolean {
+    return this.ranShape !== this.shape;
   }
 
   private make = (key: string, operator: string, value: string[]): Filter => ({
@@ -564,7 +584,8 @@ export default class OtelTracesStore {
         ...this.rules.filter(
           (r) => !(r.name === 'duration' && r.operator === '>='),
         ),
-        this.make('duration', '>=', [String(Math.round(ms))]),
+        // to the microsecond below, so the span it came from stays in
+        this.make('duration', '>=', [String(Math.floor(ms * 1000) / 1000)]),
       ],
       true,
     );
@@ -746,15 +767,6 @@ export default class OtelTracesStore {
     }
   };
 
-  addFacet = (key: string) => {
-    if (!this.facetKeys.includes(key))
-      this.facetKeys = [...this.facetKeys, key];
-  };
-
-  removeFacet = (key: string) => {
-    this.facetKeys = this.facetKeys.filter((k) => k !== key);
-  };
-
   setFacetKeys = (keys: string[]) => {
     this.facetKeys = keys;
   };
@@ -777,6 +789,7 @@ export default class OtelTracesStore {
   /** applies the rules and window, then asks for the first page */
   run = (now = Date.now(), quiet = false) => {
     const b = windowBounds(this.window, now);
+    this.ranShape = this.shape;
     this.page = 1;
     this.pageSize = Math.min(
       getRowsPerPage('traces'),
@@ -784,7 +797,7 @@ export default class OtelTracesStore {
     );
     return this.fetch(
       {
-        ...rulesToTraceFilter(this.ruleList),
+        ...rulesToTraceFilter(this.ruleList, this.envKey),
         startTime: b.from,
         endTime: b.to,
         rows: this.mode,
@@ -954,11 +967,6 @@ export default class OtelTracesStore {
       .facets(filter, controller.signal)
       .then((r) => {
         if (this.controller !== controller) return;
-        const res = r.attributeKeys?.resource ?? [];
-        setEnvKey(
-          !res.some((k) => k.key === 'deployment.environment.name') &&
-            res.some((k) => k.key === 'deployment.environment'),
-        );
         runInAction(() => {
           this.facets = r;
           this.facetsFailed = false;
@@ -1219,7 +1227,7 @@ export default class OtelTracesStore {
   loadFacetValues = (keys: readonly string[]) => {
     const generation = this.generation;
     for (const key of keys) {
-      const src = facetSource(key);
+      const src = facetSource(key, this.envKey);
       const held = this.facetValueCache.get(key);
       if (!src || held?.generation === generation || !this.appliedFilter)
         continue;
@@ -1234,6 +1242,7 @@ export default class OtelTracesStore {
         ...this.appliedFilter,
         ...rulesToTraceFilter(
           this.ruleList.filter((_, i) => !own.has(this.rules[i])),
+          this.envKey,
         ),
       };
       api
@@ -1268,11 +1277,14 @@ export default class OtelTracesStore {
     signal?: AbortSignal,
   ): Promise<OtelTraceValueCount[]> => {
     const native = this.facetValuesOf(key);
-    const src = facetSource(key);
+    const src = facetSource(key, this.envKey);
     if (!src || !this.appliedFilter) return native.values;
     const filter = {
       ...this.appliedFilter,
-      ...rulesToTraceFilter(this.ruleList.filter((r) => r.name !== key)),
+      ...rulesToTraceFilter(
+        this.ruleList.filter((r) => r.name !== key),
+        this.envKey,
+      ),
     };
     const r = await api.facetValues(filter, src.scope, src.name, signal);
     return r.values;
@@ -1286,20 +1298,34 @@ export default class OtelTracesStore {
     };
     if (native[key])
       return api.suggestValues('span_global', native[key], q, signal);
-    const src = facetSource(key);
+    const src = facetSource(key, this.envKey);
     if (!src || src.scope === 'field') return Promise.resolve([]);
     return api.suggestValues(src.scope, src.name, q, signal);
   };
 
-  /** keys Choose facets and Add column offer, with the summary's own */
+  private keysAsked = 0;
+
+  /** the project's attribute keys (last 24 hours), for which environment key
+      its spans carry */
   loadFacetKeys = async () => {
+    const seq = ++this.keysAsked;
     try {
       const keys = await api.facetKeys();
-      runInAction(() => (this.facetKeyList = keys));
+      if (seq === this.keysAsked) runInAction(() => (this.facetKeyList = keys));
     } catch {
-      /* the window's keys stand in */
+      /* the newer key stands */
     }
   };
+
+  get envKey(): string {
+    const res = (this.facetKeyList ?? []).filter(
+      (k) => k.source === 'resource',
+    );
+    return !res.some((k) => k.key === ENV_KEY) &&
+      res.some((k) => k.key === OLD_ENV_KEY)
+      ? OLD_ENV_KEY
+      : ENV_KEY;
+  }
 
   /** span and resource attribute keys the window's spans carry */
   get attributeKeys(): {
@@ -1432,7 +1458,14 @@ export default class OtelTracesStore {
   get position(): { at: number; of: number } | null {
     const at = this.openId ? this.order.indexOf(this.openId) : -1;
     return at >= 0
-      ? { at: at + 1, of: Math.max(this.order.length, this.total) }
+      ? {
+          at: at + 1,
+          // the total counts spans in Spans; the order is their traces
+          of:
+            this.mode === 'traces'
+              ? Math.max(this.order.length, this.total)
+              : this.order.length,
+        }
       : null;
   }
 
@@ -1444,6 +1477,7 @@ export default class OtelTracesStore {
       this.openTrace = null;
       this.traceLogs = [];
       this.traceMissing = false;
+      this.traceFailed = false;
       return;
     }
     if (this.openTrace?.id === id) {
@@ -1453,6 +1487,10 @@ export default class OtelTracesStore {
       return;
     }
     void this.loadTrace(id);
+  };
+
+  retryTrace = () => {
+    if (this.openId) void this.loadTrace(this.openId);
   };
 
   selectSpan = (id: string) => {
@@ -1476,6 +1514,7 @@ export default class OtelTracesStore {
     this.traceController = controller;
     this.traceLoading = true;
     this.traceMissing = false;
+    this.traceFailed = false;
     try {
       const r = await api.trace(id, controller.signal);
       if (this.traceController !== controller || this.openId !== id) return;
@@ -1491,9 +1530,11 @@ export default class OtelTracesStore {
       if (trace) void this.askBaselines(trace.spans, controller);
     } catch (e: any) {
       if (isAbort(e) || this.traceController !== controller) return;
+      const notFound = e?.cause?.status === 404;
       runInAction(() => {
         this.openTrace = null;
-        this.traceMissing = true;
+        this.traceMissing = notFound;
+        this.traceFailed = !notFound;
       });
     } finally {
       if (this.traceController === controller)
@@ -1600,5 +1641,8 @@ export default class OtelTracesStore {
     this.viewsSite = null;
     this.viewsSeq += 1;
     this.facetKeyList = null;
+    this.keysAsked += 1;
+    this.ranShape = null;
+    this.traceFailed = false;
   };
 }

@@ -60,6 +60,7 @@ import {
   ruleAsks,
   siblingGroups,
   spanHues,
+  spanMap,
   spanOk,
   subtreeOf,
   traceAttributeKeys,
@@ -93,7 +94,7 @@ export interface TraceExplorerProps {
       on: boolean,
     ) => void;
     onSlower: (ms: number) => void;
-    canFilter: (key: string, op: 'is' | 'isNot') => boolean;
+    canFilter: (key: string, op: 'is' | 'isNot', fromRoot: boolean) => boolean;
   };
   baselines: Baselines;
   logs: readonly TraceLogLine[];
@@ -261,6 +262,7 @@ export function TraceExplorer({
 
   /* ── the span's pane ──────────────────────────────────────────────── */
   const [full, setFull] = useState(false);
+  const [paneOpen, setPaneOpen] = useState(true);
   const host = useRef<HTMLDivElement>(null);
   const [boxH, setBoxH] = useState(560);
   // as tall as the window leaves it
@@ -295,6 +297,7 @@ export function TraceExplorer({
     setOpenGroups(new Set());
     setFocus(null);
     setFull(false);
+    setPaneOpen(true);
   }
   const clearSearch = target.clear;
   useEffect(() => clearSearch(), [trace.id]);
@@ -344,15 +347,22 @@ export function TraceExplorer({
   const rows = useMemo(() => {
     if (!only || !matches) return allRows;
     const keep = new Set(matchIds);
+    const by = spanMap(trace);
     for (const id of matchIds)
-      for (const a of ancestorsOf(trace, id)) keep.add(a);
+      for (const a of ancestorsOf(trace, id, by)) keep.add(a);
     return allRows.filter(
       (r) =>
         keep.has(r.span.spanId) || r.group?.some((m) => keep.has(m.spanId)),
     );
   }, [allRows, only, matches, matchIds, trace]);
 
-  const select = useCallback((id: string) => onSelectSpan(id), [onSelectSpan]);
+  const select = useCallback(
+    (id: string) => {
+      onSelectSpan(id);
+      setPaneOpen(true);
+    },
+    [onSelectSpan],
+  );
 
   // a selected span is on screen: unfold what hides it, leave a focus it is outside of
   const [shownFor, setShownFor] = useState('');
@@ -378,13 +388,16 @@ export function TraceExplorer({
     if (id) select(id);
   };
 
-  const parents = useMemo(
-    () =>
-      trace.spans
-        .filter((s) => trace.spans.some((k) => k.parentId === s.spanId))
-        .map((s) => s.spanId),
-    [trace],
-  );
+  const parents = useMemo(() => {
+    const ids = new Set(trace.spans.map((s) => s.spanId));
+    return [
+      ...new Set(
+        trace.spans
+          .map((s) => s.parentId)
+          .filter((p): p is string => !!p && ids.has(p)),
+      ),
+    ];
+  }, [trace]);
   const allFolded =
     parents.length > 0 &&
     parents.every(
@@ -727,9 +740,12 @@ export function TraceExplorer({
         </div>
         <SpanDrawer
           trace={trace}
-          span={span}
+          span={paneOpen ? span : null}
           dock={{
-            onClose: () => setFull(false),
+            onClose: () => {
+              setPaneOpen(false);
+              setFull(false);
+            },
             width: 480,
             onWidth: () => undefined,
             max: 1200,

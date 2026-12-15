@@ -49,6 +49,9 @@ export interface TraceDrawerProps {
   trace: Trace | null;
   loading: boolean;
   missing: boolean;
+  /** the trace didn't load (not a missing one) */
+  loadFailed: boolean;
+  onRetry: () => void;
   spanId: string | null;
   onSelectSpan: (id: string) => void;
   onClose: () => void;
@@ -66,10 +69,10 @@ export interface TraceDrawerProps {
     on: boolean,
   ) => void;
   onSlower: (ms: number) => void;
-  canFilter: (key: string, op: 'is' | 'isNot') => boolean;
-  /** the list's rows are whole traces, with a status of their own (else the
-      root span's status is what the list filters by) */
-  traceStatus: boolean;
+  canFilter: (key: string, op: 'is' | 'isNot', fromRoot: boolean) => boolean;
+  /** the list's rows are whole traces (else each row is a root span, and the
+      header reads the root) */
+  traceRows: boolean;
   baselines: Baselines;
   logs: readonly TraceLogLine[];
   logsNear: (t: Trace, signal: AbortSignal) => Promise<TraceLogLine[]>;
@@ -106,6 +109,8 @@ export function TraceDrawer({
   trace,
   loading,
   missing,
+  loadFailed,
+  onRetry,
   spanId,
   onSelectSpan,
   onClose,
@@ -118,7 +123,7 @@ export function TraceDrawer({
   onTerm,
   onSlower,
   canFilter,
-  traceStatus,
+  traceRows,
   baselines,
   logs,
   logsNear,
@@ -192,12 +197,21 @@ export function TraceDrawer({
   const slow = trace ? slowWords(trace.root, baselines) : null;
   const status = trace?.root.attrs['http.response.status_code'];
   const stateOf = (key: string, value: string) => termState(rules, key, value);
+  const failed = trace
+    ? traceRows
+      ? trace.errors > 0
+      : trace.root.status === 'error'
+    : false;
   const statusWord = trace
-    ? traceStatus && trace.errors > 0
+    ? traceRows && failed
       ? 'Error'
       : STATUS_LABEL[trace.root.status]
     : 'OK';
-  const service = trace ? answeredBy(trace) : '';
+  const service = trace
+    ? traceRows
+      ? answeredBy(trace)
+      : trace.root.service
+    : '';
   const near = useCallback(
     (signal: AbortSignal) =>
       trace ? logsNear(trace, signal) : Promise.resolve([]),
@@ -257,7 +271,14 @@ export function TraceDrawer({
           ]
             .filter(Boolean)
             .join(' · ')}
-          title={trace?.root.name ?? (missing ? t('Trace not found') : '…')}
+          title={
+            trace?.root.name ??
+            (missing
+              ? t('Trace not found')
+              : loadFailed
+                ? t("The trace didn't load")
+                : '…')
+          }
           onClose={onClose}
           meta={
             trace && (
@@ -304,11 +325,8 @@ export function TraceDrawer({
                         : undefined,
                   })}
                 >
-                  <Chip
-                    kind="status"
-                    tone={trace.errors > 0 ? 'danger' : 'success'}
-                  >
-                    {trace.errors > 0 ? t('Failed') : t('Succeeded')}
+                  <Chip kind="status" tone={failed ? 'danger' : 'success'}>
+                    {failed ? t('Failed') : t('Succeeded')}
                     {status != null && ` ${status}`}
                   </Chip>
                 </Door>
@@ -328,7 +346,7 @@ export function TraceDrawer({
                           </b>
                         </span>
                       ),
-                      onClick: () => onSlower(Math.floor(trace.duration)),
+                      onClick: () => onSlower(trace.duration),
                     },
                     { key: 'd', type: 'divider' },
                     {
@@ -352,7 +370,7 @@ export function TraceDrawer({
                     </span>
                   )}
                 </Door>
-                {trace.missing > 0 && (
+                {trace.root.parentId != null && (
                   <Tooltip
                     title={t(
                       'The first span of this trace names a parent that never arrived: the request that started it was not kept, or was sampled out. What is here starts midway.',
@@ -376,7 +394,16 @@ export function TraceDrawer({
                 >
                   {service}
                 </Door>
-                <span>
+                <span
+                  title={
+                    trace.truncated
+                      ? t(
+                          'The trace has more spans than the API returns: these are the first {{n}}.',
+                          { n: fmtCount(trace.spans.length) },
+                        )
+                      : undefined
+                  }
+                >
                   {t('{{n}} spans', {
                     n: fmtCount(trace.spans.length),
                     count: trace.spans.length,
@@ -440,6 +467,13 @@ export function TraceDrawer({
       ) : loading ? (
         <div className="m-trc-wait">
           <SkeletonRows rows={10} />
+        </div>
+      ) : loadFailed ? (
+        <div className="m-trc-empty">
+          <p>{t("The traces service didn't answer.")}</p>
+          <Button size="sm" variant="subtle" onClick={onRetry}>
+            {t('Try again')}
+          </Button>
         </div>
       ) : (
         missing && (

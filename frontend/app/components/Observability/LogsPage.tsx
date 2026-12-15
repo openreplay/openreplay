@@ -771,7 +771,7 @@ function LogsPage() {
           />
         )}
 
-        {!phone && store.view ? (
+        {!phone && store.rules.length > 0 && store.view ? (
           <SegmentIndicator
             kind="view"
             name={store.view.name}

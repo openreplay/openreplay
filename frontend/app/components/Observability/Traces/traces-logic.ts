@@ -181,7 +181,13 @@ export function traceCatalogue(
   {
     omit = [],
     sessionAny = true,
-  }: { omit?: readonly string[]; sessionAny?: boolean } = {},
+    operationOut = true,
+  }: {
+    omit?: readonly string[];
+    sessionAny?: boolean;
+    /** the API can leave a span name out */
+    operationOut?: boolean;
+  } = {},
 ): CatalogueEntry[] {
   const seen = new Set<string>(omit);
   const filters: Filter[] = [];
@@ -195,7 +201,13 @@ export function traceCatalogue(
         // the API matches one session by its id, not any session
         key === 'session' && !sessionAny
           ? { operators: CHOICE_OPS.slice(0, 1), operator: 'is' }
-          : {},
+          : key === 'operation' && !operationOut
+            ? {
+                operators: VALUE_OPS.filter(
+                  (o) => o.value === 'is' || o.value === 'contains',
+                ),
+              }
+            : {},
       ),
     );
   };
@@ -448,8 +460,11 @@ export function childrenOf(t: Trace): Map<string, Span[]> {
   const ids = new Set(t.spans.map((s) => s.spanId));
   const m = new Map<string, Span[]>();
   for (const s of t.spans)
-    if (s.parentId && ids.has(s.parentId))
-      m.set(s.parentId, [...(m.get(s.parentId) ?? []), s]);
+    if (s.parentId && ids.has(s.parentId)) {
+      const list = m.get(s.parentId);
+      if (list) list.push(s);
+      else m.set(s.parentId, [s]);
+    }
   for (const list of m.values()) list.sort((a, b) => a.start - b.start);
   return m;
 }
@@ -487,12 +502,14 @@ export function criticalPath(t: Trace): Set<string> {
   const walk = (s: Span) => {
     on.add(s.spanId);
     let cursor = endOf(s);
+    // a child past its parent's end is clock skew between hosts: it ends with it
+    const endIn = (k: Span) => Math.min(endOf(k), endOf(s));
     const list = [...(kids.get(s.spanId) ?? [])]
       .filter((k) => k.start < endOf(s))
-      .sort((a, b) => endOf(b) - endOf(a));
+      .sort((a, b) => endIn(b) - endIn(a));
     for (const k of list) {
       if (k.start >= cursor) continue;
-      if (endOf(k) <= cursor + 0.01) {
+      if (endIn(k) <= cursor + 0.01) {
         walk(k);
         cursor = k.start;
       }
@@ -569,12 +586,19 @@ export function siblingGroups(t: Trace): Map<string, Span[]> {
   return out;
 }
 
+export const spanMap = (t: Trace) => new Map(t.spans.map((s) => [s.spanId, s]));
+
 /** the spans above one, nearest first */
-export function ancestorsOf(t: Trace, spanId: string): string[] {
-  const by = new Map(t.spans.map((s) => [s.spanId, s]));
+export function ancestorsOf(
+  t: Trace,
+  spanId: string,
+  by: ReadonlyMap<string, Span> = spanMap(t),
+): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
   let cur = by.get(spanId);
-  while (cur?.parentId && by.has(cur.parentId) && !out.includes(cur.parentId)) {
+  while (cur?.parentId && by.has(cur.parentId) && !seen.has(cur.parentId)) {
+    seen.add(cur.parentId);
     out.push(cur.parentId);
     cur = by.get(cur.parentId);
   }
@@ -705,10 +729,9 @@ export function firstFailure(t: Trace): Span | undefined {
 
 export const NO_CODE = 'No code';
 
-/** the service that did the work: past the browser and the gateway */
+/** the service that answered: the first server span's, past the browser */
 export const answeredBy = (t: Trace): string =>
-  t.spans.find((s) => s.kind === 'server' && s.service !== 'api-gateway')
-    ?.service ?? t.root.service;
+  t.spans.find((s) => s.kind === 'server')?.service ?? t.root.service;
 
 /* ── The usual duration of an operation ───────────────────────────────── */
 

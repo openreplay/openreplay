@@ -233,6 +233,7 @@ export const LogDrilldown = observer(function LogDrilldown({
                 termState={termState}
                 onTerm={onTerm}
                 rules={rules}
+                rowsText={rowsText}
               />
             ))}
           </div>
@@ -270,6 +271,7 @@ function DrillCardView({
   termState,
   onTerm,
   rules,
+  rowsText,
 }: {
   card: Card;
   label: string;
@@ -279,6 +281,7 @@ function DrillCardView({
   termState: LogDrilldownProps['termState'];
   onTerm: LogDrilldownProps['onTerm'];
   rules: readonly LogRule[];
+  rowsText?: (n: string) => string;
 }) {
   const { t } = useTranslation();
   const presence = total ? a.carried / total : 0;
@@ -315,10 +318,17 @@ function DrillCardView({
           )}
         </span>
         <Tooltip
-          title={t('{{n}} of the lines carry {{name}}', {
-            n: a.carried.toLocaleString('en-US'),
-            name: a.name,
-          })}
+          title={
+            rowsText
+              ? t('{{rows}} carry {{name}}', {
+                  rows: rowsText(a.carried.toLocaleString('en-US')),
+                  name: a.name,
+                })
+              : t('{{n}} of the lines carry {{name}}', {
+                  n: a.carried.toLocaleString('en-US'),
+                  name: a.name,
+                })
+          }
         >
           <span className="m-logs__drill-presence">
             <svg
