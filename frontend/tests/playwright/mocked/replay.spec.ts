@@ -17,8 +17,15 @@ async function openReplay(page: any, baseURL: string) {
   }));
   api.on('GET', /\/\d+\/metadata$/, () => ({ data: [] }));
   api.on('GET', /\/integrations$/, () => ({ data: [] }));
+  api.on('POST', /\/sessions\/search\/ids$/, () => ({ data: [] }));
   api.on('GET', /\/sessions\/\d+\/events$/, () => ({
-    data: { events: [], errors: [], issues: [], resources: [], stackEvents: [] },
+    data: {
+      events: [],
+      errors: [],
+      issues: [],
+      resources: [],
+      stackEvents: [],
+    },
   }));
   await login(page);
   await page.goto(`/${PROJECT_ID}/session/${recording.sessionId}`);
@@ -43,8 +50,32 @@ function countToggles(page: any) {
 
 const toggles = (page: any) => page.evaluate(() => (window as any).__toggles);
 
-test.describe('replay keyboard', () => {
+test.describe('replay', () => {
   test.setTimeout(90_000);
+
+  test('a long recorded URL truncates without widening the player', async ({
+    page,
+    baseURL,
+  }) => {
+    await openReplay(page, baseURL!);
+    const url = page.locator('a.m-player__url');
+    await expect(url).toBeVisible({ timeout: 60_000 });
+
+    // Change only the address text, leaving the binary recording fixture intact.
+    const layout = await url.evaluate((link) => {
+      link.textContent = 'https://example.com/page?filters=' + 'a'.repeat(2048);
+      const player = link.closest('section.m-player')!;
+      return {
+        playerWidth: player.clientWidth,
+        availableWidth: player.parentElement!.clientWidth,
+        clipped: link.clientWidth > 0 && link.scrollWidth > link.clientWidth,
+        overflow: getComputedStyle(link).textOverflow,
+      };
+    });
+    expect(layout.playerWidth).toBe(layout.availableWidth);
+    expect(layout.clipped).toBe(true);
+    expect(layout.overflow).toBe('ellipsis');
+  });
 
   test('Space toggles playback exactly once', async ({ page, baseURL }) => {
     await openReplay(page, baseURL!);
