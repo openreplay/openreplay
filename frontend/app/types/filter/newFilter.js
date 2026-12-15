@@ -624,12 +624,6 @@ export const addElementToFiltersMap = (
   };
 };
 
-export const addOptionsToFilter = (key, options) => {
-  if (filtersMap[key] && filtersMap[key].options) {
-    filtersMap[key].options = options;
-  }
-};
-
 function getMetadataLabel(key) {
   return key.replace(/^_/, '').charAt(0).toUpperCase() + key.slice(2);
 }
