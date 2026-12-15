@@ -6,7 +6,8 @@
 - New `OROptions.captureWhileScrolling` (default `true`). Set it to `false`
   to skip frame capture while a scroll view is scrolling, where each capture
   costs an extra raster and GPU readback. The frame is captured once the
-  scroll has been still for 250 ms, so the replay jumps to where it stopped.
+  scroll has been still for 250 ms, so the replay jumps to where it stopped,
+  or every 3 s while a scroll keeps going.
 
 ## 1.2.0
 

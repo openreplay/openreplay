@@ -106,4 +106,33 @@ void main() {
       ScreenshotManager.shared.stop();
     }
   });
+
+  testWidgets('a scroll that never settles is still captured every 3 s',
+      (tester) async {
+    try {
+      await captureThenScroll(
+        tester,
+        const OROptions(dedupeFrames: false, captureWhileScrolling: false),
+      );
+      expect(frames, hasLength(1));
+
+      // Keep scrolling for 4 s: a notification every ~150 ms, as a marquee
+      // or an auto-scrolling chat would send.
+      final clock = Stopwatch()..start();
+      var heldFor = 0;
+      while (clock.elapsedMilliseconds < 4000) {
+        ScreenshotManager.shared.noteScroll();
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+        await settle(tester);
+        if (frames.length == 1) heldFor = clock.elapsedMilliseconds;
+      }
+
+      expect(heldFor, greaterThan(2000), reason: 'held while scrolling');
+      expect(frames.length, greaterThan(1), reason: 'but not past the cap');
+    } finally {
+      ScreenshotManager.shared.stop();
+    }
+  });
 }

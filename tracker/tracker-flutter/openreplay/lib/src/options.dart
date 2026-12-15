@@ -99,7 +99,13 @@ class OROptions {
   /// the GPU, a few times a second for as long as the screen keeps changing.
   /// Set to `false` to skip that while scrolling: the frame is captured once
   /// the scroll has been still for 250 ms, so the replay jumps to where the
-  /// scroll ended instead of showing it move.
+  /// scroll ended instead of showing it move. A scroll that keeps going is
+  /// still captured every 3 seconds.
+  ///
+  /// The tracker sees scrolls through the notifications that bubble up to
+  /// `OpenReplayWidget`: a scroll view under a
+  /// `NotificationListener<ScrollNotification>` that returns `true` is
+  /// captured as if this were `true`.
   final bool captureWhileScrolling;
 
   OROptions copyWith({bool? screen, bool? analytics}) => OROptions(
