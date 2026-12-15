@@ -90,12 +90,18 @@ function TagWatch() {
       )
     : onPages;
 
-  const findSessions = (tagId: number) => {
+  const findSessions = async (tagId: number) => {
     // every tag is a TAG_TRIGGER event in the catalogue, told apart by its id
-    const f = filterStore.findEvent({
-      name: 'TAG_TRIGGER',
-      id: String(tagId),
-    });
+    const find = () =>
+      filterStore.findEvent({ name: 'TAG_TRIGGER', id: String(tagId) });
+    let f = find();
+    // a tag made a moment ago may not be in the catalogue yet
+    if (!f.id) {
+      await filterStore
+        .fetchFilters(String(projectsStore.activeSiteId), true)
+        .catch(() => undefined);
+      f = find();
+    }
     if (!f.id) return;
     searchStore.addFilter(f);
     history.push(withSiteId(sessions(), projectsStore.activeSiteId));
@@ -186,7 +192,7 @@ function TagWatch() {
                     name: tag.name,
                   })}
                   variant="ghost"
-                  onClick={() => findSessions(tag.tagId)}
+                  onClick={() => void findSessions(tag.tagId)}
                 />
               </span>
             </li>
