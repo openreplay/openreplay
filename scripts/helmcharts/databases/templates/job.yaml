@@ -11,6 +11,19 @@ metadata:
 spec:
   template:
     spec:
+      {{- if .Values.postgresql.oldPostgresqlPassword }}
+      # A new pod can get network up to a few seconds after it starts when
+      # NetworkPolicies are on. Wait, so that the first psql call works.
+      initContainers:
+      - name: wait-for-postgresql
+        image: postgres:13
+        env:
+          - name: PGHOST
+            value: {{.Values.postgresql.postgresqlHost}}
+          - name: PGPORT
+            value: "{{.Values.postgresql.postgresqlPort}}"
+        command: ["/bin/bash", "-c", "for i in $(seq 60); do pg_isready -q -t 1 && exit 0; sleep 1; done; echo 'postgresql not reachable'; exit 1"]
+      {{- end }}
       containers:
       {{- if .Values.postgresql.oldPostgresqlPassword }}
       - name: update-postgres-password
