@@ -193,6 +193,13 @@ span.m-trc-signals__pair {
   .m-trc-signals__row > :last-child {
     grid-column: 1 / -1;
   }
+  .m-trc-signals__row.m-trc-signals__row--two > :last-child {
+    grid-column: auto;
+  }
+}
+/* without the Duration chart: two charts share the row */
+.m-trc-signals__row.m-trc-signals__row--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 :root[data-viewport='phone'] .m-trc-signals__row {
   grid-template-columns: minmax(0, 1fr);

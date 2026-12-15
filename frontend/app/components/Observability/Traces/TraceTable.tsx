@@ -38,6 +38,8 @@ export interface TraceTableProps {
   family?: SpanFamily;
   /** family columns Display turned off */
   familyOff?: readonly string[];
+  /** the columns the API can sort by; all of them by default */
+  sortable?: readonly string[];
 }
 
 /** a figure, a short bar on a log scale, and, only when it matters, how many
@@ -125,6 +127,7 @@ export function TraceTable({
   baselines,
   family = 'all',
   familyOff = [],
+  sortable,
 }: TraceTableProps) {
   const { t } = useTranslation();
   const max = rows.reduce(
@@ -354,13 +357,17 @@ export function TraceTable({
     }));
 
   const spans = rows[0]?.kind === 'span';
+  const sorts = (c: Column<TraceRow>) =>
+    !c.sortable || !sortable || sortable.includes(c.key)
+      ? c
+      : { ...c, sortable: false };
   return (
     <DataTable<TraceRow>
       className="m-trc-table"
       rowKey={(r) =>
         r.kind === 'trace' ? r.trace.id : `${r.span.traceId}:${r.span.spanId}`
       }
-      columns={[...(spans ? spanColumns : traceColumns), ...added]}
+      columns={[...(spans ? spanColumns : traceColumns), ...added].map(sorts)}
       rows={rows}
       sort={sort}
       onSort={onSort}

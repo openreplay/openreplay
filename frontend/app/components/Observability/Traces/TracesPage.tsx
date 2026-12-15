@@ -121,6 +121,9 @@ const STATUS_MARKS: Record<string, string> = {
   Unset: 'var(--m-content-decorative)',
   Error: 'var(--m-mark-danger)',
 };
+/** keys the page filters by that need an API column of their own */
+const FIELD_ONLY = ['peer', 'message', 'exception', 'trace'];
+const TRACE_ID = /^[0-9a-f]{32}$/i;
 const FACETABLE = [
   'service',
   'operation',
@@ -287,13 +290,22 @@ function TracesPage() {
   const listName = traces ? t('Traces list') : t('Spans list');
   const fam = familyOf(store.family);
 
+  // keys the API has no column for are left out, with their facets
+  const caps = store.caps;
+  const supported = (key: string) =>
+    !FIELD_ONLY.includes(key) || caps.fields.includes(key as never);
+  const facetKeys = store.facetKeys.filter(supported);
   useEffect(() => {
-    if (store.facets) store.loadFacetValues(store.facetKeys);
-  }, [store.facets, store.facetKeys.join('|')]);
+    if (store.facets) store.loadFacetValues(facetKeys);
+  }, [store.facets, facetKeys.join('|')]);
 
   const entries = useMemo(
-    () => traceCatalogue(t, store.attributeKeys),
-    [store.facets, t],
+    () =>
+      traceCatalogue(t, store.attributeKeys, {
+        omit: FIELD_ONLY.filter((k) => !caps.fields.includes(k as never)),
+        sessionAny: caps.hasSession,
+      }),
+    [store.facets, t, caps],
   );
   const ownerOf = (v: TraceView) =>
     store.isOwnView(v)
@@ -317,6 +329,22 @@ function TracesPage() {
   const ruleCount = store.rules.length;
   const sentence = (props = editor.properties) =>
     describeRules(t, [], props, 'and');
+  const nameSearch = {
+    label: t('Span name has the words'),
+    onPick: (text: string) => {
+      const v = text.trim();
+      if (TRACE_ID.test(v)) store.open(v.toLowerCase());
+      else if (v)
+        store.setRules([
+          ...store.rules,
+          {
+            ...traceFilter('operation', traceKeyLabel(t, 'operation')),
+            operator: 'contains',
+            value: [v],
+          },
+        ]);
+    },
+  };
   const pickEntry = (e: CatalogueEntry) => {
     if (e.category === TRACE_VIEW_CATEGORY) store.applyView(e.name);
     else editor.onAdd(entries.find((x) => x.id === e.id) ?? e);
@@ -456,7 +484,13 @@ function TracesPage() {
       };
     })
     .concat(
-      ['peer', 'env', 'pod', 'exception', 'message'].map((k) => ({
+      [
+        'peer',
+        'env',
+        'pod',
+        'message',
+        ...(caps.fields.includes('exception') ? ['exception'] : []),
+      ].map((k) => ({
         value: k,
         label: traceKeyLabel(t, k),
         hint: k,
@@ -467,7 +501,7 @@ function TracesPage() {
   const baseChoices = traces
     ? [
         { key: 'service', label: t('Service') },
-        { key: 'spans', label: t('Spans') },
+        ...(caps.traceRows ? [{ key: 'spans', label: t('Spans') }] : []),
         { key: 'status', label: t('Status') },
       ]
     : [
@@ -644,7 +678,7 @@ function TracesPage() {
     </div>
   ) : (
     <FacetRail
-      facets={store.facetKeys.map((key) => {
+      facets={facetKeys.map((key) => {
         const { values, loading, failed } = store.facetValuesOf(key);
         const list = values.map((v) => ({
           value: v.value,
@@ -675,10 +709,10 @@ function TracesPage() {
       onDrill={store.drillInto}
       drillKey={store.display === 'drill' ? store.drillKey : null}
       onHide={() => store.setRail(false)}
-      facetKeys={store.facetKeys}
+      facetKeys={facetKeys}
       onFacetKeys={store.setFacetKeys}
       choices={[
-        ...FACETABLE,
+        ...FACETABLE.filter(supported),
         ...store.attributeKeys
           .map((a) => `${a.scope === 'span' ? 'attr' : 'res'}.${a.key}`)
           .filter((k) => !FACETABLE.includes(k)),
@@ -785,6 +819,7 @@ function TracesPage() {
             entries={[...viewEntries, ...entries]}
             placeholder={traces ? t('Search traces') : t('Search spans')}
             after={typePill}
+            freeText={nameSearch}
           />
         )}
 
@@ -985,6 +1020,7 @@ function TracesPage() {
                     </div>
                   ) : store.totals ? (
                     <TraceSignals
+                      percentiles={caps.percentiles}
                       buckets={store.buckets}
                       step={store.step}
                       total={store.totals}
@@ -1065,6 +1101,7 @@ function TracesPage() {
                         <SkeletonRows rows={Math.min(store.pageSize, 12)} />
                       ) : (
                         <TraceTable
+                          sortable={caps.sort ? undefined : ['start']}
                           rows={rows}
                           withDate={withDate}
                           zone={zone}
@@ -1134,7 +1171,7 @@ function TracesPage() {
         onNext={store.canStep.next ? () => store.stepTrace(1) : undefined}
         position={store.position}
         onPlay={play}
-        onOpenLogs={openLogs}
+        onOpenLogs={caps.logsByTraceId ? openLogs : undefined}
         rules={store.ruleList}
         onTerm={termBehind}
         onSlower={slowerBehind}

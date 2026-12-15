@@ -212,8 +212,9 @@ export interface OtelTraceRow {
   root: OtelTraceSpan;
   /** the service past the browser and the gateway that answered */
   service: string;
-  spanCount: number;
-  errorCount: number;
+  /** null where the API only has the root span */
+  spanCount: number | null;
+  errorCount: number | null;
   /** the HTTP code of the trace's first failure */
   errorCode?: string;
   /** the first span names a parent that never arrived */
@@ -235,10 +236,16 @@ export interface OtelTraceSignalsResponse {
     count: number;
     errors: number;
     byCode: Record<string, number>;
-    p50Ns: number;
-    p95Ns: number;
+    /** null where the API has no percentiles */
+    p50Ns: number | null;
+    p95Ns: number | null;
   }[];
-  totals: { count: number; errors: number; p50Ns: number; p95Ns: number };
+  totals: {
+    count: number;
+    errors: number;
+    p50Ns: number | null;
+    p95Ns: number | null;
+  };
 }
 
 export interface OtelTraceOperation {
@@ -278,9 +285,35 @@ export interface OtelTraceBaseline {
   count: number;
 }
 
+/** What a Traces API answers beyond PR 5338's endpoints; the page hides the
+    rest. */
+export interface TraceCaps {
+  /** trace rows that count their spans and errors, matched on any span */
+  traceRows: boolean;
+  /** sort by something other than the newest first */
+  sort: boolean;
+  /** duration p50 and p95, per bucket and overall */
+  percentiles: boolean;
+  /** failures split by the HTTP code of the first failure */
+  errorsByCode: boolean;
+  /** a span type's operations with their figures */
+  operations: boolean;
+  /** an operation's usual duration */
+  baselines: boolean;
+  /** span names can be left out (the other native lists can) */
+  excludeOperation: boolean;
+  /** keys with no API column: dependency, status message, error type, trace id */
+  fields: readonly OtelTraceFieldKey[];
+  /** spans that carry any session */
+  hasSession: boolean;
+  /** the Logs page can show one trace's lines */
+  logsByTraceId: boolean;
+}
+
 /** Everything the Traces page asks; the mock answers all of it, the API the
     endpoints PR 5338 has. */
 export interface TracesApi {
+  caps: TraceCaps;
   search: (
     req: OtelTracesSearchRequest,
     signal?: AbortSignal,
@@ -394,7 +427,7 @@ export default class OtelTracesService extends BaseService {
 
   facetValues = async (
     filter: OtelTracesFilter,
-    scope: OtelTraceAttrScope,
+    scope: OtelTraceAttrScope | 'field',
     key: string,
     signal?: AbortSignal,
   ): Promise<OtelTraceFacetValuesResponse> => {

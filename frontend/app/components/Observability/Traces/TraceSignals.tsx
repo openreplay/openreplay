@@ -55,6 +55,8 @@ export interface TraceSignalsProps {
   /** the Errors key's codes: is this the only one in the search */
   codeActive: (code: string) => boolean;
   onCode: (code: string) => void;
+  /** the API has duration percentiles: the Duration chart and its filter */
+  percentiles?: boolean;
 }
 
 /** kinds with a colour of their own; the rest are one Other */
@@ -90,6 +92,7 @@ export function TraceSignals({
   zone,
   codeActive,
   onCode,
+  percentiles = true,
 }: TraceSignalsProps) {
   const { t: tr } = useTranslation();
   const t = useChartTheme();
@@ -190,11 +193,13 @@ export function TraceSignals({
             : ''
         }`
       : null;
-  const slowReady = total.p95 > 0 && !focus;
+  const slowReady = percentiles && total.p95 > 0 && !focus;
 
   return (
     <div className="m-trc-signals">
-      <div className="m-trc-signals__row">
+      <div
+        className={`m-trc-signals__row${percentiles ? '' : ' m-trc-signals__row--two'}`}
+      >
         <SignalChart
           {...common}
           title={noun[1][0].toUpperCase() + noun[1].slice(1)}
@@ -388,58 +393,60 @@ export function TraceSignals({
           }}
           onCategory={setHot}
         />
-        <SignalChart
-          {...common}
-          title={tr('Duration')}
-          figure={null}
-          keyed={(
-            [
-              ['p50', read.p50, p50Hue],
-              ['p95', read.p95, p95Hue],
-            ] as const
-          ).map(([k, v, hue]) => (
-            <ChartKey
-              key={k}
-              className="m-trc-signals__pair"
-              lit={hotLine === k}
-              onMouseEnter={() => setHotLine(k)}
-              onMouseLeave={() => setHotLine(null)}
-              onFocus={() => setHotLine(k)}
-              onBlur={() => setHotLine(null)}
-            >
-              <span
-                className="m-ckey__mark"
-                style={{ background: hue }}
-                aria-hidden="true"
-              />
-              <span className="m-trc-signals__key">{k}</span> {fmtDuration(v)}
-            </ChartKey>
-          ))}
-          categoryAt={(i, v) => {
-            const b = buckets[i];
-            if (!b || !b.count) return null;
-            return Math.abs(v - b.p50) < Math.abs(v - b.p95) ? 'p50' : 'p95';
-          }}
-          onCategory={(k) => setHotLine(k as 'p50' | 'p95' | null)}
-          series={[
-            {
-              type: 'line',
-              data: buckets.map((b) => (b.count ? b.p50 : null)),
-              color: p50Hue,
-              dim: hotLine === 'p95',
-              lit: hotLine === 'p50',
-            },
-            {
-              type: 'line',
-              data: buckets.map((b) => (b.count ? b.p95 : null)),
-              color: p95Hue,
-              dim: hotLine === 'p50',
-              lit: hotLine === 'p95',
-            },
-          ]}
-          yFormat={(v) => fmtDuration(v)}
-          ariaLabel={tr('Duration over time, p50 and p95')}
-        />
+        {percentiles && (
+          <SignalChart
+            {...common}
+            title={tr('Duration')}
+            figure={null}
+            keyed={(
+              [
+                ['p50', read.p50, p50Hue],
+                ['p95', read.p95, p95Hue],
+              ] as const
+            ).map(([k, v, hue]) => (
+              <ChartKey
+                key={k}
+                className="m-trc-signals__pair"
+                lit={hotLine === k}
+                onMouseEnter={() => setHotLine(k)}
+                onMouseLeave={() => setHotLine(null)}
+                onFocus={() => setHotLine(k)}
+                onBlur={() => setHotLine(null)}
+              >
+                <span
+                  className="m-ckey__mark"
+                  style={{ background: hue }}
+                  aria-hidden="true"
+                />
+                <span className="m-trc-signals__key">{k}</span> {fmtDuration(v)}
+              </ChartKey>
+            ))}
+            categoryAt={(i, v) => {
+              const b = buckets[i];
+              if (!b || !b.count) return null;
+              return Math.abs(v - b.p50) < Math.abs(v - b.p95) ? 'p50' : 'p95';
+            }}
+            onCategory={(k) => setHotLine(k as 'p50' | 'p95' | null)}
+            series={[
+              {
+                type: 'line',
+                data: buckets.map((b) => (b.count ? b.p50 : null)),
+                color: p50Hue,
+                dim: hotLine === 'p95',
+                lit: hotLine === 'p50',
+              },
+              {
+                type: 'line',
+                data: buckets.map((b) => (b.count ? b.p95 : null)),
+                color: p95Hue,
+                dim: hotLine === 'p50',
+                lit: hotLine === 'p95',
+              },
+            ]}
+            yFormat={(v) => fmtDuration(v)}
+            ariaLabel={tr('Duration over time, p50 and p95')}
+          />
+        )}
       </div>
       <div className="m-trc-signals__caption">
         {back && (
@@ -474,26 +481,28 @@ export function TraceSignals({
           )}
         </span>
         {/* kept in the layout while idle, so the line never changes height */}
-        <Button
-          variant="subtle"
-          size="sm"
-          className={`m-trc-signals__slow${slowActive || slowReady ? '' : ' is-idle'}`}
-          disabled={!slowActive && !slowReady}
-          tabIndex={slowActive || slowReady ? undefined : -1}
-          aria-pressed={!!slowActive}
-          onClick={() => (slowActive ? onSlowOff?.() : onSlower(total.p95))}
-          title={
-            slowActive
-              ? tr('Show every one again')
-              : tr('Keep only the {{what}} that took {{d}} or more', {
-                  what: noun[1],
-                  d: fmtDuration(total.p95),
-                })
-          }
-        >
-          {tr('Slower than p95')}
-          {slowActive && <X size={12} aria-hidden="true" />}
-        </Button>
+        {percentiles && (
+          <Button
+            variant="subtle"
+            size="sm"
+            className={`m-trc-signals__slow${slowActive || slowReady ? '' : ' is-idle'}`}
+            disabled={!slowActive && !slowReady}
+            tabIndex={slowActive || slowReady ? undefined : -1}
+            aria-pressed={!!slowActive}
+            onClick={() => (slowActive ? onSlowOff?.() : onSlower(total.p95))}
+            title={
+              slowActive
+                ? tr('Show every one again')
+                : tr('Keep only the {{what}} that took {{d}} or more', {
+                    what: noun[1],
+                    d: fmtDuration(total.p95),
+                  })
+            }
+          >
+            {tr('Slower than p95')}
+            {slowActive && <X size={12} aria-hidden="true" />}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -640,7 +649,6 @@ function SignalChart({
             },
       ),
     };
-     
   }, [labels, t, seriesKey]);
 
   useEffect(() => {

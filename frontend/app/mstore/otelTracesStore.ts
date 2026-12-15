@@ -6,7 +6,7 @@ import {
   runInAction,
 } from 'mobx';
 
-import { mockTracesApi } from 'App/components/Observability/Traces/mock/mockTracesApi';
+import { liveTracesApi } from 'App/components/Observability/Traces/live-api';
 import {
   type Baselines,
   CODE_KEY,
@@ -48,6 +48,7 @@ import {
   windowBounds,
 } from 'App/components/Observability/logs-logic';
 import type { Filter } from 'App/mstore/types/filterConstants';
+import { otelLogsService, otelTracesService } from 'App/services';
 import {
   OTEL_TRACES_LIMITS,
   type OtelTraceAttributeFilter,
@@ -57,11 +58,11 @@ import {
   type OtelTraceViewRecord,
   type OtelTracesFacetsResponse,
   type OtelTracesFilter,
+  type TraceCaps,
   type TracesApi,
 } from 'App/services/OtelTracesService';
 
-/* the mock answers every question the page asks; the API swap is one line */
-const api: TracesApi = mockTracesApi;
+const api: TracesApi = liveTracesApi(otelTracesService, otelLogsService.search);
 
 export const DEFAULT_TRACE_PRESET = 'LOGS_1H';
 export const DEFAULT_TRACE_FACETS = [
@@ -402,6 +403,8 @@ export default class OtelTracesStore {
 
   /** builds a rule's chip label; the page sets it with its translations */
   labelOf: (key: string) => string = (key) => key;
+  /** what the API answers beyond PR 5338; the page hides the rest */
+  caps: TraceCaps = api.caps;
 
   private controller: AbortController | null = null;
   private landed = true;
@@ -509,7 +512,9 @@ export default class OtelTracesStore {
 
   /** a box: untick to leave it out, all ticked again is no filter */
   toggleFacet = (key: string, value: string, listed: readonly string[]) => {
-    const next = facetToggleValues(this.ruleList, key, value, listed);
+    const next = facetToggleValues(this.ruleList, key, value, listed, {
+      includeOnly: key === 'operation' && !this.caps.excludeOperation,
+    });
     this.replaceFacet(
       key,
       next ? this.make(key, next.operator, next.values) : null,
@@ -626,7 +631,12 @@ export default class OtelTracesStore {
 
   /** in a type the list is its operations, until one is opened */
   get grouped(): boolean {
-    return this.mode === 'spans' && this.family !== 'all' && !this.inOperation;
+    return (
+      this.caps.operations &&
+      this.mode === 'spans' &&
+      this.family !== 'all' &&
+      !this.inOperation
+    );
   }
 
   openOperation = (service: string, name: string) => {
@@ -638,7 +648,7 @@ export default class OtelTracesStore {
   };
 
   setSort = (sort: TraceSort | null) => {
-    this.sort = sort;
+    this.sort = this.caps.sort || !sort || sort.key === 'start' ? sort : null;
   };
 
   /* ── display ───────────────────────────────────────────────────────── */
@@ -891,14 +901,14 @@ export default class OtelTracesStore {
             count: b.count,
             errors: b.errors,
             byCode: b.byCode,
-            p50: b.p50Ns / 1e6,
-            p95: b.p95Ns / 1e6,
+            p50: (b.p50Ns ?? 0) / 1e6,
+            p95: (b.p95Ns ?? 0) / 1e6,
           }));
           this.totals = {
             count: r.totals.count,
             errors: r.totals.errors,
-            p50: r.totals.p50Ns / 1e6,
-            p95: r.totals.p95Ns / 1e6,
+            p50: (r.totals.p50Ns ?? 0) / 1e6,
+            p95: (r.totals.p95Ns ?? 0) / 1e6,
           };
           this.signalsFailed = false;
         });
@@ -967,8 +977,8 @@ export default class OtelTracesStore {
         const next = new Map(this.baselines);
         for (const b of r)
           next.set(opKey({ service: b.service, name: b.spanName }), {
-            p50: b.p50Ns / 1e6,
-            p95: b.p95Ns / 1e6,
+            p50: (b.p50Ns ?? 0) / 1e6,
+            p95: (b.p95Ns ?? 0) / 1e6,
             n: b.count,
           });
         this.baselines = next;

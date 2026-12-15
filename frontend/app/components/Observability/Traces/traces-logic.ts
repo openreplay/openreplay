@@ -178,13 +178,26 @@ export function traceFilter(
 export function traceCatalogue(
   t: TFunction,
   attrKeys: readonly { scope: 'span' | 'resource'; key: string }[],
+  {
+    omit = [],
+    sessionAny = true,
+  }: { omit?: readonly string[]; sessionAny?: boolean } = {},
 ): CatalogueEntry[] {
-  const seen = new Set<string>();
+  const seen = new Set<string>(omit);
   const filters: Filter[] = [];
   const add = (key: string) => {
     if (seen.has(key)) return;
     seen.add(key);
-    filters.push(traceFilter(key, traceKeyLabel(t, key)));
+    filters.push(
+      traceFilter(
+        key,
+        traceKeyLabel(t, key),
+        // the API matches one session by its id, not any session
+        key === 'session' && !sessionAny
+          ? { operators: CHOICE_OPS.slice(0, 1), operator: 'is' }
+          : {},
+      ),
+    );
   };
   for (const k of FIELD_KEYS) add(k);
   for (const a of attrKeys) {
