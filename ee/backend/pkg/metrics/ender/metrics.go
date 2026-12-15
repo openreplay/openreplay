@@ -3,19 +3,23 @@ package ender
 import "github.com/prometheus/client_golang/prometheus"
 
 const (
-	EndNew             = "new"
-	EndUpdated         = "updated"
-	EndRetried         = "retried"
-	EndDuplicate       = "duplicate"
-	EndShorter         = "shorter"
-	EndNotFound        = "not_found"
-	EndFailed          = "failed"
-	EndNegative        = "negative"
-	StageLoad          = "load"
-	StageUpdate        = "update"
-	StageProduce       = "produce"
-	StageDeliver       = "deliver"
-	StageProduceCanvas = "produce_canvas"
+	EndNew              = "new"
+	EndUpdated          = "updated"
+	EndRetried          = "retried"
+	EndDuplicate        = "duplicate"
+	EndShorter          = "shorter"
+	EndNotFound         = "not_found"
+	EndFailed           = "failed"
+	EndNegative         = "negative"
+	StageLoad           = "load"
+	StageUpdate         = "update"
+	StageProduce        = "produce"
+	StageDeliver        = "deliver"
+	StageDeliverTimeout = "deliver_timeout"
+	StageProduceCanvas  = "produce_canvas"
+	PendingInFlight     = "in_flight"
+	PendingRetrying     = "retrying"
+	PendingReleased     = "released"
 )
 
 type Ender interface {
@@ -25,6 +29,8 @@ type Ender interface {
 	IncreaseSessionEnds(outcome string, count float64)
 	IncreaseEndErrors(stage string, count float64)
 	IncreaseRebalanceEvictions(count float64)
+	SetPendingSessionEnds(state string, count float64)
+	SetSecondsSinceCommit(seconds float64)
 	List() []prometheus.Collector
 }
 
@@ -34,6 +40,8 @@ type enderImpl struct {
 	sessionEnds        *prometheus.CounterVec
 	endErrors          *prometheus.CounterVec
 	rebalanceEvictions prometheus.Counter
+	pendingEnds        *prometheus.GaugeVec
+	sinceCommit        prometheus.Gauge
 }
 
 func New(serviceName string) Ender {
@@ -43,6 +51,8 @@ func New(serviceName string) Ender {
 		sessionEnds:        newSessionEnds(serviceName),
 		endErrors:          newEndErrors(serviceName),
 		rebalanceEvictions: newRebalanceEvictions(serviceName),
+		pendingEnds:        newPendingEnds(serviceName),
+		sinceCommit:        newSinceCommit(serviceName),
 	}
 }
 
@@ -53,6 +63,8 @@ func (e *enderImpl) List() []prometheus.Collector {
 		e.sessionEnds,
 		e.endErrors,
 		e.rebalanceEvictions,
+		e.pendingEnds,
+		e.sinceCommit,
 	}
 }
 
@@ -139,4 +151,33 @@ func (e *enderImpl) IncreaseRebalanceEvictions(count float64) {
 		return
 	}
 	e.rebalanceEvictions.Add(count)
+}
+
+func newPendingEnds(serviceName string) *prometheus.GaugeVec {
+	return prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: serviceName,
+			Name:      "session_ends_pending",
+			Help:      "A gauge displaying sessionEnds not confirmed yet by state: in_flight (waiting for a delivery report) and retrying hold offsets from being committed; released are still retried but no longer hold offsets.",
+		},
+		[]string{"state"},
+	)
+}
+
+func (e *enderImpl) SetPendingSessionEnds(state string, count float64) {
+	e.pendingEnds.WithLabelValues(state).Set(count)
+}
+
+func newSinceCommit(serviceName string) prometheus.Gauge {
+	return prometheus.NewGauge(
+		prometheus.GaugeOpts{
+			Namespace: serviceName,
+			Name:      "seconds_since_last_commit",
+			Help:      "A gauge displaying seconds since the consumer offsets were last committed.",
+		},
+	)
+}
+
+func (e *enderImpl) SetSecondsSinceCommit(seconds float64) {
+	e.sinceCommit.Set(seconds)
 }

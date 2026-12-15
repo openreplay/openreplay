@@ -106,7 +106,12 @@ func (p *Producer) recreate(failed *kafka.Producer) error {
 }
 
 func retire(producer *kafka.Producer, deliveries chan kafka.Event) {
-	producer.Flush(retireFlushTimeoutMs)
+	if err := producer.Purge(kafka.PurgeQueue | kafka.PurgeInFlight); err != nil {
+		log.Printf("can't purge fatal kafka producer: %v\n", err)
+	}
+	if left := producer.Flush(retireFlushTimeoutMs); left > 0 {
+		log.Printf("fatal kafka producer still has %d unserved events after purge\n", left)
+	}
 	producer.Close()
 	close(deliveries)
 }

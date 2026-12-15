@@ -58,7 +58,8 @@ func main() {
 	sessManager := sessions.New(log, pgConn, projManager, redisClient, dbMetric, sessions.IgnoreInactiveProjects)
 
 	cleanupRegistry := registry.New(log, redisClient)
-	sessionEndGenerator, err := ender.New(log, enderMetric, cleanupRegistry, ender.EVENTS_SESSION_END_TIMEOUT, cfg.PartitionsNumber)
+	sessionEndGenerator, err := ender.New(log, enderMetric, cleanupRegistry, ender.EVENTS_SESSION_END_TIMEOUT, cfg.PartitionsNumber,
+		cfg.SessionEndDeliveryTimeout, cfg.SessionEndCommitHold)
 	if err != nil {
 		log.Fatal(ctx, "can't init ender service: %s", err)
 	}
@@ -114,6 +115,7 @@ func main() {
 	signal.Notify(sigchan, syscall.SIGINT, syscall.SIGTERM)
 
 	tick := time.Tick(ender.EVENTS_COMMIT_INTERVAL * time.Millisecond)
+	lastCommit := time.Now()
 	for {
 		select {
 		case sig := <-sigchan:
@@ -138,12 +140,14 @@ func main() {
 			producer.Flush(cfg.ProducerTimeout)
 			sessionEndGenerator.ApplyDeliveries()
 			if pending := sessionEndGenerator.Pending(); pending > 0 {
-				log.Warn(ctx, "%d sessions wait for sessionEnd delivery, offsets are not committed", pending)
-				continue
-			}
-			if err := consumer.CommitBack(ender.EVENTS_BACK_COMMIT_GAP); err != nil {
+				log.Warn(ctx, "%d sessions wait for sessionEnd delivery, offsets are not committed (last commit %s ago)",
+					pending, time.Since(lastCommit).Round(time.Second))
+			} else if err := consumer.CommitBack(ender.EVENTS_BACK_COMMIT_GAP); err != nil {
 				log.Error(ctx, "can't commit messages with offset: %s", err)
+			} else {
+				lastCommit = time.Now()
 			}
+			enderMetric.SetSecondsSinceCommit(time.Since(lastCommit).Seconds())
 		default:
 			if err := consumer.ConsumeNext(); err != nil {
 				log.Fatal(ctx, "error on consuming: %s", err)
