@@ -206,7 +206,7 @@ Read with python-decouple: the process environment, else a `.env` in the working
 | `AUDITS_LLM_REGION` | `LLM_REGION`, else `AUDIT_BEDROCK_REGION` (process environment), else us-east-1 | Bedrock region |
 | `AUDITS_LLM_WORKERS` | 4 | Parallel AI calls within one audit |
 | `GENAI_USE_VERTEX`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_APPLICATION_CREDENTIALS` | none | Vertex AI for Gemini models, through `utils/genai_helper.py`; only read when a Gemini model is set |
-| `AUDITS_BUCKET` | none | Optional bucket for HTML and PDF copies; unset (EE and SaaS) = none are made, the report JSON is still stored |
+| `AUDITS_BUCKET` | none | Optional bucket for HTML and PDF copies (the API's `AUDITS_BUCKET`, for its download links); unset (EE and SaaS) = none are made, the report JSON is still stored |
 | `AUDITS_BUCKET_REGION` | AWS default | Region of that bucket |
 | `AUDITS_PDF` | true | Print a PDF when Chromium is available |
 | `AUDITS_CHROMIUM` | first of chromium-browser, chromium, google-chrome on PATH | Browser that prints the PDF |

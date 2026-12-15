@@ -348,7 +348,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
-	auditsHandlers, err := buildAuditsHandlers(log, cfg, responser, pgconn, searchService, savedSearchesService)
+	auditsHandlers, err := buildAuditsHandlers(log, cfg, responser, pgconn, searchService, savedSearchesService, objStore)
 	if err != nil {
 		return nil, err
 	}

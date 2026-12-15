@@ -48,7 +48,8 @@ type Config struct {
 	ReplayExportEnabled       bool          `env:"REPLAY_EXPORT_ENABLED,default=false"`
 	AuditsEnabled             bool          `env:"AUDITS_ENABLED,default=true"`
 	AuditsAI                  bool          `env:"AUDITS_AI,default=true"`
-	AuditsRunner              string        `env:"AUDITS_RUNNER,default=queue"`
+	AuditsBucket              string        `env:"AUDITS_BUCKET"`
+	AuditsRunner              string        `env:"AUDITS_RUNNER,default=stub"`
 	AuditsECSCluster          string        `env:"AUDITS_ECS_CLUSTER"`
 	AuditsECSTaskDefinition   string        `env:"AUDITS_ECS_TASK_DEFINITION"`
 	AuditsECSSubnets          string        `env:"AUDITS_ECS_SUBNETS"`

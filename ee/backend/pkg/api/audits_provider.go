@@ -9,6 +9,7 @@ import (
 	auditsapi "openreplay/backend/pkg/audits/api"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/logger"
+	"openreplay/backend/pkg/objectstorage"
 	"openreplay/backend/pkg/server/api"
 )
 
@@ -21,7 +22,7 @@ func (s auditSegments) Get(projectID int, userID uint64, searchID string) (*mode
 }
 
 func buildAuditsHandlers(log logger.Logger, cfg *config.Config, responser api.Responser, pgconn pool.Pool,
-	searchService search.Search, savedSearches saved_searches.SavedSearches) (api.Handlers, error) {
+	searchService search.Search, savedSearches saved_searches.SavedSearches, objStore objectstorage.ObjectStorage) (api.Handlers, error) {
 	if pgconn == nil || !cfg.AuditsEnabled {
 		return nil, nil
 	}
@@ -43,5 +44,9 @@ func buildAuditsHandlers(log logger.Logger, cfg *config.Config, responser api.Re
 	if err != nil {
 		return nil, err
 	}
-	return auditsapi.NewHandlers(log, cfg, responser, store, estimator, runner, nil, "")
+	var presigner audits.Presigner
+	if objStore != nil {
+		presigner = objStore
+	}
+	return auditsapi.NewHandlers(log, cfg, responser, store, estimator, runner, presigner, cfg.AuditsBucket)
 }
