@@ -255,3 +255,4 @@ Pipfile.lock
 /chalicelib/core/notes.py
 /chalicelib/utils/log.py
 /chalicelib/core/users/users.py
+/chalicelib/core/tenants/tenants.py
