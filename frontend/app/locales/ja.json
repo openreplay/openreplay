@@ -1555,5 +1555,9 @@
   "Hey": "こんにちは",
   "how can I help you?": "、何かお手伝いできることはありますか？",
   "Ask": "質問",
-  "Users back": "Users back"
+  "Users back": "Users back",
+  "Add {{name}}": "{{name}}を追加",
+  "Show every type": "すべての種類を表示",
+  "{{n}} features here": "ここに{{n}}件の機能",
+  "Reset zoom": "ズームをリセット"
 }
