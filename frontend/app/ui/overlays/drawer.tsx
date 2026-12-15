@@ -11,8 +11,11 @@ export interface DrawerProps {
   label: string;
 
   size?: DrawerSize;
-  /** px; overrides `size` for content laid out at a fixed width */
-  width?: number;
+  /** px or a CSS length; overrides `size` for content laid out at a fixed
+      width, or a sheet the reader resizes */
+  width?: number | string;
+  /** drawn on the sheet's edge: the handle of a sheet the reader resizes */
+  edge?: ReactNode;
   /** which edge it slides from */
   side?: 'right' | 'left';
   header?: ReactNode;
@@ -32,6 +35,7 @@ export function Drawer({
   side = 'right',
   header,
   footer,
+  edge,
   className,
   children,
 }: DrawerProps) {
@@ -46,7 +50,10 @@ export function Drawer({
           data-slot="drawer"
           data-side={side}
           style={{
-            width: width ? `${width}px` : `var(--m-drawer-${size})`,
+            width:
+              typeof width === 'number'
+                ? `${width}px`
+                : (width ?? `var(--m-drawer-${size})`),
           }}
           onEscapeKeyDown={(e) => {
             const t = e.target as HTMLElement | null;
@@ -68,6 +75,7 @@ export function Drawer({
           )}
         >
           <D.Title className="sr-only">{label}</D.Title>
+          {edge}
           {header && (
             <header data-slot="drawer-head" className="m-drawer__head">
               {header}

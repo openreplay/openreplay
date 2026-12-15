@@ -1,5 +1,5 @@
 import { Tooltip } from '@/ui/overlays/tooltip';
-import { type ReactNode, forwardRef } from 'react';
+import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from 'react';
 
 import './icon-button.css';
 
@@ -21,46 +21,55 @@ export interface IconButtonProps {
   onClick?: () => void;
 }
 
-export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  function IconButton(
-    {
-      icon,
-      label,
-      count = 0,
-      variant = 'outline',
-      size = 'sm',
-      active,
-      open,
-      pressed,
-      disabled,
-      onClick,
-    },
-    ref,
-  ) {
-    return (
-      <Tooltip title={label} delay={350}>
-        <button
-          ref={ref}
-          type="button"
-          className={`m-iconbtn m-iconbtn--${variant}${size === 'xs' ? ' m-iconbtn--xs' : ''}${active ? ' is-active' : ''}${
-            open ? ' is-open' : ''
-          }${pressed ? ' is-on' : ''}`}
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={count > 0 ? `${label}, ${count}` : label}
-          aria-expanded={open}
-          aria-pressed={pressed}
-        >
-          <span className="m-iconbtn__icon" aria-hidden="true">
-            {icon}
-          </span>
-          {count > 0 && (
-            <span className="m-iconbtn__count" aria-hidden="true">
-              {count}
-            </span>
-          )}
-        </button>
-      </Tooltip>
-    );
+/* what a wrapping trigger hands down (a menu's `asChild`) reaches the button */
+type PassedProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  keyof IconButtonProps | 'className' | 'type'
+>;
+
+export const IconButton = forwardRef<
+  HTMLButtonElement,
+  IconButtonProps & PassedProps
+>(function IconButton(
+  {
+    icon,
+    label,
+    count = 0,
+    variant = 'outline',
+    size = 'sm',
+    active,
+    open,
+    pressed,
+    disabled,
+    onClick,
+    ...rest
   },
-);
+  ref,
+) {
+  return (
+    <Tooltip title={label} delay={350}>
+      <button
+        ref={ref}
+        type="button"
+        className={`m-iconbtn m-iconbtn--${variant}${size === 'xs' ? ' m-iconbtn--xs' : ''}${active ? ' is-active' : ''}${
+          open ? ' is-open' : ''
+        }${pressed ? ' is-on' : ''}`}
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={count > 0 ? `${label}, ${count}` : label}
+        aria-expanded={open}
+        aria-pressed={pressed}
+        {...rest}
+      >
+        <span className="m-iconbtn__icon" aria-hidden="true">
+          {icon}
+        </span>
+        {count > 0 && (
+          <span className="m-iconbtn__count" aria-hidden="true">
+            {count}
+          </span>
+        )}
+      </button>
+    </Tooltip>
+  );
+});

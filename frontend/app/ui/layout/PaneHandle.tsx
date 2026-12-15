@@ -20,6 +20,12 @@ export interface PaneHandleProps {
   onWidth: (width: number) => void;
   onOpen: (open: boolean) => void;
   onDragging?: (dragging: boolean) => void;
+  /** the pane's side of the handle: `right` (a docked pane) grows leftwards */
+  side?: 'left' | 'right';
+  /** a drag let go, with the width asked before the clamp */
+  onRelease?: (asked: number) => void;
+  /** while dragging: the width the pointer asks for, unclamped */
+  onAsk?: (asked: number) => void;
   name: string;
   className?: string;
   style?: CSSProperties;
@@ -37,8 +43,12 @@ export function PaneHandle({
   name,
   className,
   style,
+  side = 'left',
+  onRelease,
+  onAsk,
 }: PaneHandleProps) {
   const { t } = useTranslation();
+  const dir = side === 'left' ? 1 : -1;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{
     x: number;
@@ -77,14 +87,15 @@ export function PaneHandle({
         setDragging(true);
         onDragging?.(true);
       }
-      const w = d.w + dx;
+      const w = d.w + dx * dir;
       d.last = w;
+      onAsk?.(w);
       if (w >= closeBelow) {
         if (!open) onOpen(true);
         onWidth(Math.min(max, Math.max(min, w)));
       }
     },
-    [closeBelow, max, min, onDragging, onOpen, onWidth, open],
+    [closeBelow, max, min, onDragging, onOpen, onWidth, open, dir, onAsk],
   );
   const onPointerUp = useCallback(() => {
     const d = drag.current;
@@ -97,7 +108,8 @@ export function PaneHandle({
     setDragging(false);
     onDragging?.(false);
     if (d.last < closeBelow) onOpen(false);
-  }, [closeBelow, onDragging, onOpen, open]);
+    else onRelease?.(d.last);
+  }, [closeBelow, onDragging, onOpen, open, onRelease]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -108,7 +120,7 @@ export function PaneHandle({
       onWidth(
         Math.min(
           max,
-          Math.max(min, width + (e.key === 'ArrowRight' ? 16 : -16)),
+          Math.max(min, width + (e.key === 'ArrowRight' ? 16 : -16) * dir),
         ),
       );
     }

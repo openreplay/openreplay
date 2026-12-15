@@ -32,6 +32,13 @@ export interface EntryFieldProps {
   opens?: { onOpen: () => void; summary?: ReactNode; count?: number };
   freeText?: FreeTextOffer;
   found?: FoundSource;
+  /** stays where it is drawn, never in the compact header's seat (a search
+      inside a drawer) */
+  inline?: boolean;
+  /** focused, its list open, on arrival */
+  autoFocus?: boolean;
+  /** its list closed */
+  onClose?: () => void;
 }
 
 /** The search field under a page title; typing opens the catalogue. */
@@ -46,6 +53,9 @@ export function EntryField({
   opens,
   freeText,
   found,
+  inline,
+  autoFocus,
+  onClose,
 }: EntryFieldProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -56,12 +66,21 @@ export function EntryField({
   const close = () => {
     setOpen(false);
     setQuery('');
+    onClose?.();
   };
   const lead = hasRules
     ? t('Add to the filter')
     : (placeholder ?? t('Search recordings'));
   // the compact header's seat, when the page has one
-  const headSlot = useHeadSearchSlot();
+  const pageSlot = useHeadSearchSlot();
+  const headSlot = inline ? null : pageSlot;
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    input.current?.focus();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- opened once, on arrival
+    setOpen(true);
+  }, []);
 
   useEffect(() => {
     if (hasRules || opens) return undefined;

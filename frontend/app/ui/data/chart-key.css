@@ -1,0 +1,44 @@
+.m-ckey {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--m-space-2);
+  height: 1.375rem;
+  padding: 0 var(--m-space-2);
+  border-radius: var(--m-radius-control);
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--m-content-secondary);
+  font: inherit;
+  font-size: var(--m-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    opacity var(--m-duration-fast) var(--m-ease-out),
+    background-color var(--m-duration-instant) var(--m-ease-out),
+    box-shadow var(--m-duration-fast) var(--m-ease-out);
+}
+.m-ckey:hover,
+.m-ckey.is-lit {
+  background: var(--m-surface-hover);
+  color: var(--m-content-primary);
+}
+.m-ckey.is-dim {
+  opacity: 0.45;
+}
+.m-ckey.is-selected {
+  box-shadow: inset 0 0 0 1px var(--m-border-strong);
+  color: var(--m-content-primary);
+}
+.m-ckey.is-off,
+.m-ckey.is-off b {
+  color: var(--m-content-muted);
+}
+.m-ckey.is-off .m-ckey__mark {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px var(--m-border-strong);
+}
+.m-ckey__mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
