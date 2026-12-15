@@ -233,6 +233,21 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set postgresql.oldPostgresqlPassword=x; t
     pass "password hook rendered"; else fail "password hook not rendered"; fi
 else fail "EE render with old password failed"; fi
 
+# B13: otel-collector in kafka mode. The collector writes to kafka, and the
+# writer pod moves the logs from kafka to ClickHouse.
+B="$TMP/ee-otel-kafka.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set otel-collector.kafka.enabled=true; then
+  if [ "$(q 'any(.pods[]; .name == "otel-collector-openreplay-writer")')" = true ]; then
+    pass "otel writer rendered"; else fail "otel writer not rendered"; fi
+  report "$CALLERS"
+  report "$ISOLATED"
+  report "$METRICS"
+  report "$EGRESS"
+  allow otel-collector-openreplay kafka 9092
+  allow otel-collector-openreplay-writer kafka 9092
+  allow otel-collector-openreplay-writer databases-clickhouse 9000
+else fail "EE render with otel kafka mode failed"; fi
+
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then
