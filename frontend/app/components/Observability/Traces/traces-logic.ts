@@ -5,7 +5,7 @@ import type { Filter } from 'App/mstore/types/filterConstants';
 import { entryFromFilter } from 'Shared/FilterEditor/catalogue';
 import type { CatalogueEntry } from 'Shared/FilterEditor/types';
 
-import { type LogWindow, windowBounds } from '../logs-logic';
+import type { LogWindow } from '../logs-logic';
 import {
   KIND_LABEL,
   STATUS_LABEL,
@@ -704,11 +704,6 @@ export function firstFailure(t: Trace): Span | undefined {
 }
 
 export const NO_CODE = 'No code';
-/** the HTTP code a failed span carried; an internal retry has none */
-export function errorCode(s: Span | undefined): string {
-  const code = s?.attrs['http.response.status_code'];
-  return code == null || code === '' ? NO_CODE : String(code);
-}
 
 /** the service that did the work: past the browser and the gateway */
 export const answeredBy = (t: Trace): string =>
@@ -871,18 +866,6 @@ export const spanFamily = (s: Span): Exclude<SpanFamily, 'all'> =>
           : (s.attrs['http.request.method'] ?? s.attrs['http.method'])
             ? 'http'
             : 'internal';
-
-/** the attribute that puts a span in a family, for a search that asks for it */
-export const FAMILY_KEY: Record<
-  Exclude<SpanFamily, 'all' | 'internal'>,
-  string
-> = {
-  http: 'attr.http.request.method',
-  db: 'attr.db.system.name',
-  messaging: 'attr.messaging.system',
-  rpc: 'attr.rpc.system',
-  graphql: 'attr.graphql.operation.name',
-};
 
 export type FamilyCounts = Record<SpanFamily, number>;
 export const emptyFamilyCounts = (): FamilyCounts => ({
@@ -1397,6 +1380,3 @@ export function withTracesLink(
   const s = p.toString();
   return s ? `?${s}` : '';
 }
-
-export const inWindow = (w: LogWindow, now = Date.now()) =>
-  windowBounds(w, now);
