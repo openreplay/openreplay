@@ -9,9 +9,11 @@ on:
   push:
     branches:
       - dev
+      - feat/ee-audit-reports
     paths:
       - "ee/audits/**"
       - "!ee/audits/**/*.md"
+      - ".github/workflows/audits-ee.yaml"
 
 name: Build and Deploy audits EE
 
