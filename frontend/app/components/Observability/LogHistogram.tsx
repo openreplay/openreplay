@@ -1,4 +1,6 @@
 import { Button } from '@/ui/actions/button';
+import { ChartKey } from '@/ui/data/ChartKey';
+import { ChartStamp } from '@/ui/data/ChartStamp';
 import { EChart, baseOption, mixHex, useChartTheme } from '@/ui/data/chart';
 import type * as echarts from 'echarts/core';
 import type { TFunction } from 'i18next';
@@ -206,10 +208,23 @@ export function LogHistogram({
       brushRef.current = { x0: e.offsetX, i0: i };
       setBrush(null);
     };
+    // the level whose stack the pointer's height falls in, bottom up as drawn
+    const levelAt = (i: number, y: number): LogLevel | null => {
+      const b = bucketsRef.current[i];
+      const v = c.convertFromPixel({ yAxisIndex: 0 }, y) as unknown as number;
+      if (!b || !(v > 0)) return null;
+      let top = 0;
+      for (const l of ORDER) {
+        top += b.counts[l];
+        if (v <= top) return b.counts[l] > 0 ? l : null;
+      }
+      return null;
+    };
     const move = (e: { offsetX: number; offsetY: number }) => {
       const inside = c.containPixel('grid', [e.offsetX, e.offsetY]);
       const i = inside ? indexAt(e.offsetX) : null;
       setHover(i);
+      if (!brushRef.current) setLit(i != null ? levelAt(i, e.offsetY) : null);
       const s = brushRef.current;
       if (!s || i == null) return;
       if (Math.abs(e.offsetX - s.x0) < 4 && i === s.i0) return;
@@ -233,6 +248,7 @@ export function LogHistogram({
       brushRef.current = null;
       setBrush(null);
       setHover(null);
+      setLit(null);
     };
     zr.on('mousedown', down);
     zr.on('mousemove', move);
@@ -312,10 +328,10 @@ export function LogHistogram({
   );
   const note = (
     <span
-      className={`m-logs__chart-note${focus ? ' is-reading' : ''}`}
+      className={`m-logs__chart-note${focus && brush ? ' is-reading' : ''}`}
       aria-live="polite"
     >
-      {focus ? (
+      {focus && brush ? (
         <>
           <b>{spanWords(focus)}</b> · {lines(t, total)}
           {brush && (
@@ -365,15 +381,16 @@ export function LogHistogram({
             aria-hidden="true"
           />
         )}
-        <span
-          className={`m-logs__stampline${stampAt != null ? ' is-on' : ''}`}
-          style={stampAt != null ? { left: stampAt } : undefined}
-          aria-hidden="true"
-        >
-          {hover != null && buckets[hover]
-            ? clockLabel(buckets[hover].from, false, zone, secs)
-            : ''}
-        </span>
+        <ChartStamp
+          x={stampAt}
+          time={
+            hover != null && buckets[hover]
+              ? clockLabel(buckets[hover].from, false, zone, secs)
+              : ''
+          }
+          step={STEP_WORDS(step)}
+          line={false}
+        />
       </div>
       <div className="m-logs__caption">
         {back && (
@@ -419,11 +436,13 @@ function LevelKey({
   const name = levelLabel(t, level);
   const pct = Math.round(share * 100);
   return (
-    <button
-      type="button"
-      className={`m-logs__lvl${on ? '' : ' is-off'}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}`}
-      aria-pressed={picked}
-      title={`${t('{{name}}: {{n}} lines, {{pct}}%.', { name, n: count.toLocaleString(), pct, count })} ${picked ? t('Click to show every level again') : t('Click to keep only these lines')}`}
+    <ChartKey
+      className="m-logs__lvl"
+      selected={picked}
+      off={!on}
+      lit={lit}
+      dim={dim}
+      title={`${t('{{name}}: {{n}} lines, {{pct}}%.', { name, n: count.toLocaleString('en-US'), pct, count })} ${picked ? t('Click to show every level again') : t('Click to keep only these lines')}`}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
       onFocus={() => onHover(true)}
@@ -431,7 +450,7 @@ function LevelKey({
       onClick={onClick}
     >
       <span
-        className={`m-logs__lvl-dot m-logs__lvl-dot--${level}`}
+        className={`m-ckey__mark m-logs__lvl-dot m-logs__lvl-dot--${level}`}
         aria-hidden="true"
       />
       <span className="m-logs__lvl-name">{name}</span>
@@ -439,6 +458,6 @@ function LevelKey({
       <span className="m-sr-only">
         , {t('{{n}} lines, {{pct}}%', { n: count, pct })}
       </span>
-    </button>
+    </ChartKey>
   );
 }

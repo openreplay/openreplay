@@ -1129,6 +1129,7 @@ function TracesPage() {
                         />
                       )}
                       <ListFooter
+                        locale="en-US"
                         fit="traces"
                         page={store.page}
                         pageSize={store.pageSize}

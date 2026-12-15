@@ -40,6 +40,8 @@ export interface ListFooterProps {
   onFit?: () => void;
   /** a tip on the count, e.g. why the pager stops short of everything */
   hint?: string;
+  /** figures in one locale whatever the browser's (Observability: 1,169) */
+  locale?: string;
 }
 
 const choicesOf = (sizes: readonly number[]) =>
@@ -60,6 +62,7 @@ export function ListFooter({
   fitted: fittedProp,
   onFit,
   hint,
+  locale,
 }: ListFooterProps) {
   const { t } = useTranslation();
   const foot = useRef<HTMLElement>(null);
@@ -74,7 +77,7 @@ export function ListFooter({
   const choices = choicesOf(offered);
   const label = sizeLabel ?? t('Rows');
 
-  const n = (x: number) => x.toLocaleString();
+  const n = (x: number) => x.toLocaleString(locale);
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
   const phrase =

@@ -237,6 +237,7 @@ export const LogDrilldown = observer(function LogDrilldown({
             ))}
           </div>
           <ListFooter
+            locale="en-US"
             page={at}
             pageSize={size}
             total={shown.length}
@@ -315,7 +316,7 @@ function DrillCardView({
         </span>
         <Tooltip
           title={t('{{n}} of the lines carry {{name}}', {
-            n: a.carried.toLocaleString(),
+            n: a.carried.toLocaleString('en-US'),
             name: a.name,
           })}
         >

@@ -141,6 +141,8 @@ export default class OtelLogsStore {
   zoomStack: LogWindow[] = [];
   page = 1;
   display: LogsDisplay = 'data';
+  /** Drilldown on one attribute, from a facet's icon */
+  drillKey: string | null = null;
   columns: string[] = [];
   formatJson = true;
   /** keys put on the rail; null keeps the defaults */
@@ -914,6 +916,18 @@ export default class OtelLogsStore {
 
   setDisplay = (d: LogsDisplay) => {
     this.display = d;
+    if (d === 'data') this.drillKey = null;
+  };
+
+  setDrillKey = (key: string | null) => {
+    this.drillKey = key;
+  };
+
+  /** a facet's icon: Drilldown on that one attribute, again to show them all */
+  drillInto = (key: string) => {
+    const same = this.display === 'drill' && this.drillKey === key;
+    this.display = 'drill';
+    this.drillKey = same ? null : key;
   };
 
   toggleColumn = (key: string) => {

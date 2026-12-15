@@ -206,6 +206,7 @@ export function OperationsTable({
         ariaLabel={t('{{type}} operations', { type: t(fam.label) })}
       />
       <ListFooter
+        locale="en-US"
         fit="traces"
         page={page}
         pageSize={pageSize}
