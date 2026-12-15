@@ -207,6 +207,7 @@ function FeatureUsageChart({
               setHot={setHot}
               selected={selected}
               onDrill={onDrill}
+              brush={!inGrid}
             />
           ) : null}
           {W > 0 && features.length > 0 && view === 'intensity' ? (
@@ -361,6 +362,7 @@ function Scatter({
   setHot,
   selected,
   onDrill,
+  brush,
 }: {
   features: FeatureUsageItem[];
   W: number;
@@ -370,6 +372,8 @@ function Scatter({
   setHot: (key: string | null) => void;
   selected?: string | null;
   onDrill?: (feature: FeatureUsageItem) => void;
+  /** drag-to-zoom; off on a dashboard, where a drag moves the tile */
+  brush: boolean;
 }) {
   const { t } = useTranslation();
   const clipId = `m-fuse-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -760,43 +764,43 @@ function Scatter({
           </g>
         ))}
         {/* the ground a zoom is dragged on, under the marks so a mark still clicks */}
-        <rect
-          className="m-fuse__ground"
-          x={L}
-          y={T}
-          width={W - R - L}
-          height={H - B - T}
-          fill="transparent"
-          // on a dashboard the tile is draggable: a drag here is the plot's
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            const { px, py } = local(e);
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setDrag({ x0: px, y0: py, x1: px, y1: py });
-          }}
-          onPointerMove={(e) => {
-            if (!drag) return;
-            const { px, py } = local(e);
-            setDrag({ ...drag, x1: px, y1: py });
-          }}
-          onPointerUp={() => {
-            if (
-              drag &&
-              Math.abs(drag.x1 - drag.x0) > 12 &&
-              Math.abs(drag.y1 - drag.y0) > 12
-            ) {
-              setOpen(null);
-              setZoom({
-                x0: inX(Math.min(drag.x0, drag.x1)),
-                x1: inX(Math.max(drag.x0, drag.x1)),
-                y0: inY(Math.max(drag.y0, drag.y1)),
-                y1: inY(Math.min(drag.y0, drag.y1)),
-              });
-            }
-            setDrag(null);
-          }}
-          onPointerCancel={() => setDrag(null)}
-        />
+        {brush ? (
+          <rect
+            className="m-fuse__ground"
+            x={L}
+            y={T}
+            width={W - R - L}
+            height={H - B - T}
+            fill="transparent"
+            onPointerDown={(e) => {
+              const { px, py } = local(e);
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag({ x0: px, y0: py, x1: px, y1: py });
+            }}
+            onPointerMove={(e) => {
+              if (!drag) return;
+              const { px, py } = local(e);
+              setDrag({ ...drag, x1: px, y1: py });
+            }}
+            onPointerUp={() => {
+              if (
+                drag &&
+                Math.abs(drag.x1 - drag.x0) > 12 &&
+                Math.abs(drag.y1 - drag.y0) > 12
+              ) {
+                setOpen(null);
+                setZoom({
+                  x0: inX(Math.min(drag.x0, drag.x1)),
+                  x1: inX(Math.max(drag.x0, drag.x1)),
+                  y0: inY(Math.max(drag.y0, drag.y1)),
+                  y1: inY(Math.min(drag.y0, drag.y1)),
+                });
+              }
+              setDrag(null);
+            }}
+            onPointerCancel={() => setDrag(null)}
+          />
+        ) : null}
         <clipPath id={clipId}>
           <rect
             x={L}
