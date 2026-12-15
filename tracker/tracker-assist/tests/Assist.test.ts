@@ -1244,6 +1244,10 @@ describe('Assist — singleStream', () => {
         order.push('start')
         return Promise.resolve()
       }),
+      startNow: jest.fn(() => {
+        order.push('start')
+        return Promise.resolve()
+      }),
       clearBuffers: jest.fn(),
       waitStatus: jest.fn(() => Promise.resolve()),
       allowAppStart: jest.fn(),
@@ -1296,6 +1300,9 @@ describe('Assist — singleStream', () => {
 
     expect(order).toEqual(['flush', 'stop', 'pause', 'start',])
     expect(app.networkPaused).toBe(true)
+    // a hidden tab must not hold the restart back
+    expect(app.startNow).toHaveBeenCalledTimes(1)
+    expect(app.start).not.toHaveBeenCalled()
   })
 
   test('without the option the network stream is left alone', async () => {
@@ -1308,6 +1315,7 @@ describe('Assist — singleStream', () => {
 
     expect(app.setNetworkPaused).not.toHaveBeenCalled()
     expect(app.forceFlushBatch).not.toHaveBeenCalled()
+    expect(app.startNow).not.toHaveBeenCalled()
     expect(app.stop).toHaveBeenCalledTimes(1)
   })
 
@@ -1338,7 +1346,7 @@ describe('Assist — singleStream', () => {
     await restartDone()
 
     expect(app.networkPaused).toBe(false)
-    expect(app.start).toHaveBeenCalledTimes(2)
+    expect(app.startNow).toHaveBeenCalledTimes(2)
   })
 
   test('a dropped socket resumes the network, agents coming back pause it again', async () => {
@@ -1383,7 +1391,7 @@ describe('Assist — singleStream', () => {
 
   test('a failed restart does not leave the network paused', async () => {
     startAssist()
-    app.start.mockImplementationOnce(() => {
+    app.startNow.mockImplementationOnce(() => {
       app.active.mockReturnValue(false)
       return Promise.reject(new Error('start failed'))
     })

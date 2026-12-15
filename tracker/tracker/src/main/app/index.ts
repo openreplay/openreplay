@@ -1558,6 +1558,10 @@ export default class App {
    * Resume with a tracker restart: the backend needs a full snapshot after the gap.
    */
   setNetworkPaused(paused: boolean): void {
+    if (this.networkPaused && !paused) {
+      // what waits for the next commit belongs to the paused period
+      this.messages.length = 0
+    }
     this.networkPaused = paused
     this.emptyBatchCounter = 0
   }
@@ -2473,6 +2477,18 @@ export default class App {
    * and here we just apply 10ms delay just in case
    * */
   async start(...args: Parameters<App['_start']>): Promise<StartPromiseReturn> {
+    return this.startApp(true, args)
+  }
+
+  /** start() that does not wait for a hidden tab to become visible: for restarting a session that is already recorded. */
+  async startNow(...args: Parameters<App['_start']>): Promise<StartPromiseReturn> {
+    return this.startApp(false, args)
+  }
+
+  private async startApp(
+    waitVisible: boolean,
+    args: Parameters<App['_start']>,
+  ): Promise<StartPromiseReturn> {
     if (this.disposed) return UnsuccessfulStart('Tracker discarded')
     if (
       this.activityState === ActivityState.Active ||
@@ -2488,7 +2504,7 @@ export default class App {
     }
 
     const epoch = this.stopEpoch
-    if (!document.hidden) {
+    if (!waitVisible || !document.hidden) {
       await this.waitStart()
       if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
       return this._start(...args)

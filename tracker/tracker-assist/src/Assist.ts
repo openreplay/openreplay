@@ -615,9 +615,9 @@ export default class Assist {
       return callbacks;
     };
     this.assistDemandedRestart = true;
+    const app = this.pausableApp;
+    const singleStream = this.options.singleStream && !!app.setNetworkPaused;
     try {
-      const app = this.pausableApp;
-      const singleStream = this.options.singleStream && !!app.setNetworkPaused;
       if (singleStream) {
         // stop(false) leaves the worker's unsent batch behind
         this.app.forceFlushBatch();
@@ -637,8 +637,8 @@ export default class Assist {
     this.app.waitStatus(0).then(() => {
       this.app.allowAppStart();
       setTimeout(() => {
-        this.app
-          .start()
+        // a hidden tab delays start(): the backend would get nothing until the user comes back
+        (singleStream && app.startNow ? app.startNow() : this.app.start())
           .then(() => {
             this.assistDemandedRestart = false;
           })
@@ -667,6 +667,7 @@ export default class Assist {
     return this.app as App & {
       networkPaused?: boolean;
       setNetworkPaused?: (paused: boolean) => void;
+      startNow?: () => Promise<unknown>;
     };
   }
 

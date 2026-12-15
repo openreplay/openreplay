@@ -130,6 +130,18 @@ describe('forceFlushBatch', () => {
     app.setNetworkPaused(false)
   })
 
+  test('stop() does not upload what was captured during the pause', () => {
+    app.setNetworkPaused(true)
+    app.send([MType.CustomEvent, 'assist', '{}'])
+
+    // tracker-assist lifts the pause from a stop callback, before the final flush
+    app.stopCallbacks.push(() => app.setNetworkPaused(false))
+    app.stop()
+    app.stopCallbacks.pop()
+
+    expect(posted).toEqual(['stop'])
+  })
+
   test('does not hand over messages before the tracker is active', () => {
     app.activityState = COLD_START
     app.messages.push([MType.CustomEvent, 'early', '{}'])

@@ -159,6 +159,23 @@ describe('stop() is final for pending starts and restarts', () => {
       }
     })
 
+    test('startNow() starts in a hidden tab, start() waits for it to become visible', async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      try {
+        void app.start()
+        await jest.advanceTimersByTimeAsync(100)
+        expect(startRequests()).toHaveLength(0)
+
+        const pending = app.startNow()
+        await jest.advanceTimersByTimeAsync(100)
+        expect((await pending).success).toBe(true)
+        expect(app.active()).toBe(true)
+        expect(startRequests()).toHaveLength(1)
+      } finally {
+        delete (document as any).hidden
+      }
+    })
+
     test('an explicit start() after a canceled one still works', async () => {
       const res = deferred<any>()
       fetchMock.mockImplementationOnce(() => res.promise)
