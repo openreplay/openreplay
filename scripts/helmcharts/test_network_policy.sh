@@ -33,7 +33,8 @@ BUILD='[ .[] | select(.d != null) ] as $docs
 | { pods: ([ $docs[] | select(.d.kind | IN("Deployment","StatefulSet","DaemonSet","Job","CronJob"))
       | .ns as $ns | .d as $d
       | ($d.spec.template // $d.spec.jobTemplate.spec.template) as $t
-      | { ns: $ns, name: $d.metadata.name, labels: ($t.metadata.labels // {}), ip: null,
+      | { ns: $ns, name: $d.metadata.name, kind: $d.kind, labels: ($t.metadata.labels // {}), ip: null,
+          inits: [ ($t.spec.initContainers // [])[] | {name, text: tojson} ],
           text: ((($t.spec.containers // []) + ($t.spec.initContainers // [])) | tojson) } ]
     + [ {ns: "", name: "ext", labels: null, ip: "203.0.113.7"},
         {ns: "observability", name: "mon", labels: {app: "prometheus"}, ip: null},
@@ -138,6 +139,14 @@ NO_VAULT='. as $root | [ .pods[] | select(.name | startswith("databases-vault"))
   | if ($root | selected($x; "Ingress") | length) == 0 then "PASS: no policy selects \(.name)"
     else "FAIL: a policy selects \(.name)" end end'
 
+# A new pod gets network about 1 s after it starts (kube-router adds its IP
+# late). A Job that calls a store must wait for it in an init container, or
+# its first call fails (F47 backup lost, F48 password hook failed).
+WAITS='.pods[] | select(.kind | IN("Job", "CronJob"))
+| select(.text | test("postgresql\\.db|redis-master\\.db|kafka\\.db|minio\\.db|clickhouse-openreplay-clickhouse"))
+| if any(.inits[]; (.name | startswith("wait-for-")) or (.text | test("nc -zv")))
+  then "PASS: job \(.name) waits for its store" else "FAIL: job \(.name) calls a store before it has network" end'
+
 # No dead policy: each policy selects at least one pod of its namespace.
 LIVE='. as $root | .pols[] | . as $p
 | if any($root.pods[]; . as $x | .ns == $p.ns and .labels != null and ($p.spec.podSelector | sel($x.labels)))
@@ -176,6 +185,7 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
   report "$CALLERS"
   report "$ISOLATED"
   report "$NO_VAULT"
+  report "$WAITS"
   report "$LIVE"
   report "$ONE_TYPE"
   report "$METRICS"
@@ -214,6 +224,14 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
     allow databases-migrate "${t%:*}" "${t#*:}"
   done
 else fail "EE render (policies on) failed"; fi
+
+# B12: the password hook renders only with an old password; it must wait too.
+B="$TMP/ee-pw.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set postgresql.oldPostgresqlPassword=x; then
+  report "$WAITS"
+  if q 'any(.pods[]; .name == "update-db-passwords")' | grep -q true; then
+    pass "password hook rendered"; else fail "password hook not rendered"; fi
+else fail "EE render with old password failed"; fi
 
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
