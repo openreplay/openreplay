@@ -3441,5 +3441,6 @@
   "Show every type": "Показать все типы",
   "{{n}} features here": "Функций здесь: {{n}}",
   "Reset zoom": "Сбросить масштаб",
-  "Day {{n}}": "День {{n}}"
+  "Day {{n}}": "День {{n}}",
+  "Leave empty to keep the current URL": "Оставьте пустым, чтобы сохранить текущий URL"
 }

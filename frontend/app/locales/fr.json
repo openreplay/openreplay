@@ -3364,5 +3364,6 @@
   "Show every type": "Afficher tous les types",
   "{{n}} features here": "{{n}} fonctionnalités ici",
   "Reset zoom": "Réinitialiser le zoom",
-  "Day {{n}}": "Jour {{n}}"
+  "Day {{n}}": "Jour {{n}}",
+  "Leave empty to keep the current URL": "Laissez vide pour conserver l’URL actuelle"
 }

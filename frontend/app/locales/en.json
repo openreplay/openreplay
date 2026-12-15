@@ -3319,5 +3319,6 @@
   "Add {{name}}": "Add {{name}}",
   "Show every type": "Show every type",
   "{{n}} features here": "{{n}} features here",
-  "Reset zoom": "Reset zoom"
+  "Reset zoom": "Reset zoom",
+  "Leave empty to keep the current URL": "Leave empty to keep the current URL"
 }
