@@ -87,8 +87,8 @@ jobs:
           cd ee/audits
           PUSH_IMAGE=0 bash -x ./build.sh ee
           [[ "x$skip_security_checks" == "xtrue" ]]  || {
-            curl -L https://github.com/aquasecurity/trivy/releases/download/v0.56.2/trivy_0.56.2_Linux-64bit.tar.gz | tar -xzf - -C ./
-            ./trivy image --db-repository ghcr.io/aquasecurity/trivy-db:2 --db-repository public.ecr.aws/aquasecurity/trivy-db:2 --exit-code 1 --security-checks vuln --vuln-type os,library --severity "HIGH,CRITICAL"  --ignore-unfixed $DOCKER_REPO/audits:$IMAGE_TAG
+            curl -fL https://github.com/aquasecurity/trivy/releases/download/v0.70.0/trivy_0.70.0_Linux-64bit.tar.gz -o /tmp/trivy.tgz && tar -xzf /tmp/trivy.tgz -C ./
+            ./trivy image --db-repository ghcr.io/aquasecurity/trivy-db:2 --db-repository public.ecr.aws/aquasecurity/trivy-db:2 --exit-code 1 --scanners vuln --pkg-types os,library --severity "HIGH,CRITICAL"  --ignore-unfixed $DOCKER_REPO/audits:$IMAGE_TAG
             err_code=$?
             [[ $err_code -ne 0 ]] && {
               exit $err_code
