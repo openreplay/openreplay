@@ -1595,5 +1595,11 @@
   "Thursday": "Perşembe",
   "Friday": "Cuma",
   "Saturday": "Cumartesi",
-  "Sunday": "Pazar"
+  "Sunday": "Pazar",
+  "Users back": "Geri dönen kullanıcılar",
+  "Add {{name}}": "{{name}} ekle",
+  "Show every type": "Tüm türleri göster",
+  "{{n}} features here": "Burada {{n}} özellik",
+  "Reset zoom": "Yakınlaştırmayı sıfırla",
+  "Day {{n}}": "{{n}}. gün"
 }

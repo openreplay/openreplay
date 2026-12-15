@@ -156,14 +156,17 @@
 
 .m-feat__scope {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--m-space-3);
   min-width: 0;
 }
 .m-feat__scope-at {
   min-width: 0;
+  max-width: 100%;
   font-size: var(--m-text-2xs);
   color: var(--m-content-muted);
+  overflow-wrap: anywhere;
 }
 
 .m-feat__form [data-slot='segmented'] {

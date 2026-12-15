@@ -3386,5 +3386,11 @@
   "Tag removed": "Tag supprimé",
   "Back to the tags": "Retour aux tags",
   "Elements someone tagged, on the pages this session was on": "Éléments tagués, sur les pages visitées pendant cette session",
-  "{{n}} days at most": "{{n}} days at most"
+  "{{n}} days at most": "{{n}} days at most",
+  "Users back": "Utilisateurs revenus",
+  "Add {{name}}": "Ajouter {{name}}",
+  "Show every type": "Afficher tous les types",
+  "{{n}} features here": "{{n}} fonctionnalités ici",
+  "Reset zoom": "Réinitialiser le zoom",
+  "Day {{n}}": "Jour {{n}}"
 }

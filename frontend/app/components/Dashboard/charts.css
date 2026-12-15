@@ -1511,6 +1511,7 @@ button.m-fn__drop:focus-visible {
   stroke-width: 1;
 }
 .m-ret__line {
+  position: relative;
   min-width: 0;
 }
 .m-ret__line svg,
@@ -1558,6 +1559,7 @@ button.m-fn__drop:focus-visible {
   transition: r var(--m-duration-fast) ease;
 }
 .m-ret__pt:hover circle,
+.m-ret__pt.is-hot circle,
 .m-ret__pt:focus-visible circle {
   r: 5.5px;
 }
@@ -1565,10 +1567,51 @@ button.m-fn__drop:focus-visible {
   r: 5.5px;
   fill: var(--m-chart-1);
 }
-.m-ret__pt:hover rect,
-.m-ret__pt.is-selected rect {
-  fill: var(--m-surface-hover);
-  fill-opacity: 0.6;
+.m-ret__guide {
+  stroke: var(--m-border-default);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.m-ret__tip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(12px, -50%);
+  min-width: 9.5rem;
+  padding: 6px 10px;
+  border: 1px solid var(--m-border-default);
+  border-radius: var(--m-radius-control);
+  background: var(--m-surface-raised);
+  box-shadow: var(--m-shadow-popover);
+  font-size: var(--m-text-xs);
+  color: var(--m-content-primary);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.m-ret__tip.is-left {
+  transform: translate(calc(-100% - 12px), -50%);
+}
+.m-ret__tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 4px;
+}
+.m-ret__tip-row span {
+  display: inline-flex;
+  align-items: center;
+}
+.m-ret__tip-row i {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--m-chart-1);
+}
+.m-ret__tip-row b {
+  font-family: var(--m-font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 .m-ret.is-inert .m-ret__pt {
   cursor: default;
@@ -1703,8 +1746,11 @@ button.m-fn__drop:focus-visible {
   font-weight: var(--m-weight-medium);
   color: var(--m-content-secondary);
 }
+/* centred under the plot, between the scatter's own margins */
 .m-fuse__xtitle {
-  align-self: flex-end;
+  align-self: stretch;
+  text-align: center;
+  padding-inline: calc(44px + 17px) 20px;
 }
 .m-fuse__plot {
   min-width: 0;
@@ -1775,6 +1821,158 @@ button.m-fuse__kind:focus-visible {
 }
 .m-fuse.is-inert .m-fuse__mark {
   cursor: default;
+}
+.m-fuse__mark.is-hot .m-fuse__ring {
+  fill: var(--m-surface-hover);
+}
+.m-fuse__row.is-hot {
+  background: var(--m-surface-hover);
+}
+.m-fuse__canvas {
+  position: relative;
+}
+.m-fuse__anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.m-fuse__ground {
+  cursor: crosshair;
+}
+.m-fuse__brush {
+  fill: color-mix(in oklab, var(--m-content-accent) 12%, transparent);
+  stroke: var(--m-content-accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.m-fuse__canvas svg.is-dragging {
+  user-select: none;
+}
+.m-fuse__reset {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+/* a cluster: its features a little smaller than a mark, at their own points */
+.m-fuse__pile {
+  cursor: zoom-in;
+}
+.m-fuse__hit {
+  fill: transparent;
+  stroke: none;
+}
+.m-fuse__rank--mini {
+  font-size: 9px;
+}
+.m-fuse__mini :is(circle, rect, polygon) {
+  stroke: var(--m-surface-default);
+  stroke-width: 1.5px;
+  paint-order: stroke;
+}
+.m-fuse__pilebody {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--m-duration-normal) var(--m-ease-spring);
+}
+.m-fuse__pile:hover .m-fuse__pilebody,
+.m-fuse__pile.is-hot .m-fuse__pilebody,
+.m-fuse__pile:focus-visible .m-fuse__pilebody {
+  transform: scale(1.14);
+}
+.m-fuse__pile:focus-visible .m-fuse__ring {
+  stroke: var(--m-focus-ring);
+}
+/* a selected member out of its cluster: the others behind it, and how many */
+.m-fuse__more rect {
+  fill: color-mix(
+    in oklab,
+    var(--m-content-muted) 45%,
+    var(--m-surface-default)
+  );
+}
+.m-fuse__more text {
+  fill: var(--m-content-primary);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--m-font-num);
+  pointer-events: none;
+}
+.m-fuse__stack {
+  cursor: pointer;
+  outline: none;
+  animation: m-fuse-fade var(--m-duration-fast) var(--m-ease-out) both;
+}
+.m-fuse__stack:focus-visible .m-fuse__hit {
+  stroke: var(--m-focus-ring);
+  stroke-width: 2;
+}
+@keyframes m-fuse-fade {
+  from {
+    opacity: 0;
+  }
+}
+.m-fuse__out {
+  animation: m-fuse-step-out var(--m-duration-normal) var(--m-ease-out) both;
+}
+@keyframes m-fuse-step-out {
+  from {
+    transform: var(--m-fuse-from);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-fuse__pilebody {
+    transition: none;
+  }
+  .m-fuse__stack,
+  .m-fuse__out {
+    animation: none;
+  }
+}
+/* the list a cluster opens */
+.m-fuse__pilelist {
+  min-width: 11rem;
+  max-width: 20rem;
+  padding: var(--m-space-2);
+}
+.m-fuse__pilehead {
+  margin: 0;
+  padding: var(--m-space-2) var(--m-space-3);
+  font-size: var(--m-text-2xs);
+  font-weight: var(--m-weight-medium);
+  color: var(--m-content-muted);
+}
+.m-fuse__pilelist ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-fuse__pilerow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--m-space-3);
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--m-space-3);
+  border: 0;
+  border-radius: var(--m-radius-control, 6px);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+button.m-fuse__pilerow {
+  cursor: pointer;
+}
+button.m-fuse__pilerow:hover,
+.m-fuse__pilerow.is-hot,
+.m-fuse__pilerow.is-selected {
+  background: var(--m-surface-hover);
+}
+button.m-fuse__pilerow:focus-visible {
+  outline: 2px solid var(--m-focus-ring);
+  outline-offset: -2px;
 }
 .m-fuse__key {
   list-style: none;

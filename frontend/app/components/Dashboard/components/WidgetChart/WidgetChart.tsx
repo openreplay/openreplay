@@ -473,6 +473,11 @@ function WidgetChart(props: Props) {
 
   // sessions with that page, click or custom event in the drawn window
   const onFeatureDrill = (f: FeatureUsageItem) => {
+    // the drilled feature again, on its card: back to the whole window
+    if (!props.onDatum && dashboardStore.drillDatum?.key === f.key) {
+      dashboardStore.resetDrillDownFilter();
+      return;
+    }
     const event =
       f.kind === 'custom'
         ? filterStore.findEvent({

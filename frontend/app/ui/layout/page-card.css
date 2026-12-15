@@ -49,6 +49,15 @@
   gap: var(--m-space-2) var(--m-space-3);
   min-width: 0;
 }
+.m-page__leading {
+  display: inline-flex;
+  align-self: center;
+  flex: none;
+}
+/* a long title wraps inside itself, not away from its mark */
+.m-page__titlerow:has(> .m-page__leading) {
+  flex-wrap: nowrap;
+}
 
 .m-page__meta {
   display: inline-flex;
@@ -408,6 +417,7 @@
   min-width: 0;
 }
 .m-page__headsearch .m-recs__entryfield {
+  --m-entry-h: var(--m-page-head-row);
   flex: 1 1 auto;
   min-width: 0;
 }

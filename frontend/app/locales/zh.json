@@ -3239,5 +3239,11 @@
   "Tag removed": "标签已移除",
   "Back to the tags": "返回标签列表",
   "Elements someone tagged, on the pages this session was on": "此会话访问过的页面上被标记的元素",
-  "{{n}} days at most": "{{n}} days at most"
+  "{{n}} days at most": "{{n}} days at most",
+  "Users back": "回访用户",
+  "Add {{name}}": "添加 {{name}}",
+  "Show every type": "显示所有类型",
+  "{{n}} features here": "此处有 {{n}} 个功能",
+  "Reset zoom": "重置缩放",
+  "Day {{n}}": "第 {{n}} 天"
 }

@@ -3463,5 +3463,11 @@
   "Tag removed": "Тег удалён",
   "Back to the tags": "Назад к тегам",
   "Elements someone tagged, on the pages this session was on": "Элементы с тегами на страницах, которые были в этой сессии",
-  "{{n}} days at most": "{{n}} days at most"
+  "{{n}} days at most": "{{n}} days at most",
+  "Users back": "Вернувшиеся пользователи",
+  "Add {{name}}": "Добавить {{name}}",
+  "Show every type": "Показать все типы",
+  "{{n}} features here": "Функций здесь: {{n}}",
+  "Reset zoom": "Сбросить масштаб",
+  "Day {{n}}": "День {{n}}"
 }

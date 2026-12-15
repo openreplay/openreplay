@@ -1,4 +1,5 @@
 import { EChart, baseOption, useChartTheme } from '@/ui/data/chart';
+import { LINE_SMOOTH, echartsSmooth } from '@/ui/data/line-smooth';
 import { escapeHtml } from 'App/utils';
 import type { EChartsCoreOption } from 'echarts/core';
 import React from 'react';
@@ -153,6 +154,7 @@ export default function TrendChart({
           type: 'line',
           name: s.name,
           data: s.values,
+          ...echartsSmooth(LINE_SMOOTH),
           showSymbol: s.values.length === 1,
           symbol: 'circle',
           symbolSize: 8,

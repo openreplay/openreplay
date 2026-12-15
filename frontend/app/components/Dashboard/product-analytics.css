@@ -505,6 +505,13 @@
   display: flex;
   flex-direction: column;
 }
+.m-cardp__lede {
+  margin: 0;
+  padding: 0 var(--m-space-5);
+  font-size: var(--m-text-sm);
+  line-height: var(--m-leading-normal);
+  color: var(--m-content-secondary);
+}
 .m-cardp__kind {
   display: inline-flex;
   align-items: center;

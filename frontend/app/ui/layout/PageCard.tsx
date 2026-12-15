@@ -23,6 +23,8 @@ export interface PageCardProps {
 
   subtitle?: string;
 
+  leading?: ReactNode;
+
   meta?: ReactNode;
 
   lede?: ReactNode;
@@ -69,6 +71,7 @@ export function PageCard({
   title,
   onTitleChange,
   subtitle,
+  leading,
   meta,
   lede,
   actions,
@@ -125,6 +128,9 @@ export function PageCard({
             <div className="m-page__lead">
               {/* the meta is a fact about the title: it rides the title's line */}
               <div className="m-page__titlerow">
+                {leading != null && (
+                  <span className="m-page__leading">{leading}</span>
+                )}
                 {onTitleChange ? (
                   <EditableTitle
                     title={title}

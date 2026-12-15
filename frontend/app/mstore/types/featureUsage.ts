@@ -52,12 +52,25 @@ export class FeatureUsageItem {
   }
 }
 
+/** Popular and frequent at once: each figure against the set's highest, multiplied; ties keep popularity. */
+export function rankByImportance(
+  features: FeatureUsageItem[],
+): FeatureUsageItem[] {
+  const maxP = Math.max(...features.map((f) => f.popularity), 0.001);
+  const maxF = Math.max(...features.map((f) => f.frequency), 0.001);
+  const score = (f: FeatureUsageItem) =>
+    Math.sqrt((f.popularity / maxP) * (f.frequency / maxF));
+  return [...features].sort(
+    (a, b) => score(b) - score(a) || b.popularity - a.popularity,
+  );
+}
+
 export default class FeatureUsage {
   /** users in the window, whatever they used */
   users = 0;
   /** page views, clicks and custom events of the kinds asked for */
   uses = 0;
-  /** the top features, most popular first */
+  /** the top features, most important first */
   features: FeatureUsageItem[] = [];
 
   /** `{ series: { [name]: { events, totalUsers, totalEvents } } }`: the card's one series */
@@ -68,15 +81,11 @@ export default class FeatureUsage {
     this.users = Number(found?.totalUsers) || 0;
     this.uses = Number(found?.totalEvents) || 0;
     this.features = Array.isArray(found?.events)
-      ? found.events
-          .map((f: any) =>
+      ? rankByImportance(
+          found.events.map((f: any) =>
             new FeatureUsageItem().fromJSON(f, this.users, this.uses),
-          )
-          .sort(
-            (a: FeatureUsageItem, b: FeatureUsageItem) =>
-              b.users - a.users || b.uses - a.uses,
-          )
-          .slice(0, TOP_FEATURES)
+          ),
+        ).slice(0, TOP_FEATURES)
       : [];
     return this;
   }

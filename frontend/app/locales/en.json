@@ -3303,7 +3303,6 @@
   "Active on {{day}}": "Active on {{day}}",
   "Back on day {{n}} · active {{day}}": "Back on day {{n}} · active {{day}}",
   "Back on day {{n}} · first seen from {{day}}": "Back on day {{n}} · first seen from {{day}}",
-  "Day {{n}}: {{pct}}% back": "Day {{n}}: {{pct}}% back",
   "First seen from {{day}}": "First seen from {{day}}",
   "No users from {{day}} yet.": "No users from {{day}} yet.",
   "Share of the unique users first seen from {{day}} who were back, by day after their first visit": "Share of the unique users first seen from {{day}} who were back, by day after their first visit",
@@ -3343,5 +3342,10 @@
   "Tag removed": "Tag removed",
   "Back to the tags": "Back to the tags",
   "Elements someone tagged, on the pages this session was on": "Elements someone tagged, on the pages this session was on",
-  "{{n}} days at most": "{{n}} days at most"
+  "{{n}} days at most": "{{n}} days at most",
+  "Users back": "Users back",
+  "Add {{name}}": "Add {{name}}",
+  "Show every type": "Show every type",
+  "{{n}} features here": "{{n}} features here",
+  "Reset zoom": "Reset zoom"
 }

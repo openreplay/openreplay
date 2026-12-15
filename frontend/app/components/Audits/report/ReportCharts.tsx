@@ -1,3 +1,5 @@
+import { LINE_SMOOTH, smoothLine } from '@/ui/data/line-smooth';
+
 import {
   KIND_COLOR,
   KindShape,
@@ -119,9 +121,10 @@ export function Spark({
       aria-hidden="true"
     >
       {runs.map((r) => {
-        const d = r
-          .map((i, k) => `${k ? 'L' : 'M'}${X(i)} ${Y(values[i]!)}`)
-          .join(' ');
+        const d = smoothLine(
+          r.map((i) => [Number(X(i)), Number(Y(values[i]!))] as const),
+          LINE_SMOOTH,
+        );
         return r.length > 1 ? (
           <g key={r[0]}>
             <path
@@ -312,7 +315,7 @@ export function RetentionChart({
     K === 1 ? (L + W - R) / 2 : L + (i / (K - 1)) * (W - L - R);
   const y = (v: number) => H - B - (v / ym) * (H - B - T);
   const xy = points.map((p, i): [number, number] => [x(i), y(p.pct)]);
-  const line = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join(' ');
+  const line = smoothLine(xy, LINE_SMOOTH);
   const every = Math.max(1, Math.ceil(K / 10));
   return (
     <svg

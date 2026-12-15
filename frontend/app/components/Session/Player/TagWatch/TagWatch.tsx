@@ -29,8 +29,6 @@ import { sessions, withSiteId } from 'App/routes';
 import { useHistory } from 'App/routing';
 import { tagWatchService } from 'App/services';
 import { type TagItem, isValidTagName } from 'App/services/TagWatchService';
-import { FilterKey } from 'App/types/filter/filterType';
-import { addOptionsToFilter } from 'App/types/filter/newFilter';
 import { TYPES } from 'App/types/session/event';
 import { PanelBar } from 'Components/Session/ReplayScreen/PanelBar';
 import 'Components/Session/ReplayScreen/activity-panel.css';
@@ -62,7 +60,7 @@ function onThesePages(
 function TagWatch() {
   const { t } = useTranslation();
   const history = useHistory();
-  const { projectsStore, searchStore, sessionStore } = useStore();
+  const { filterStore, projectsStore, searchStore, sessionStore } = useStore();
   const { player } = React.useContext(PlayerContext);
   const [editing, setEditing] = React.useState<TagItem | 'new' | null>(null);
   const [q, setQ] = React.useState('');
@@ -92,9 +90,31 @@ function TagWatch() {
       )
     : onPages;
 
-  const findSessions = (tagId: number) => {
-    searchStore.addFilterByKeyAndValue('tag', tagId.toString());
-    history.push(withSiteId(sessions(), projectsStore.getSiteId() as any));
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const findSessions = async (tagId: number) => {
+    // every tag is a TAG_TRIGGER event in the catalogue, told apart by its id
+    const find = () =>
+      filterStore.findEvent({ name: 'TAG_TRIGGER', id: String(tagId) });
+    let f = find();
+    // a tag made a moment ago may not be in the catalogue yet
+    if (!f.id) {
+      await filterStore
+        .fetchFilters(String(projectsStore.activeSiteId), true)
+        .catch(() => undefined);
+      // the panel is gone: the person moved on, so no search and no navigation
+      if (!mounted.current) return;
+      f = find();
+    }
+    if (!f.id) return;
+    searchStore.addFilter(f);
+    history.push(withSiteId(sessions(), projectsStore.activeSiteId));
   };
 
   if (editing != null) {
@@ -182,7 +202,7 @@ function TagWatch() {
                     name: tag.name,
                   })}
                   variant="ghost"
-                  onClick={() => findSessions(tag.tagId)}
+                  onClick={() => void findSessions(tag.tagId)}
                 />
               </span>
             </li>
@@ -255,16 +275,8 @@ const TagForm = observer(
         .split(/\s*>\s*|\s+/)
         .pop() || selector;
 
-    const refresh = async () => {
-      const tags = await tagWatchStore.getTags();
-      if (tags) {
-        addOptionsToFilter(
-          FilterKey.TAGGED_ELEMENT,
-          tags.map((x) => ({ label: x.name, value: x.tagId.toString() })),
-        );
-      }
+    const refresh = () =>
       void queryClient.invalidateQueries({ queryKey: ['tags'] });
-    };
 
     const save = async () => {
       if (!canSave) return;
@@ -281,9 +293,9 @@ const TagForm = observer(
             location: scope === 'location' ? location : undefined,
           });
         }
-        await refresh();
         toast.success(tag ? t('Tag saved') : t('Tag created'));
         onDone();
+        refresh();
       } catch {
         toast.error(
           tag ? t('Failed to save tag') : t('Failed to create tag'),
@@ -302,7 +314,7 @@ const TagForm = observer(
         toast.error(t('Could not remove the tag'));
         return;
       }
-      await refresh();
+      refresh();
       toast.success(t('Tag removed'));
       onDone();
     };
@@ -453,9 +465,7 @@ const TagForm = observer(
                   ]}
                 />
                 {scope === 'location' && (
-                  <span className="m-feat__scope-at m-mono m-truncate">
-                    {location}
-                  </span>
+                  <span className="m-feat__scope-at m-mono">{location}</span>
                 )}
               </span>
             </Field>
@@ -483,6 +493,7 @@ const TagForm = observer(
                   variant="primary"
                   size="sm"
                   disabled={!canSave}
+                  loading={saving}
                   onClick={() => void save()}
                 >
                   {t('Save')}
