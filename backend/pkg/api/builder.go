@@ -86,6 +86,7 @@ type serviceBuilder struct {
 	tagsAdminAPI       api.Handlers
 	filtersCatalogAPI  api.Handlers
 	integrationsAPI    api.Handlers
+	auditsAPI          api.Handlers
 	alertsAPI          api.Handlers
 	notificationsAPI   api.Handlers
 	projectsAdminAPI   api.Handlers
@@ -104,6 +105,9 @@ func (b *serviceBuilder) Handlers() []api.Handlers {
 	handlers := []api.Handlers{b.sessionAPI, b.eventAPI, b.filtersCatalogAPI, b.analyticsEventsAPI, b.favoriteAPI, b.noteAPI, b.replayAPI, b.apiKeyAPI, b.conditionsAPI,
 		b.chartsAPI, b.dashboardsAPI, b.cardsAPI, b.searchAPI, b.savedSearchesAPI, b.usersAPI, b.lexiconAPI, b.tagsAdminAPI, b.integrationsAPI, b.alertsAPI, b.notificationsAPI, b.projectsAdminAPI, b.accountsAPI, b.webhooksAPI, b.teamAPI,
 		b.ingestKeysAPI, b.otelLogsAPI, b.logsViewsAPI}
+	if b.auditsAPI != nil {
+		handlers = append(handlers, b.auditsAPI)
+	}
 	return append(handlers, b.extraHandlers...)
 }
 
@@ -344,6 +348,11 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		return nil, err
 	}
 
+	auditsHandlers, err := buildAuditsHandlers(log, cfg, responser, pgconn, searchService, savedSearchesService, objStore)
+	if err != nil {
+		return nil, err
+	}
+
 	extraHandlers, workers, err := eeServices(eeDeps{
 		log:        log,
 		cfg:        cfg,
@@ -379,6 +388,7 @@ func NewServiceBuilder(log logger.Logger, cfg *config.Config, webMetrics web.Web
 		tagsAdminAPI:       tagAdminHandlers,
 		filtersCatalogAPI:  filtersCatalogHandlers,
 		integrationsAPI:    integrationsHandlers,
+		auditsAPI:          auditsHandlers,
 		alertsAPI:          alertsHandlers,
 		notificationsAPI:   notificationsHandlers,
 		projectsAdminAPI:   projectsAdminHandlers,

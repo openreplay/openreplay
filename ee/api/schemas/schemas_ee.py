@@ -19,6 +19,7 @@ class Permissions(str, Enum):
     SPOT = "SPOT"
     SPOT_PUBLIC = "SPOT_PUBLIC"
     DATA_MANAGEMENT = "DATA_MANAGEMENT"
+    AUDITS = "AUDITS"
 
 
 class ServicePermissions(str, Enum):

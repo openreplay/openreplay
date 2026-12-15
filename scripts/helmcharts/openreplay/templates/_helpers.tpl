@@ -233,6 +233,16 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- /*
+Audit reports run only in the enterprise edition, when global.audits.enabled is set.
+Usage: {{- if include "openreplay.auditsEnabled" . }}
+*/ -}}
+{{- define "openreplay.auditsEnabled" -}}
+{{- if and .Values.global.enterpriseEditionLicense (dig "audits" "enabled" false (.Values.global | default dict)) -}}
+true
+{{- end -}}
+{{- end -}}
+
 {{- define "openreplay.secretEnv" -}}
 {{- $ctx := .ctx -}}
 {{- $mergedEnv := merge ($ctx.Values.secretEnv | default dict) ($ctx.Values.global.secretEnv | default dict) -}}

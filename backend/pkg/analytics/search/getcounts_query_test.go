@@ -145,3 +145,43 @@ func TestBuildCountsQueryNegativeEventsUseNotIn(t *testing.T) {
 		t.Errorf("negative filters missing NOT IN:\n%s", q)
 	}
 }
+
+func didEvent(name string) model.Filter {
+	return model.Filter{IsEvent: true, Name: name, Operator: "="}
+}
+
+func TestBuildUnionCountsQueryCountsEachSessionOnceAcrossRequests(t *testing.T) {
+	win := model.SessionsSearchRequest{StartDate: 1_700_000_000_000, EndDate: 1_700_086_400_000, EventsOrder: "and"}
+	a, b := win, win
+	a.Filters = []model.Filter{didEvent("CLICK")}
+	b.Filters = []model.Filter{didEvent("LOCATION")}
+	qp := charts.NewParams()
+	q := buildUnionCountsQuery(7, []*model.SessionsSearchRequest{&a, &b}, qp)
+
+	if n := strings.Count(q, "s.session_id IN ("); n != 2 {
+		t.Errorf("want one semi-join per request, got %d:\n%s", n, q)
+	}
+	if !strings.Contains(q, ")\n      OR (") {
+		t.Errorf("the requests' conditions must be OR'ed groups:\n%s", q)
+	}
+	if strings.Count(q, "s.project_id = @projectId") != 1 {
+		t.Errorf("the window must be set once, outside the groups:\n%s", q)
+	}
+	if !strings.Contains(q, "uniq(s.session_id) AS sessions_count") {
+		t.Errorf("sessions must be counted once each:\n%s", q)
+	}
+	if len(qp.Values()) < 5 { // the window's three plus one value per request
+		t.Errorf("both requests' values must be bound under their own names, got %v", qp.Values())
+	}
+}
+
+func TestBuildUnionCountsQueryARequestWithoutFiltersIsTheWholeWindow(t *testing.T) {
+	win := model.SessionsSearchRequest{StartDate: 1_700_000_000_000, EndDate: 1_700_086_400_000, EventsOrder: "and"}
+	a, everyone := win, win
+	a.Filters = []model.Filter{didEvent("CLICK")}
+	q := buildUnionCountsQuery(7, []*model.SessionsSearchRequest{&a, &everyone}, charts.NewParams())
+
+	if strings.Contains(q, "session_id IN (") || strings.Contains(q, " OR ") {
+		t.Errorf("a segment with no rules matches every session; want the plain window:\n%s", q)
+	}
+}

@@ -245,6 +245,10 @@ jobs:
                     chalice)
                         cd "$WORKING_DIR/api"
                         ;;
+                    audits)
+                        cd "$WORKING_DIR/ee/audits"
+                        is_ee_only=true
+                        ;;
                     *)
                         cd "$service"
                         ;;

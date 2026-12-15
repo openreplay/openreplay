@@ -98,7 +98,7 @@ func (s *serviceImpl) Get(ctx context.Context, tenantID, userID uint64) (*Accoun
 		HasActivePlan:  hasActivePlan,
 		ExpirationDate: expirationDate,
 		SMTP:           s.cfg.SMTP.Configured(),
-		accountExtra:   accountExtras(),
+		accountExtra:   accountExtras(s.cfg),
 	}, nil
 }
 

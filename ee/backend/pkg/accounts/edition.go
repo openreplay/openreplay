@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	config "openreplay/backend/internal/config/api"
 	"openreplay/backend/pkg/assist"
 	"openreplay/backend/pkg/env"
 	"openreplay/backend/pkg/license"
@@ -31,8 +32,13 @@ type userExtra struct {
 	ServiceAccount bool     `json:"serviceAccount"`
 }
 
+type accountPlan struct {
+	Features []string `json:"features"`
+}
+
 type accountExtra struct {
-	SAML2 bool `json:"saml2"`
+	SAML2 bool         `json:"saml2"`
+	Plan  *accountPlan `json:"plan,omitempty"`
 }
 
 func saml2Available() bool {
@@ -42,8 +48,12 @@ func saml2Available() bool {
 	return env.StringOptional("idp_entityId") != "" && env.StringOptional("idp_sso_url") != "" && env.StringOptional("idp_x509cert") != ""
 }
 
-func accountExtras() accountExtra {
-	return accountExtra{SAML2: saml2Available()}
+func accountExtras(cfg *config.Config) accountExtra {
+	extra := accountExtra{SAML2: saml2Available()}
+	if cfg != nil && cfg.AuditsEnabled {
+		extra.Plan = &accountPlan{Features: []string{"agent-audits"}}
+	}
+	return extra
 }
 
 func licenseStatus() (bool, int64) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	config "openreplay/backend/internal/config/api"
 	"openreplay/backend/pkg/server/api"
 )
 
@@ -20,7 +21,7 @@ type userExtra struct{}
 
 type accountExtra struct{}
 
-func accountExtras() accountExtra {
+func accountExtras(_ *config.Config) accountExtra {
 	return accountExtra{}
 }
 

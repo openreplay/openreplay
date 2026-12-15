@@ -1,0 +1,104 @@
+{#- The parts of the v3 email design as macros, with its tokens: light values inline, the dark ones
+    are the classes in base.html's <style>. Import with {% import "components.html" as c %}; the fonts
+    and colours are c.sans, c.mono, c.border, c.tones ... -#}
+{% set sans %}Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif{% endset %}
+{% set display %}'Inter Tight',{{ sans }}{% endset %}
+{% set mono %}'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace{% endset %}
+{% set digits %}'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace{% endset %}
+{% set border = "#e2ebf8" %}
+{% set tones = {"strong": "#00030e", "body": "#233144", "muted": "#405063", "success": "#1d6839", "danger": "#811213"} %}
+{#- chip kind: border, background, text #}
+{% set chips = {"danger": ["#ffbab1", "#ffefed", "#811213"], "warning": ["#fbcb88", "#fff3e4", "#744c00"],
+                "neutral": ["#e2ebf8", "#eff3f9", "#233144"], "info": ["#bfd0ff", "#edf2ff", "#232ea0"]} %}
+{#- the small uppercase mono label: metric names, list headings #}
+{% set label %}font:500 10px/1 {{ mono }};letter-spacing:0.02em;color:#405063;text-transform:uppercase;{% endset %}
+
+{% macro chip(text, kind="neutral") -%}
+{% set b, bg, fg = chips[kind] -%}
+<span class="chip-{{ kind }}" style="display:inline-block;padding:3px 6px;border:1px solid {{ b }};border-radius:3px;background:{{ bg }};color:{{ fg }};font:500 11px/1 {{ mono }};letter-spacing:0.02em;white-space:nowrap;">{{ text }}</span>
+{%- endmacro %}
+
+{% macro strong(text) -%}
+<b class="t-body" style="color:{{ tones.body }};font-weight:600;">{{ text }}</b>
+{%- endmacro %}
+
+{#- the eyebrow, the title and one muted line under it (what the email covers) #}
+{% macro heading(eyebrow, title, sub=none) %}
+  <!-- title -->
+  <tr><td class="px" style="padding:32px 28px 0;">
+    <div class="t-muted" style="font:500 11px/1 {{ mono }};letter-spacing:0.04em;color:{{ tones.muted }};text-transform:uppercase;">{{ eyebrow }}</div>
+    <div class="t-strong" style="padding-top:12px;font:600 26px/1.15 {{ display }};letter-spacing:-0.02em;color:{{ tones.strong }};">{{ title }}</div>
+{% if sub %}
+    <div class="t-muted" style="padding-top:8px;font:400 14px/1.5 {{ sans }};color:{{ tones.muted }};">{{ sub }}</div>
+{% endif %}
+  </td></tr>
+{% endmacro %}
+
+{#- one row of figures; cells: [{label, value, note, tone}], tone of the note: muted, success or danger.
+    The cells go in halves of two (a table each), side by side; on a phone (base.html, under 480px) each
+    half takes the whole width, so four cells stack two by two and the divider between the halves moves
+    from the right to the bottom. #}
+{% macro metrics(cells) %}
+  <!-- metrics: one row, same cells in every email; two by two on a phone -->
+  <tr><td class="px" style="padding:24px 28px 0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bd bg-raised" style="border:1px solid {{ border }};border-radius:8px;background:#ffffff;"><tr>
+{% set halves = cells|batch(2)|list %}
+{% set hw = (100 // halves|length) ~ "%" %}
+{% for half in halves %}
+      <td class="half{% if not loop.last %} half-split bd{% endif %}" valign="top" width="{{ hw }}" style="width:{{ hw }};{% if not loop.last %}border-right:1px solid {{ border }};border-bottom:0 solid {{ border }};{% endif %}">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+{% set w = (100 // half|length) ~ "%" %}
+{% for cell in half %}
+          <td class="metric bd" valign="top" width="{{ w }}" style="width:{{ w }};padding:16px 12px;{% if not loop.last %}border-right:1px solid {{ border }};{% endif %}">
+            <div class="t-muted" style="{{ label }}white-space:nowrap;">{{ cell.label }}</div>
+            <div class="t-strong" style="padding-top:10px;font:500 24px/1 {{ digits }};letter-spacing:-0.02em;color:{{ tones.strong }};">{{ cell.value }}</div>
+            <div class="t-{{ cell.tone }}" style="padding-top:8px;font:400 12px/1 {{ sans }};color:{{ tones[cell.tone] }};">{{ cell.note }}</div>
+          </td>
+{% endfor %}
+        </tr></table>
+      </td>
+{% endfor %}
+    </tr></table>
+  </td></tr>
+{% endmacro %}
+
+{#- a titled list, a chip on the right under `column`; rows: [{text, note, level, kind, critical}], note is
+    one muted line under the text, critical adds the critical icon before both (in its own column, so
+    the text and the note line up); more: a muted line under the card #}
+{% macro list_card(title, column, rows, more=none) %}
+  <tr><td class="px" style="padding:28px 28px 0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:10px;"><tr><td class="t-muted" style="{{ label }}">{{ title }}</td><td class="t-muted" align="right" style="{{ label }}padding-right:16px;">{{ column }}</td></tr></table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bd bg-raised" style="border:1px solid {{ border }};border-radius:8px;background:#ffffff;">
+{% for row in rows %}
+{% set top = "border-top:1px solid " ~ border ~ ";" if not loop.first else "" %}
+      <tr>
+        <td class="bd" valign="top" style="padding:14px 0 14px 16px;{{ top }}">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+{% if row.critical %}
+            <td valign="top" width="24" style="width:24px;padding-top:2px;line-height:0;"><img class="ico-light" src="img/critical.png" width="16" height="16" alt="Critical" style="display:inline-block;border:0;"><img class="ico-dark" src="img/critical-dark.png" width="16" height="16" alt="Critical" style="display:none;border:0;"></td>
+{% endif %}
+            <td valign="top">
+              <div class="t-strong" style="font:500 14px/1.45 {{ sans }};color:{{ tones.strong }};">{{ row.text }}</div>
+{% if row.note %}
+              <div class="t-muted" style="padding-top:2px;font:400 13px/1.45 {{ sans }};color:{{ tones.muted }};">{{ row.note }}</div>
+{% endif %}
+            </td>
+          </tr></table>
+        </td>
+        <td class="bd" valign="top" align="right" style="padding:15px 16px 14px 12px;{{ top }}white-space:nowrap;">{{ chip(row.level, row.kind) }}</td>
+      </tr>
+{% endfor %}
+    </table>
+{% if more %}
+    <div class="t-muted" style="padding-top:10px;font:400 12px/1.4 {{ sans }};color:{{ tones.muted }};">{{ more }}</div>
+{% endif %}
+  </td></tr>
+{% endmacro %}
+
+{#- a real button, never an underlined link #}
+{% macro button(text, href) %}
+  <!-- buttons: real buttons, never underlined text links -->
+  <tr><td class="px" align="left" style="padding:28px 28px 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding-right:8px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="btn" style="background:#3c4ef9;border-radius:6px;"><a href="{{ href }}" target="_blank" class="btn-t" style="display:inline-block;padding:11px 18px;font:500 14px/1 {{ sans }};color:#ffffff;">{{ text }}</a></td></tr></table></td></tr></table>
+  </td></tr>
+{% endmacro %}

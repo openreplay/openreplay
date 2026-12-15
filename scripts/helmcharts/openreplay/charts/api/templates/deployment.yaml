@@ -128,6 +128,15 @@ spec:
                 secretKeyRef: {{- include "openreplay.secrets" (dict "key" "assist-key" "ctx" .) | nindent 18 }}
             - name: REDIS_CACHE_ENABLED
               value: {{ if .Values.global.enterpriseEditionLicense }}"true"{{ else }}"false"{{ end }}
+            {{- if include "openreplay.isEnterprise" . }}
+            {{- $audits := dict "AUDITS_ENABLED" (include "openreplay.auditsEnabled" . | default "false") "AUDITS_AI" "false" "AUDITS_RUNNER" "queue" }}
+            {{- range $key, $val := $audits }}
+            {{- if not (or (hasKey ($.Values.env | default dict) $key) (hasKey ($.Values.global.env | default dict) $key)) }}
+            - name: {{ $key }}
+              value: {{ $val | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- include "openreplay.env.redis_string" .Values.global.redis | nindent 12 }}
             {{- include "openreplay.secretEnv" (dict "ctx" .) | nindent 12}}
           ports:

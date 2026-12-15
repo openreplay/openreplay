@@ -1,0 +1,6 @@
+apiVersion: v2
+name: audits
+description: OpenReplay audit report worker (Enterprise Edition)
+type: application
+version: 0.1.0
+AppVersion: "v1.28.0"
