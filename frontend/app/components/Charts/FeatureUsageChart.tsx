@@ -773,6 +773,8 @@ function Scatter({
             height={H - B - T}
             fill="transparent"
             onPointerDown={(e) => {
+              // a touch drag scrolls the page
+              if (e.pointerType === 'touch') return;
               const { px, py } = local(e);
               e.currentTarget.setPointerCapture(e.pointerId);
               setDrag({ x0: px, y0: py, x1: px, y1: py });
@@ -874,6 +876,8 @@ function Scatter({
               }}
               onMouseEnter={() => enter(k)}
               onMouseLeave={leave}
+              onFocus={() => enter(k)}
+              onBlur={leave}
             >
               <p className="m-fuse__pilehead">
                 {t('{{n}} features here', { n: c.members.length })}
