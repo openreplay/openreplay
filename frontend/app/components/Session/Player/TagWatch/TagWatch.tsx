@@ -90,6 +90,14 @@ function TagWatch() {
       )
     : onPages;
 
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const findSessions = async (tagId: number) => {
     // every tag is a TAG_TRIGGER event in the catalogue, told apart by its id
     const find = () =>
@@ -100,6 +108,8 @@ function TagWatch() {
       await filterStore
         .fetchFilters(String(projectsStore.activeSiteId), true)
         .catch(() => undefined);
+      // the panel is gone: the person moved on, so no search and no navigation
+      if (!mounted.current) return;
       f = find();
     }
     if (!f.id) return;
