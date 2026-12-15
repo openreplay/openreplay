@@ -331,6 +331,11 @@ export default class App {
 
   public attributeSender: AttributeSender
   public socketMode = false
+  /**
+   * Recording batches skip the network and go to commit callbacks only (tracker-assist `singleStream`).
+   * Unlike `socketMode` the session stays recorded: the worker stays authorised and gets keepalives.
+   */
+  public networkPaused = false
   private readonly bc: BroadcastChannel | null = null
   private readonly contextId: string
   /** child side: origins from crossdomain.parentDomain, null when '*' or unset */
@@ -1490,7 +1495,10 @@ export default class App {
    * every ~30ms
    * */
   private _nCommit(): void {
-    if (this.socketMode) {
+    if (this.socketMode || this.networkPaused) {
+      if (this.networkPaused) {
+        this.postKeepalive()
+      }
       this.messages.unshift(Timestamp(this.timestamp()), TabData(this.session.getTabId()))
       this.commitCallbacks.forEach((cb) => cb(this.messages))
       this.messages.length = 0
@@ -1518,18 +1526,7 @@ export default class App {
     }
 
     if (!this.messages.length) {
-      // Send a keepalive batch every ~30s (1000 * 30ms) to keep the session active
-      if (this.emptyBatchCounter < 1000) {
-        this.emptyBatchCounter++
-        return
-      }
-      // Keepalive: send just Timestamp + TabData so the session stays alive
-      this.emptyBatchCounter = 0
-      try {
-        this.worker?.postMessage([Timestamp(this.timestamp()), TabData(this.session.getTabId())])
-      } catch (e) {
-        this._debug('worker_keepalive', e)
-      }
+      this.postKeepalive()
       return
     }
 
@@ -1540,6 +1537,33 @@ export default class App {
     } catch (e) {
       this.onCommitError(e)
     }
+  }
+
+  /** Every ~30s (1000 * 30ms) sends just Timestamp + TabData so the backend keeps the session open */
+  private postKeepalive() {
+    if (this.emptyBatchCounter < 1000) {
+      this.emptyBatchCounter++
+      return
+    }
+    this.emptyBatchCounter = 0
+    try {
+      this.worker?.postMessage([Timestamp(this.timestamp()), TabData(this.session.getTabId())])
+    } catch (e) {
+      this._debug('worker_keepalive', e)
+    }
+  }
+
+  /**
+   * Pauses or resumes sending recording batches to the backend; commit callbacks keep receiving them.
+   * Resume with a tracker restart: the backend needs a full snapshot after the gap.
+   */
+  setNetworkPaused(paused: boolean): void {
+    if (this.networkPaused && !paused) {
+      // what waits for the next commit belongs to the paused period
+      this.messages.length = 0
+    }
+    this.networkPaused = paused
+    this.emptyBatchCounter = 0
   }
 
   private postPending = () => {
@@ -2453,6 +2477,18 @@ export default class App {
    * and here we just apply 10ms delay just in case
    * */
   async start(...args: Parameters<App['_start']>): Promise<StartPromiseReturn> {
+    return this.startApp(true, args)
+  }
+
+  /** start() that does not wait for a hidden tab to become visible: for restarting a session that is already recorded. */
+  async startNow(...args: Parameters<App['_start']>): Promise<StartPromiseReturn> {
+    return this.startApp(false, args)
+  }
+
+  private async startApp(
+    waitVisible: boolean,
+    args: Parameters<App['_start']>,
+  ): Promise<StartPromiseReturn> {
     if (this.disposed) return UnsuccessfulStart('Tracker discarded')
     if (
       this.activityState === ActivityState.Active ||
@@ -2468,7 +2504,7 @@ export default class App {
     }
 
     const epoch = this.stopEpoch
-    if (!document.hidden) {
+    if (!waitVisible || !document.hidden) {
       await this.waitStart()
       if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
       return this._start(...args)
@@ -2490,7 +2526,12 @@ export default class App {
 
   /** Hands messages still waiting for the next commit to the worker (assist-only and iframe batches go elsewhere). */
   private postPendingNow() {
-    if (this.activityState === ActivityState.Active && !this.socketMode && !this.insideIframe) {
+    if (
+      this.activityState === ActivityState.Active &&
+      !this.socketMode &&
+      !this.networkPaused &&
+      !this.insideIframe
+    ) {
       this.postPending()
     }
   }

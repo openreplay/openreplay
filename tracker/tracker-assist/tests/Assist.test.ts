@@ -1212,3 +1212,224 @@ describe('Assist — call consent and masking', () => {
     expect(JSON.parse(query.query.sessionInfo).pageTitle).toBe('Plain title')
   })
 })
+
+describe('Assist — singleStream', () => {
+  let assist: any
+  let app: any
+  let handlers: Record<string, (...args: any[]) => void>
+  let fakeSocket: any
+  let order: string[]
+
+  const agentInfo = {
+    config: '', email: 'a@a', id: 1, name: 'Agent', peerId: 'p', query: '',
+  }
+
+  // restartTracking waits 100ms between stop and start
+  const restartDone = () => new Promise((resolve) => setTimeout(resolve, 130))
+
+  const makeSocketApp = () => {
+    const socketApp: any = {
+      ...makeApp(),
+      active: jest.fn(() => true),
+      getSessionID: jest.fn(() => 'session-1'),
+      getProjectKey: jest.fn(() => 'project-1'),
+      getTabId: jest.fn(() => 'tab-1'),
+      getSessionInfo: jest.fn(() => ({})),
+      getHost: jest.fn(() => 'app.local'),
+      socketMode: false,
+      networkPaused: false,
+      forceFlushBatch: jest.fn(() => order.push('flush')),
+      stop: jest.fn(() => order.push('stop')),
+      start: jest.fn(() => {
+        order.push('start')
+        return Promise.resolve()
+      }),
+      startNow: jest.fn(() => {
+        order.push('start')
+        return Promise.resolve()
+      }),
+      clearBuffers: jest.fn(),
+      waitStatus: jest.fn(() => Promise.resolve()),
+      allowAppStart: jest.fn(),
+      nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+      sanitizer: { isHidden: jest.fn(() => false), },
+    }
+    socketApp.setNetworkPaused = jest.fn((paused: boolean) => {
+      order.push(paused ? 'pause' : 'resume')
+      socketApp.networkPaused = paused
+    })
+    return socketApp
+  }
+
+  const startAssist = (options: Record<string, any> = { singleStream: true, }) => {
+    assist = new Assist(app as any, options)
+    assist.onStart()
+    return assist
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    document.body.innerHTML = ''
+    order = []
+    app = makeSocketApp()
+    handlers = {}
+    fakeSocket = {
+      on: jest.fn((ev: string, cb: any) => { handlers[ev] = cb }),
+      onAny: jest.fn(),
+      emit: jest.fn(),
+      disconnect: jest.fn(),
+      connect: jest.fn(),
+      connected: true,
+    }
+    ;(connect as unknown as jest.Mock).mockReturnValue(fakeSocket)
+    jest
+      .spyOn(Assist.prototype as any, 'playNotificationSound')
+      .mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+    jest.clearAllMocks()
+  })
+
+  test('an agent connecting flushes to the backend, then pauses the network before the new snapshot', async () => {
+    startAssist()
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+
+    expect(order).toEqual(['flush', 'stop', 'pause', 'start',])
+    expect(app.networkPaused).toBe(true)
+    // a hidden tab must not hold the restart back
+    expect(app.startNow).toHaveBeenCalledTimes(1)
+    expect(app.start).not.toHaveBeenCalled()
+  })
+
+  test('without the option the network stream is left alone', async () => {
+    startAssist({})
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+    handlers.NO_AGENT()
+    await restartDone()
+
+    expect(app.setNetworkPaused).not.toHaveBeenCalled()
+    expect(app.forceFlushBatch).not.toHaveBeenCalled()
+    expect(app.startNow).not.toHaveBeenCalled()
+    expect(app.stop).toHaveBeenCalledTimes(1)
+  })
+
+  test('the last agent leaving resumes the network with a restart', async () => {
+    startAssist()
+    handlers.NEW_AGENT('s-1', agentInfo)
+    handlers.NEW_AGENT('s-2', agentInfo)
+    await restartDone()
+
+    handlers.AGENT_DISCONNECTED('s-1')
+    await restartDone()
+    expect(app.networkPaused).toBe(true)
+    expect(app.stop).toHaveBeenCalledTimes(1)
+
+    handlers.AGENT_DISCONNECTED('s-2')
+    await restartDone()
+    expect(app.networkPaused).toBe(false)
+    expect(app.stop).toHaveBeenCalledTimes(2)
+    expect(order.slice(-3)).toEqual(['stop', 'resume', 'start',])
+  })
+
+  test('NO_AGENT resumes the network', async () => {
+    startAssist()
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+
+    handlers.NO_AGENT()
+    await restartDone()
+
+    expect(app.networkPaused).toBe(false)
+    expect(app.startNow).toHaveBeenCalledTimes(2)
+  })
+
+  test('a dropped socket resumes the network, agents coming back pause it again', async () => {
+    startAssist()
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+
+    fakeSocket.connected = false
+    handlers.disconnect()
+    await restartDone()
+    expect(app.networkPaused).toBe(false)
+
+    fakeSocket.connected = true
+    handlers.AGENTS_INFO_CONNECTED([{ ...agentInfo, socketId: 's-1', },])
+    await restartDone()
+    expect(app.networkPaused).toBe(true)
+  })
+
+  test('an agent leaving while the restart is in flight still ends with the network resumed', async () => {
+    startAssist()
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    handlers.NO_AGENT()
+    await restartDone()
+    await restartDone()
+
+    expect(app.networkPaused).toBe(false)
+    expect(app.stop).toHaveBeenCalledTimes(2)
+  })
+
+  test('requestConfirm: nothing is paused until the user approves', async () => {
+    startAssist({ singleStream: true, requestConfirm: true, })
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+    expect(app.setNetworkPaused).not.toHaveBeenCalled()
+
+    assist.answerSessionConfirm(true, agentInfo)
+    await restartDone()
+    expect(app.networkPaused).toBe(true)
+  })
+
+  test('a failed restart does not leave the network paused', async () => {
+    startAssist()
+    app.startNow.mockImplementationOnce(() => {
+      app.active.mockReturnValue(false)
+      return Promise.reject(new Error('start failed'))
+    })
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+
+    expect(app.networkPaused).toBe(false)
+  })
+
+  test('a tracker stop clears the pause without restarting the tracker', async () => {
+    startAssist()
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+    fakeSocket.disconnect.mockImplementation(() => {
+      fakeSocket.connected = false
+      handlers.disconnect()
+    })
+
+    const onTrackerStop = (app.attachStopCallback as any).mock.calls[0][0]
+    onTrackerStop()
+    await restartDone()
+
+    expect(app.networkPaused).toBe(false)
+    expect(app.stop).toHaveBeenCalledTimes(1)
+  })
+
+  test('a tracker that cannot pause is never restarted for it', async () => {
+    delete app.setNetworkPaused
+    delete app.networkPaused
+    startAssist()
+
+    handlers.NEW_AGENT('s-1', agentInfo)
+    await restartDone()
+    handlers.NO_AGENT()
+    await restartDone()
+
+    expect(app.forceFlushBatch).not.toHaveBeenCalled()
+    expect(app.stop).toHaveBeenCalledTimes(1)
+  })
+})

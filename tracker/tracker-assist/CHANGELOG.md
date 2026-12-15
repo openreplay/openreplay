@@ -1,3 +1,7 @@
+## 11.0.25
+
+- `singleStream` option: while an agent watches the session, the recording is sent to the agent only and not to the backend, so the page uploads one stream instead of two. The saved replay has a gap for that time (events, errors and network requests from it are not saved either) and continues from a full snapshot once the last agent leaves or the assist connection drops, also in a background tab. With `requestConfirm`, the pause starts after the user approves. Needs tracker 20.0.1+; off by default
+
 ## 11.0.24
 
 - call and remote control state handling updates; every agent in the call is shown in the call window

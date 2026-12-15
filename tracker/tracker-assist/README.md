@@ -88,6 +88,7 @@ trackerAssist({
   ignoreAnonymous?: boolean;
   autostart?: Autostart; // 'disabled' | 'continuation' | 'auto'
   requestConfirm?: boolean;
+  singleStream?: boolean;
 })
 ```
 
@@ -98,6 +99,7 @@ trackerAssist({
   - `Autostart.Disabled`: never connect automatically; call `assist.start()` yourself.
   - `Autostart.Continuation`: connect only after `assist.start()` is called, but remember that choice in `sessionStorage` so assist auto-continues across page reloads until `assist.stop()` is called.
 - `requestConfirm`: When `true`, assist connects as usual but sends nothing to the agents until the user approves a confirmation popup, shown as soon as the first agent connects to the session. On approval, tracking restarts so agents receive a full snapshot; the approval is remembered per-tab (`sessionStorage`) until `assist.stop()` is called. On denial, the session stays connected but silent, and the popup is shown again on the next agent connection. Use `sessionConfirm` to customize the popup and `onSessionConfirmApprove`/`onSessionConfirmDeny` for callbacks. Defaults to `false`.
+- `singleStream`: When `true`, the recording goes to the agent only while one watches the session, and sending it to the backend is paused, so the page uploads one stream instead of two. The saved replay has a gap for that time (events, errors and network requests from it are not saved) and continues from a full snapshot once the last agent leaves. Needs tracker 20.0.1+. Defaults to `false`.
 
 #### Public methods
 

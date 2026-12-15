@@ -309,7 +309,8 @@ class CanvasRecorder {
   }
 
   private tick = () => {
-    if (document.hidden) {
+    // frames are uploaded apart from the batches, so a network pause has to stop them here
+    if (document.hidden || this.app.networkPaused) {
       return
     }
     const due: number[] = []
