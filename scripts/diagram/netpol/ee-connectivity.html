@@ -275,8 +275,8 @@
 <rect x="560" y="172" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="570" y="189" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">chalice</text>
 <text x="570" y="204" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8000  /api</text>
-<text x="570" y="217" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, sourcemapreader</text>
-<text x="570" y="230" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ every pod :8888, net</text>
+<text x="570" y="217" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, smr, HC :8888 (9 pods)</text>
+<text x="570" y="230" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ s3 + SSL check (hairpin), net</text>
 </g>
 <g data-node="api" tabindex="0" aria-label="api">
 <rect x="560" y="244" width="200" height="58" rx="6" fill="#f5f5f5"/>
@@ -284,6 +284,10 @@
 <text x="570" y="261" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">api</text>
 <text x="570" y="276" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8080  /v2/api</text>
 <text x="570" y="289" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, AWS Batch, license</text>
+<g data-from="chalice" data-to="api">
+<rect x="733.2" y="250" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="743.6" y="259" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="assist" tabindex="0" aria-label="assist">
 <rect x="560" y="316" width="200" height="58" rx="6" fill="#f5f5f5"/>
@@ -305,6 +309,10 @@
 <text x="570" y="477" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">http</text>
 <text x="570" y="492" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8080  /ingest</text>
 <text x="570" y="505" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ s3 (hairpin)</text>
+<g data-from="chalice" data-to="http">
+<rect x="733.2" y="466" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="743.6" y="475" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="canvases" tabindex="0" aria-label="canvases">
 <rect x="560" y="532" width="200" height="58" rx="6" fill="#f5f5f5"/>
@@ -334,36 +342,60 @@
 <text x="870" y="168" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :9000  ← chalice</text>
 <text x="870" y="181" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ minio:9000 direct</text>
 <text x="870" y="194" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ user sites (net)</text>
+<g data-from="chalice" data-to="sourcemapreader">
+<rect x="1033.2" y="142" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="151" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="sink" tabindex="0" aria-label="sink">
 <rect x="860" y="208" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="208" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="225" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">sink</text>
 <text x="870" y="240" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<g data-from="chalice" data-to="sink">
+<rect x="1033.2" y="214" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="223" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="ender" tabindex="0" aria-label="ender">
 <rect x="860" y="280" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="280" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="297" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ender</text>
 <text x="870" y="312" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<g data-from="chalice" data-to="ender">
+<rect x="1033.2" y="286" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="295" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="db" tabindex="0" aria-label="db">
 <rect x="860" y="352" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="352" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="369" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">db</text>
 <text x="870" y="384" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<g data-from="chalice" data-to="db">
+<rect x="1033.2" y="358" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="367" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="storage" tabindex="0" aria-label="storage">
 <rect x="860" y="424" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="424" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="441" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">storage</text>
 <text x="870" y="456" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ s3 (hairpin)</text>
+<g data-from="chalice" data-to="storage">
+<rect x="1033.2" y="430" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="439" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="assets" tabindex="0" aria-label="assets">
 <rect x="860" y="496" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="496" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="513" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">assets</text>
 <text x="870" y="528" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ s3 (hairpin), user sites</text>
+<g data-from="chalice" data-to="assets">
+<rect x="1033.2" y="502" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="511" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="connector" tabindex="0" aria-label="connector">
 <rect x="860" y="568" width="200" height="58" rx="6" fill="#f5f5f5"/>
@@ -377,6 +409,10 @@
 <rect x="860" y="640" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="657" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">tasks</text>
 <text x="870" y="672" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ SMTP, webhooks, telemetry</text>
+<g data-from="chalice" data-to="tasks">
+<rect x="1033.2" y="646" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
+<text x="1043.6" y="655" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
+</g>
 </g>
 <g data-node="otel-collector" tabindex="0" aria-label="otel-collector">
 <rect x="860" y="712" width="200" height="58" rx="6" fill="#f5f5f5"/>
@@ -453,8 +489,8 @@
 <text x="1262" y="791" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← all pods</text>
 </g>
 <text x="318" y="215" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">NOT DRAWN AS EDGES</text>
-<text x="318" y="230" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">chalice → every pod :8888</text>
-<text x="318" y="245" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">  (health check)</text>
+<text x="318" y="230" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">chalice → HC :8888 on 9 pods</text>
+<text x="318" y="245" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">  (badge HC, hover chalice)</text>
 <text x="318" y="260" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">all pods → kube-dns :53</text>
 <text x="318" y="275" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">efs-cleaner cron: no network</text>
 <text x="318" y="290" fill="#5a6580" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">app pods → s3 (hairpin)</text>
@@ -494,71 +530,76 @@
 <line x1="20" y1="948" x2="1460" y2="948" stroke="rgba(45,49,66,0.12)"/>
 <g data-role="terms">
 <text x="20" y="968" fill="#4f5d75" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre" letter-spacing="0.1em">TERMS</text>
-<text x="90" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref paths start at scripts/helmcharts/</text>
-<g data-term="hairpin" data-ref="openreplay/templates/_helpers.tpl:31 (openreplay.s3Endpoint)">
+<text x="90" y="968" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref paths start at the repo root</text>
+<g data-term="hairpin" data-ref="scripts/helmcharts/openreplay/templates/_helpers.tpl:31 (openreplay.s3Endpoint)">
 <text x="20.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hairpin</text>
 <text x="140.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod calls a service in its own cluster through the public domain: pod → LB → ingress → minio.</text>
-<text x="140.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/_helpers.tpl:31 (openreplay.s3Endpoint)</text>
+<text x="140.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/_helpers.tpl:31 (openreplay.s3Endpoint)</text>
 </g>
-<g data-term="s3" data-ref="vars.yaml:149 (global.s3.endpoint)">
+<g data-term="s3" data-ref="scripts/helmcharts/vars.yaml:149 (global.s3.endpoint)">
 <text x="20.0" y="1022" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">s3</text>
 <text x="140.0" y="1022" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The object store API. Here it is minio. Most pods reach it through the hairpin.</text>
-<text x="140.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: vars.yaml:149 (global.s3.endpoint)</text>
+<text x="140.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/vars.yaml:149 (global.s3.endpoint)</text>
 </g>
-<g data-term="direct" data-ref="openreplay/charts/sourcemapreader/templates/deployment.yaml:49 (S3_HOST)">
+<g data-term="direct" data-ref="scripts/helmcharts/openreplay/charts/sourcemapreader/templates/deployment.yaml:49 (S3_HOST)">
 <text x="20.0" y="1052" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">direct</text>
 <text x="140.0" y="1052" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Uses the in-cluster address minio.db.svc.cluster.local:9000, not the hairpin.</text>
-<text x="140.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/charts/sourcemapreader/templates/deployment.yaml:49 (S3_HOST)</text>
+<text x="140.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/charts/sourcemapreader/templates/deployment.yaml:49 (S3_HOST)</text>
 </g>
-<g data-term="net" data-ref="openreplay/templates/networkpolicy.yaml:57 (openreplay-egress)">
+<g data-term="net" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:57 (openreplay-egress)">
 <text x="20.0" y="1082" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">net</text>
 <text x="140.0" y="1082" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Calls to the internet. The egress policy allows them.</text>
-<text x="140.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:57 (openreplay-egress)</text>
+<text x="140.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:57 (openreplay-egress)</text>
 </g>
-<g data-term="smr" data-ref="openreplay/charts/sourcemapreader/">
+<g data-term="smr" data-ref="scripts/helmcharts/openreplay/charts/sourcemapreader/">
 <text x="20.0" y="1112" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">smr</text>
 <text x="140.0" y="1112" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">sourcemapreader. It gets sourcemaps from minio and from user sites.</text>
-<text x="140.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/charts/sourcemapreader/</text>
+<text x="140.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/charts/sourcemapreader/</text>
 </g>
-<g data-term="lane" data-ref="databases/values.yaml:249 (networkPolicy.clients)">
+<g data-term="lane" data-ref="scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)">
 <text x="20.0" y="1142" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">lane</text>
 <text x="140.0" y="1142" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A coloured vertical line, one for each store. It collects all clients of that store.</text>
-<text x="140.0" y="1154" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/values.yaml:249 (networkPolicy.clients)</text>
+<text x="140.0" y="1154" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
 </g>
 <g data-term="hop" data-ref="drawing convention, no code">
 <text x="20.0" y="1172" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hop</text>
 <text x="140.0" y="1172" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A small arc where a line passes over a lane with no connection.</text>
 <text x="140.0" y="1184" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: drawing convention, no code</text>
 </g>
-<g data-term="clients.&lt;store&gt;" data-ref="databases/values.yaml:249 (networkPolicy.clients)">
+<g data-term="clients.&lt;store&gt;" data-ref="scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)">
 <text x="740.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clients.&lt;store&gt;</text>
 <text x="860.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">The app pods that the policy of that store allows, one list for each store.</text>
-<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/values.yaml:249 (networkPolicy.clients)</text>
+<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)</text>
 </g>
-<g data-term="IMDS" data-ref="openreplay/templates/networkpolicy.yaml:75">
+<g data-term="IMDS" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75">
 <text x="740.0" y="1022" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">IMDS</text>
 <text x="860.0" y="1022" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Cloud metadata IP 169.254.169.254. It gives node credentials, so egress blocks it.</text>
-<text x="860.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:75</text>
+<text x="860.0" y="1034" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
 </g>
-<g data-term="edge" data-ref="openreplay/templates/networkpolicy.yaml:13">
+<g data-term="edge" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13">
 <text x="740.0" y="1052" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
 <text x="860.0" y="1052" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
-<text x="860.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: openreplay/templates/networkpolicy.yaml:13</text>
+<text x="860.0" y="1064" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
 </g>
-<g data-term="hook" data-ref="databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
+<g data-term="hook" data-ref="scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
 <text x="740.0" y="1082" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
 <text x="860.0" y="1082" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
-<text x="860.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
+<text x="860.0" y="1094" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
 </g>
-<g data-term="KRaft" data-ref="databases/charts/kafka/values.yaml:39">
+<g data-term="KRaft" data-ref="scripts/helmcharts/databases/charts/kafka/values.yaml:39">
 <text x="740.0" y="1112" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">KRaft</text>
 <text x="860.0" y="1112" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Kafka mode with no ZooKeeper. The controllers talk on listener INTERNAL :9093.</text>
-<text x="860.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: databases/charts/kafka/values.yaml:39</text>
+<text x="860.0" y="1124" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/charts/kafka/values.yaml:39</text>
 </g>
 <g data-term="scrape" data-ref="prometheus.io/docs/concepts/jobs_instances">
 <text x="740.0" y="1142" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scrape</text>
 <text x="860.0" y="1142" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus reads a metrics port at fixed intervals.</text>
 <text x="860.0" y="1154" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: prometheus.io/docs/concepts/jobs_instances</text>
+</g>
+<g data-term="HC" data-ref="ee/api/chalicelib/core/health.py:21">
+<text x="740.0" y="1172" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">HC</text>
+<text x="860.0" y="1172" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Health check: chalice calls :8888 (/metrics or /health) on this pod for /api/healthz.</text>
+<text x="860.0" y="1184" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: ee/api/chalicelib/core/health.py:21</text>
 </g>
 </g>
 </svg>
