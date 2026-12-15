@@ -1,8 +1,5 @@
-from typing import Optional
-
 from chalicelib.core import assist_records
 from chalicelib.core.sessions import sessions_pg
-from chalicelib.core import assist_stats
 from chalicelib.core import unlock
 
 unlock.check()
@@ -11,7 +8,7 @@ from or_dependencies import OR_context, OR_scope
 from schemas import Permissions, ServicePermissions
 from routers.base import get_routers
 import schemas
-from fastapi import Depends, Body, Query
+from fastapi import Depends, Body
 
 public_app, app, app_apikey = get_routers()
 
@@ -68,64 +65,3 @@ def delete_record(projectId: int, recordId: int, _=Body(None),
     if "errors" in result:
         return result
     return {"data": result}
-
-
-@app.get('/{projectId}/assist-stats/avg', tags=["assist-stats"],
-         dependencies=[OR_scope(Permissions.ASSIST_LIVE, ServicePermissions.ASSIST_LIVE)])
-def get_assist_stats_avg(
-        projectId: int,
-        startTimestamp: int = None,
-        endTimestamp: int = None,
-        userId: str = None
-):
-    return assist_stats.get_averages(
-        project_id=projectId,
-        start_timestamp=startTimestamp,
-        end_timestamp=endTimestamp,
-        user_id=userId)
-
-
-@app.get(
-    '/{projectId}/assist-stats/top-members',
-    tags=["assist-stats"],
-    dependencies=[OR_scope(Permissions.ASSIST_LIVE, ServicePermissions.ASSIST_LIVE)],
-    response_model=schemas.AssistStatsTopMembersResponse
-)
-def get_assist_stats_top_members(
-        projectId: int,
-        startTimestamp: int = None,
-        endTimestamp: int = None,
-        sort: Optional[schemas.AssistStatsSort] = Query(default=schemas.AssistStatsSort.sessions_assisted.value,
-                                                        description="Sort options: " \
-                                                                    + ", ".join(assist_stats.event_type_mapping)),
-        order: schemas.AssistStatsSortOrder = schemas.AssistStatsSortOrder.desc.value,
-        userId: int = None,
-        page: int = 0,
-        limit: int = 5
-):
-    return assist_stats.get_top_members(
-        project_id=projectId,
-        start_timestamp=startTimestamp,
-        end_timestamp=endTimestamp,
-        sort_by=sort,
-        sort_order=order,
-        user_id=userId,
-        page=page,
-        limit=limit
-    )
-
-
-@app.post(
-    '/{projectId}/assist-stats/sessions',
-    tags=["assist-stats"],
-    dependencies=[OR_scope(Permissions.ASSIST_LIVE, ServicePermissions.ASSIST_LIVE)],
-    response_model=schemas.AssistStatsSessionsResponse
-)
-def get_assist_stats_sessions(
-        projectId: int,
-        data: schemas.AssistStatsSessionsRequest = Body(...),
-):
-    return assist_stats.get_sessions(
-        project_id=projectId,
-        data=data
-    )

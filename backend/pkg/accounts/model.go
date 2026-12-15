@@ -28,7 +28,7 @@ var (
 
 var (
 	accountNamePattern = regexp.MustCompile(`^[\p{L}\p{M}\p{N}_\s\-'.&@]+$`)
-	moduleTypes        = []string{"assist", "notes", "bug-reports", "offline-recordings", "alerts", "assist-stats",
+	moduleTypes        = []string{"assist", "notes", "bug-reports", "offline-recordings", "alerts",
 		"recommendations", "feature-flags", "usability-tests"}
 )
 
