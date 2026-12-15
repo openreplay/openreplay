@@ -8,6 +8,8 @@ exporters:
     brokers: ${env:OTLP_KAFKA_BROKERS}
     logs:
       topic: ${env:OTLP_KAFKA_TOPIC:-otel-logs}
+    traces:
+      topic: ${env:OTLP_KAFKA_TRACES_TOPIC:-otel-traces}
     tls:
       insecure: ${env:OTLP_KAFKA_TLS_INSECURE:-true}
     timeout: 5s
@@ -34,4 +36,8 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, transform, attributes/project, filter/no_project]
+      exporters: [kafka]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/project, filter/no_project]
       exporters: [kafka]

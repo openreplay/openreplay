@@ -109,6 +109,27 @@ func NewLogsViewsHandlers(log logger.Logger, cfg *config.Config, responser api.R
 	}, nil
 }
 
+// NewTracesViewsHandlers is NewLogsViewsHandlers under /{projectId}/traces/views.
+func NewTracesViewsHandlers(log logger.Logger, cfg *config.Config, responser api.Responser, views TracesViews, validator *validator.Validate) (api.Handlers, error) {
+	return &handlersImpl[json.RawMessage]{
+		log:           log,
+		responser:     responser,
+		jsonSizeLimit: cfg.JsonSizeLimit,
+		savedSearches: views,
+		validator:     validator,
+		checkData:     checkJSONObject,
+		routes: func(e *handlersImpl[json.RawMessage]) []*api.Description {
+			return []*api.Description{
+				{"/{projectId}/traces/views", "POST", e.saveSearch, api.NoPermissions, "add_traces_view"},
+				{"/{projectId}/traces/views", "GET", e.listSavedSearches, api.NoPermissions, "get_traces_views"},
+				{"/{projectId}/traces/views/{searchId}", "GET", e.getSavedSearch, api.NoPermissions, "get_traces_view"},
+				{"/{projectId}/traces/views/{searchId}", "PUT", e.updateSavedSearch, api.NoPermissions, "update_traces_view"},
+				{"/{projectId}/traces/views/{searchId}", "DELETE", e.deleteSavedSearch, api.NoPermissions, "delete_traces_view"},
+			}
+		},
+	}, nil
+}
+
 func checkJSONObject(data *json.RawMessage) error {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(*data, &obj); err != nil || obj == nil {

@@ -41,6 +41,7 @@ type SegmentsListItem struct {
 const (
 	scopeSessions = "sessions"
 	scopeLogs     = "logs"
+	scopeTraces   = "traces"
 )
 
 // Store is the CRUD over public.saved_searches for one scope; D is the
@@ -68,6 +69,9 @@ type LogsViews interface {
 	// every one of the words, case-insensitively.
 	SearchByName(ctx context.Context, projectID int, userID uint64, words []string, limit int) ([]SegmentsListItem, error)
 }
+
+// TracesViews are the saved searches of the traces scope, stored like LogsViews.
+type TracesViews = LogsViews
 
 type storeImpl[D any] struct {
 	log    logger.Logger
@@ -103,6 +107,10 @@ func New(log logger.Logger, conn pool.Pool, search search.Search) SavedSearches 
 
 func NewLogsViews(log logger.Logger, conn pool.Pool) LogsViews {
 	return &storeImpl[json.RawMessage]{log: log, pgconn: conn, scope: scopeLogs}
+}
+
+func NewTracesViews(log logger.Logger, conn pool.Pool) TracesViews {
+	return &storeImpl[json.RawMessage]{log: log, pgconn: conn, scope: scopeTraces}
 }
 
 func (s *storeImpl[D]) Save(projectID int, userID uint64, req *model.SavedSearchRequestOf[D]) (*model.SavedSearchResponseOf[D], error) {

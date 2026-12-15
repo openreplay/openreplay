@@ -28,6 +28,8 @@ $$
     END
 $$;
 
+ALTER TYPE public.saved_search_scope ADD VALUE IF NOT EXISTS 'traces';
+
 ALTER TABLE public.saved_searches
     ADD COLUMN IF NOT EXISTS scope public.saved_search_scope NOT NULL DEFAULT 'sessions';
 
