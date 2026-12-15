@@ -29,6 +29,7 @@ rm -rf ./chalicelib/core/socket_ios.py
 rm -rf ./chalicelib/core/sourcemaps
 rm -rf ./chalicelib/core/tags.py
 rm -rf ./chalicelib/core/users/users.py
+rm -rf ./chalicelib/core/tenants/tenants.py
 rm -rf ./chalicelib/saml
 rm -rf ./chalicelib/utils/__init__.py
 rm -rf ./chalicelib/utils/args_transformer.py

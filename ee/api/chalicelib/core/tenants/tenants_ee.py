@@ -1,3 +1,4 @@
+from .tenants import *
 from cachetools import TTLCache, cached
 from decouple import config
 
@@ -60,19 +61,3 @@ def get_by_tenant_key(tenant_key):
                             {"tenant_key": tenant_key})
         cur.execute(query=query)
         return helper.dict_to_camel_case(cur.fetchone())
-
-
-def tenants_exists_sync(use_pool=True):
-    with pg_client.PostgresClient(use_pool=use_pool) as cur:
-        cur.execute("SELECT EXISTS(SELECT 1 FROM public.tenants)")
-        out = cur.fetchone()["exists"]
-        return out
-
-
-async def tenants_exists(use_pool=True):
-    from app import app
-    async with app.state.postgresql.connection() as cnx:
-        async with cnx.cursor() as txn:
-            row = await cnx.execute("SELECT EXISTS(SELECT 1 FROM public.tenants)")
-            row = await row.fetchone()
-            return row["exists"]
