@@ -214,8 +214,7 @@
 <rect x="32" y="328" width="206" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="32" y="328" width="206" height="58" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
 <text x="42" y="345" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">api.openreplay.com</text>
-<text x="42" y="360" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← api chalice: license</text>
-<text x="42" y="373" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← tasks: telemetry</text>
+<text x="42" y="360" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← api, chalice, tasks :443</text>
 </g>
 <g data-node="aws-batch-api" tabindex="0" aria-label="AWS Batch API">
 <rect x="32" y="404" width="206" height="58" rx="6" fill="#f5f5f5"/>
@@ -247,7 +246,7 @@
 <rect x="32" y="708" width="206" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="32" y="708" width="206" height="58" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
 <text x="42" y="725" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">github.com</text>
-<text x="42" y="740" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← migrate job: git clone</text>
+<text x="42" y="740" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← databases-migrate :443</text>
 </g>
 <g data-node="smtp-webhooks" tabindex="0" aria-label="SMTP / webhooks">
 <rect x="32" y="784" width="206" height="58" rx="6" fill="#f5f5f5"/>
@@ -268,22 +267,22 @@
 <rect x="560" y="100" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="570" y="117" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">frontend</text>
 <text x="570" y="132" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8080  /</text>
-<text x="570" y="145" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">static UI only</text>
 </g>
 <g data-node="chalice" tabindex="0" aria-label="chalice">
 <rect x="560" y="172" width="200" height="64" rx="6" fill="#f5f5f5"/>
 <rect x="560" y="172" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="570" y="189" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">chalice</text>
 <text x="570" y="204" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8000  /api</text>
-<text x="570" y="217" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, smr, HC :8888 (9 pods)</text>
-<text x="570" y="230" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ s3 + SSL check (hairpin), net</text>
+<text x="570" y="217" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, smr, :8888 (9 pods)</text>
+<text x="570" y="230" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ LB :443 (hairpin), net</text>
 </g>
 <g data-node="api" tabindex="0" aria-label="api">
-<rect x="560" y="244" width="200" height="58" rx="6" fill="#f5f5f5"/>
-<rect x="560" y="244" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="560" y="244" width="200" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="560" y="244" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="570" y="261" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">api</text>
 <text x="570" y="276" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in :8080  /v2/api</text>
-<text x="570" y="289" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, AWS Batch, license</text>
+<text x="570" y="289" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ assist, AWS Batch</text>
+<text x="570" y="302" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ api.openreplay.com</text>
 <g data-from="chalice" data-to="api">
 <rect x="733.2" y="250" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
 <text x="743.6" y="259" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
@@ -351,7 +350,7 @@
 <rect x="860" y="208" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="208" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="225" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">sink</text>
-<text x="870" y="240" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<text x="870" y="240" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ stores only</text>
 <g data-from="chalice" data-to="sink">
 <rect x="1033.2" y="214" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
 <text x="1043.6" y="223" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
@@ -361,7 +360,7 @@
 <rect x="860" y="280" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="280" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="297" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ender</text>
-<text x="870" y="312" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<text x="870" y="312" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ stores only</text>
 <g data-from="chalice" data-to="ender">
 <rect x="1033.2" y="286" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
 <text x="1043.6" y="295" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
@@ -371,7 +370,7 @@
 <rect x="860" y="352" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="352" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="369" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">db</text>
-<text x="870" y="384" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">worker, stores only</text>
+<text x="870" y="384" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ stores only</text>
 <g data-from="chalice" data-to="db">
 <rect x="1033.2" y="358" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
 <text x="1043.6" y="367" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
@@ -408,7 +407,8 @@
 <rect x="860" y="640" width="200" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="860" y="640" width="200" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="870" y="657" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">tasks</text>
-<text x="870" y="672" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ SMTP, webhooks, telemetry</text>
+<text x="870" y="672" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ SMTP, webhooks</text>
+<text x="870" y="685" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ api.openreplay.com</text>
 <g data-from="chalice" data-to="tasks">
 <rect x="1033.2" y="646" width="20.8" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
 <text x="1043.6" y="655" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HC</text>
@@ -424,11 +424,7 @@
 <rect x="310" y="760" width="200" height="72" rx="6" fill="#f5f5f5"/>
 <rect x="310" y="760" width="200" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
 <text x="320" y="777" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">databases-migrate</text>
-<text x="320" y="792" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">pre-upgrade Job</text>
-<text x="320" y="805" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ github.com :443</text>
-<text x="320" y="818" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">init: waits for each store</text>
-<rect x="472.4" y="766" width="31.6" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
-<text x="488.2" y="775" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">HOOK</text>
+<text x="320" y="792" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ github.com :443</text>
 </g>
 <g data-node="minio" tabindex="0" aria-label="minio">
 <rect x="1252" y="118" width="196" height="58" rx="6" fill="#f5f5f5"/>
@@ -442,16 +438,13 @@
 <rect x="1252" y="190" width="196" height="58" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
 <text x="1262" y="207" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clickhouse</text>
 <text x="1262" y="222" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">8123/9000 ← CH lane</text>
-<text x="1262" y="235" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">7171 ← backup cron</text>
+<text x="1262" y="235" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">7171 ← clickhouse-backup</text>
 </g>
 <g data-node="clickhouse-backup" tabindex="0" aria-label="clickhouse-backup">
 <rect x="1252" y="262" width="196" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="1252" y="262" width="196" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
 <text x="1262" y="279" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">clickhouse-backup</text>
-<text x="1262" y="294" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">scheduled backups</text>
-<text x="1262" y="307" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ clickhouse :7171</text>
-<rect x="1410.4" y="268" width="31.6" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8"/>
-<text x="1426.2" y="277" fill="#5a6580" font-size="7" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre" letter-spacing="0.08em">CRON</text>
+<text x="1262" y="294" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">→ clickhouse :7171</text>
 </g>
 <g data-node="kafka" tabindex="0" aria-label="kafka">
 <rect x="1252" y="334" width="196" height="58" rx="6" fill="#f5f5f5"/>
@@ -465,14 +458,13 @@
 <rect x="1252" y="406" width="196" height="58" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
 <text x="1262" y="423" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">redis-master</text>
 <text x="1262" y="438" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">6379 ← REDIS lane</text>
-<text x="1262" y="451" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">cache, sessions, assist</text>
 </g>
 <g data-node="postgresql" tabindex="0" aria-label="postgresql">
 <rect x="1252" y="478" width="196" height="58" rx="6" fill="#f5f5f5"/>
 <rect x="1252" y="478" width="196" height="58" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
 <text x="1262" y="495" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">postgresql</text>
 <text x="1262" y="510" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">5432 ← PG lane</text>
-<text x="1262" y="523" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← password hook (ns db)</text>
+<text x="1262" y="523" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">← ns db pods</text>
 </g>
 <g data-node="prometheus" tabindex="0" aria-label="Prometheus">
 <rect x="1252" y="616" width="196" height="58" rx="6" fill="#f5f5f5"/>
@@ -577,14 +569,9 @@
 <text x="140.0" y="1244" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:75</text>
 </g>
 <g data-term="edge" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13">
-<text x="20.0" y="1262" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
-<text x="140.0" y="1262" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
-<text x="140.0" y="1274" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
-</g>
-<g data-term="hook" data-ref="scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks">
-<text x="740.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">hook</text>
-<text x="860.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A Helm Job that runs before or after an install or upgrade.</text>
-<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/databases/templates/job.yaml:9, helm.sh/docs/topics/charts_hooks</text>
+<text x="740.0" y="992" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">edge</text>
+<text x="860.0" y="992" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">A pod that gets traffic from ingress-nginx. Its policy allows only ingress-nginx.</text>
+<text x="860.0" y="1004" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:13</text>
 </g>
 <g data-term="KRaft" data-ref="scripts/helmcharts/databases/charts/kafka/values.yaml:39">
 <text x="740.0" y="1022" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">KRaft</text>
