@@ -34,7 +34,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
     import('Components/Client/SmartTests/StandalonePage'),
   [MENU.AUDITS]: () => import('Saas/audits/AuditsPage'),
   [MENU.LOGS]: () => import('Components/Observability/LogsPage'),
-  [MENU.TRACES]: () => import('Components/Observability/SoonPage'),
+  [MENU.TRACES]: () => import('Components/Observability/Traces/TracesPage'),
   [MENU.OTEL_METRICS]: () => import('Components/Observability/SoonPage'),
 };
 

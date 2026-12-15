@@ -85,11 +85,12 @@ export interface ReplayPin {
   sessionId: string;
   /** epoch ms of the moment */
   at: number;
-  kind: 'log';
+  /** a log line, or a trace's request */
+  kind: 'log' | 'request';
   label: string;
   detail?: string;
   tone?: 'danger' | 'warning';
-  /** where "Open in Logs" goes */
+  /** where "Open in Logs" (or Traces) goes */
   backUrl: string;
 }
 /** the replay opens, and plays from, this long before the pin */

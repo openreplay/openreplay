@@ -25,11 +25,13 @@ export function useSwitchProject() {
     searchStoreLive,
     aiFiltersStore,
     otelLogsStore,
+    otelTracesStore,
   } = mstore;
   return (siteId: string) => {
     mstore.initClient();
     aiFiltersStore.clearFilters();
     otelLogsStore.reset();
+    otelTracesStore.reset();
     projectsStore.setSiteId(siteId);
     searchStore.clearSearch();
     searchStore.clearList();

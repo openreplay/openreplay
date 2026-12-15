@@ -66,6 +66,7 @@ const newApiUrls = [
   '/assist/credentials',
   '/trails',
   '/logs/',
+  '/traces/',
   '/ingest-keys',
 ];
 const except = [

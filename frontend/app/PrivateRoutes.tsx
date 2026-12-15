@@ -53,6 +53,7 @@ const components: any = {
   TagsPage: lazy(() => import('Components/DataManagement/Tags/index')),
   McpAuthorize: lazy(() => import('Components/McpAuthorize/McpAuthorize')),
   LogsPure: lazy(() => import('Components/Observability/LogsPage')),
+  TracesPure: lazy(() => import('Components/Observability/Traces/TracesPage')),
   SoonPure: lazy(() => import('Components/Observability/SoonPage')),
 };
 
@@ -77,6 +78,7 @@ const enhancedComponents: any = {
   SegmentPage: withSiteIdUpdater(components.SegmentPage),
   TagsPage: withSiteIdUpdater(components.TagsPage),
   Logs: withSiteIdUpdater(components.LogsPure),
+  Traces: withSiteIdUpdater(components.TracesPure),
   Soon: withSiteIdUpdater(components.SoonPure),
 };
 
@@ -417,7 +419,7 @@ function PrivateRoutes() {
         {otelLogsEnabled() && (
           <Route
             path={withSiteId(routes.otelTraces(), siteIdList)}
-            element={<enhancedComponents.Soon what="traces" />}
+            element={<enhancedComponents.Traces />}
           />
         )}
         {otelLogsEnabled() && (

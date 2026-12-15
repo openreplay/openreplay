@@ -1,6 +1,6 @@
 import { Button } from '@/ui/actions/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/ui/overlays/popover';
-import { Play, ScrollText } from 'lucide-react';
+import { Play, ScrollText, Waypoints } from 'lucide-react';
 import { Duration } from 'luxon';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
@@ -17,7 +17,8 @@ const PEEK_MS = 3_500;
 const clock = (ms: number) =>
   Duration.fromMillis(Math.max(0, ms)).toFormat('m:ss');
 
-/** The log line that opened this replay, on the track once it has loaded. */
+/** The log line or request that opened this replay, on the track once it
+    has loaded. */
 function ReplayPinMarker({ scale }: { scale: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -67,10 +68,17 @@ function ReplayPinMarker({ scale }: { scale: number }) {
           key={pulse}
           className={`m-tl__pin${pin.tone ? ` is-${pin.tone}` : ''}${reached ? ' is-reached' : ''}${pulse ? ' is-pulsing' : ''}${shown ? ' is-open' : ''}`}
           style={{ left: `${getTimelinePosition(at, scale)}%` }}
-          aria-label={t('Log line at {{at}}: {{label}}', {
-            at: clock(at),
-            label: pin.label,
-          })}
+          aria-label={
+            pin.kind === 'request'
+              ? t('Request at {{at}}: {{label}}', {
+                  at: clock(at),
+                  label: pin.label,
+                })
+              : t('Log line at {{at}}: {{label}}', {
+                  at: clock(at),
+                  label: pin.label,
+                })
+          }
           aria-expanded={shown}
           onPointerDown={stop}
           onClick={(e) => {
@@ -80,7 +88,11 @@ function ReplayPinMarker({ scale }: { scale: number }) {
             setOpen((o) => !o);
           }}
         >
-          <ScrollText size={10} aria-hidden="true" />
+          {pin.kind === 'request' ? (
+            <Waypoints size={10} aria-hidden="true" />
+          ) : (
+            <ScrollText size={10} aria-hidden="true" />
+          )}
         </button>
       </PopoverAnchor>
       <PopoverContent
@@ -101,7 +113,9 @@ function ReplayPinMarker({ scale }: { scale: number }) {
             className={`m-tl__pincard-dot${pin.tone ? ` is-${pin.tone}` : ''}`}
             aria-hidden="true"
           />
-          <span className="m-tl__pincard-kind">{t('Log line')}</span>
+          <span className="m-tl__pincard-kind">
+            {pin.kind === 'request' ? t('Request') : t('Log line')}
+          </span>
           <span className="m-tl__pincard-at m-mono">
             {t('at {{at}}', { at: clock(at) })}
           </span>
@@ -131,7 +145,7 @@ function ReplayPinMarker({ scale }: { scale: number }) {
             variant="subtle"
             onClick={() => navigate(pin.backUrl)}
           >
-            {t('Open in Logs')}
+            {pin.kind === 'request' ? t('Open in Traces') : t('Open in Logs')}
           </Button>
         </div>
       </PopoverContent>
