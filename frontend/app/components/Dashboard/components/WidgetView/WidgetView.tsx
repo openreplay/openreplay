@@ -530,7 +530,7 @@ function WidgetView({
       <PageCard
         back={back}
         title={widget.name}
-        meta={
+        leading={
           <Tooltip title={kindLabel}>
             <span className="m-cardp__kind" aria-label={kindLabel}>
               <KindIcon size={13} aria-hidden="true" />
