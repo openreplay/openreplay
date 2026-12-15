@@ -41,6 +41,18 @@ class ScreenshotManager {
   /// flush as well.
   static const _flushInterval = Duration(seconds: 5);
 
+  /// How long a scroll has to be still before it is captured, with
+  /// [OROptions.captureWhileScrolling] off.
+  static const _scrollSettle = Duration(milliseconds: 250);
+
+  /// Longest a scroll holds capture back. A scroll that never settles (a
+  /// marquee, a chat that auto-scrolls while text streams in, fling after
+  /// fling) still gets a frame this often, the heartbeat included.
+  static const _maxScrollHold = Duration(seconds: 3);
+
+  /// Monotonic, so a wall clock change cannot stretch the hold.
+  static final Stopwatch _scrollClock = Stopwatch()..start();
+
   /// Set by [OpenReplayWidget]; the boundary wrapping the host app.
   GlobalKey? boundaryKey;
 
@@ -63,6 +75,8 @@ class ScreenshotManager {
   /// must not enqueue into the next one.
   int _generation = 0;
   int _lastCaptureMs = 0;
+  int _scrollSettledAtMs = 0;
+  int? _scrollHoldStartMs;
   int _lastTs = 0;
   int _tick = 0;
   int? _previousHash;
@@ -74,6 +88,13 @@ class ScreenshotManager {
 
   void setSettings(ORCaptureSettings settings) => _settings = settings;
   void setOptions(OROptions options) => _options = options;
+
+  /// Called by [OpenReplayWidget] for every scroll notification in the app.
+  void noteScroll() {
+    if (_options.captureWhileScrolling) return;
+    _scrollSettledAtMs =
+        _scrollClock.elapsedMilliseconds + _scrollSettle.inMilliseconds;
+  }
 
   void addSanitized(RenderORSanitized node) => _sanitized.add(node);
   void removeSanitized(RenderORSanitized node) => _sanitized.remove(node);
@@ -137,6 +158,8 @@ class ScreenshotManager {
     _frames.clear();
     _framesBackup.clear();
     _previousHash = null;
+    _scrollSettledAtMs = 0;
+    _scrollHoldStartMs = null;
     _lastTs = 0;
     _tick = 0;
     bufferingMode = false;
@@ -192,6 +215,18 @@ class ScreenshotManager {
       _scheduleTrailingCapture(sinceLast < rate ? rate - sinceLast : rate);
       return;
     }
+    // Still scrolling: the trailing capture records where it stops, unless
+    // the hold has run for _maxScrollHold.
+    final clock = _scrollClock.elapsedMilliseconds;
+    final settlesIn = _scrollSettledAtMs - clock;
+    if (settlesIn > 0) {
+      final heldFor = clock - (_scrollHoldStartMs ??= clock);
+      if (heldFor < _maxScrollHold.inMilliseconds) {
+        _scheduleTrailingCapture(settlesIn);
+        return;
+      }
+    }
+    _scrollHoldStartMs = null;
 
     final boundary = boundaryKey?.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary) {
