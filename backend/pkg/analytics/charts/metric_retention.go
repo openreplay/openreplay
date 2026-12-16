@@ -36,14 +36,20 @@ type RetentionDay struct {
 // the date of their first session of the range (day 0), and Days[N-1] is how
 // many of them had a session N days after that first day. Same two groups as
 // RetentionDay.
+// Not everyone had the time to come back N days later: Eligible[N-1] counts the
+// users whose day N is inside the range and has started, it is what Days[N-1]
+// is a share of. A value of Days is nil (null) when nobody is eligible.
 type RetentionCurve struct {
-	UsersCount     uint64   `json:"usersCount"`
-	UuidUsersCount uint64   `json:"uuidUsersCount"`
-	Days           []uint64 `json:"days"`
-	UuidDays       []uint64 `json:"uuidDays"`
+	UsersCount     uint64    `json:"usersCount"`
+	UuidUsersCount uint64    `json:"uuidUsersCount"`
+	Days           []*uint64 `json:"days"`
+	UuidDays       []*uint64 `json:"uuidDays"`
+	Eligible       []uint64  `json:"eligible"`
+	UuidEligible   []uint64  `json:"uuidEligible"`
 }
 
-// retentionRow is a row of the query: a date with its full window.
+// retentionRow is a row of the query: a date (the first one of its users for the
+// line chart) with its full window.
 type retentionRow struct {
 	users, uuidUsers uint64
 	days, uuidDays   []uint64
@@ -86,21 +92,19 @@ func (r *RetentionQueryBuilder) Execute(ctx context.Context, p *Payload, conn dr
 		}
 		_start := time.Now()
 		r.Logger.Debug(ctx, "Executing query: %s", query)
-		var data interface{}
-		if p.ViewType == model.ViewTypeLineChart {
-			data, err = r.scanCurve(ctx, conn, query, params, p.Density)
-		} else {
-			var found map[string]retentionRow
-			if found, err = r.scan(ctx, conn, query, params, p.Density); err == nil {
-				data = r.fill(p.StartTimestamp, p.EndTimestamp, p.Density, found)
-			}
-		}
+		found, err := r.scan(ctx, conn, query, params, p.Density)
 		if err != nil {
 			r.Logger.Error(ctx, "Retention %s error: %v, query: %s", series.Name, err, query)
 			return nil, fmt.Errorf("series %s: %v", series.Name, err)
 		}
 		if time.Since(_start) > 2*time.Second {
 			r.Logger.Warn(ctx, "Query execution took longer than 2s: %s", query)
+		}
+		var data interface{}
+		if p.ViewType == model.ViewTypeLineChart {
+			data = r.pool(p.StartTimestamp, p.EndTimestamp, p.Density, found)
+		} else {
+			data = r.fill(p.StartTimestamp, p.EndTimestamp, p.Density, found)
 		}
 		seriesMap[SeriesKey(series.Name, fmt.Sprintf("Series %d", i+1))] = data
 	}
@@ -131,15 +135,41 @@ func (r *RetentionQueryBuilder) scan(ctx context.Context, conn driver.Conn, quer
 	return found, rows.Err()
 }
 
-// scanCurve reads the single row of the lineChart query.
-func (r *RetentionQueryBuilder) scanCurve(ctx context.Context, conn driver.Conn, query string, params map[string]any, days int) (RetentionCurve, error) {
-	res := RetentionCurve{Days: make([]uint64, days), UuidDays: make([]uint64, days)}
-	dest := []any{&res.UsersCount, &res.UuidUsersCount}
-	for i := range res.Days {
-		dest = append(dest, &res.Days[i], &res.UuidDays[i])
+// pool adds up the rows of the first days of the range into the line chart. The
+// users of a first day only count for the days they could have come back on:
+// the ones inside the range that have started, as in fill.
+func (r *RetentionQueryBuilder) pool(startTimestamp, endTimestamp uint64, days int, found map[string]retentionRow) RetentionCurve {
+	res := RetentionCurve{
+		Days: make([]*uint64, days), UuidDays: make([]*uint64, days),
+		Eligible: make([]uint64, days), UuidEligible: make([]uint64, days),
 	}
-	err := conn.QueryRow(ctx, query, convertParams(params)...).Scan(dest...)
-	return res, err
+	now := r.nowMs()
+	add := func(total **uint64, eligible *uint64, returned, users uint64) {
+		if users == 0 {
+			return
+		}
+		if *total == nil {
+			*total = new(uint64)
+		}
+		**total += returned
+		*eligible += users
+	}
+	for ts := startTimestamp - startTimestamp%dayMs; ts < endTimestamp; ts += dayMs {
+		row, ok := found[time.UnixMilli(int64(ts)).UTC().Format(time.DateOnly)]
+		if !ok {
+			continue
+		}
+		res.UsersCount += row.users
+		res.UuidUsersCount += row.uuidUsers
+		for i := 0; i < days; i++ {
+			if day := ts + uint64(i+1)*dayMs; day >= endTimestamp || day > now {
+				break
+			}
+			add(&res.Days[i], &res.Eligible[i], row.days[i], row.users)
+			add(&res.UuidDays[i], &res.UuidEligible[i], row.uuidDays[i], row.uuidUsers)
+		}
+	}
+	return res
 }
 
 // fill returns one entry per date of the range: the dates without users are
@@ -230,19 +260,21 @@ func (r *RetentionQueryBuilder) buildQuery(p *Payload, s model.Series) (string, 
 
 	var q string
 	if p.ViewType == model.ViewTypeLineChart {
-		// retention relative to the first session day of each user (day 0), all
-		// the users pooled together whatever the date of that first session
+		// retention relative to the first session day of each user (day 0), a row
+		// per first day; pool puts the users together
 		q = fmt.Sprintf(`
 WITH %s,
      per_user AS (SELECT uid, is_uuid, min(day) AS first_day, groupArray(day) AS days
                   FROM user_days
                   GROUP BY uid, is_uuid)
-SELECT
+SELECT first_day,
        -- users identified by user_id / by user_uuid only (no user_id); this is day 0
        countIf(NOT is_uuid) AS users_count,
        countIf(is_uuid) AS uuid_users_count,
        %s
-FROM per_user;`, userDays, columns)
+FROM per_user
+GROUP BY first_day
+ORDER BY first_day;`, userDays, columns)
 	} else {
 		q = fmt.Sprintf(`
 WITH %s,
