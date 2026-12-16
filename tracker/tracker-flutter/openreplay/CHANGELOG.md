@@ -4,10 +4,12 @@
   this took several milliseconds every few seconds while the screen was
   changing, enough to drop a frame.
 - New `OROptions.captureWhileScrolling` (default `true`). Set it to `false`
-  to skip frame capture while a scroll view is scrolling, where each capture
-  costs an extra raster and GPU readback. The frame is captured once the
-  scroll has been still for 250 ms, so the replay jumps to where it stopped,
-  or every 3 s while a scroll keeps going.
+  to skip frame capture while a scroll view is scrolling. The frame is
+  captured once the scroll has been still for 250 ms, so the replay jumps to
+  where it stopped, or every 3 s while a scroll keeps going. Measured on an
+  iPhone Air at 120 Hz, a 24 s list scroll uploaded 0.19 MB of frames instead
+  of 1.80 MB, with the same frame times either way: on recent phones this
+  saves data, not jank. Low-end devices were not measured.
 
 ## 1.2.0
 

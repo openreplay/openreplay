@@ -102,6 +102,11 @@ class OROptions {
   /// scroll ended instead of showing it move. A scroll that keeps going is
   /// still captured every 3 seconds.
   ///
+  /// Measured on an iPhone Air at 120 Hz, a 24 s list scroll uploaded 0.19 MB
+  /// of frames instead of 1.80 MB, with the same frame times either way: on
+  /// recent phones this saves data, not jank. Low-end devices were not
+  /// measured.
+  ///
   /// The tracker sees scrolls through the notifications that bubble up to
   /// `OpenReplayWidget`: a scroll view under a
   /// `NotificationListener<ScrollNotification>` that returns `true` is
