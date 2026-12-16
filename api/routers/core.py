@@ -2,6 +2,7 @@ import logging
 from typing import Union, Optional
 
 from fastapi import Depends, Body, BackgroundTasks, HTTPException, status
+from starlette.responses import JSONResponse, Response
 
 import schemas
 from chalicelib.core import projects, reset_password, \
@@ -14,8 +15,11 @@ from chalicelib.core.log_tools import log_tools, datadog, newrelic, stackdriver,
     sentry, bugsnag, cloudwatch, sumologic, rollbar
 from chalicelib.core.sessions import sessions_assignments
 from chalicelib.core.sourcemaps import sourcemaps
+from chalicelib.utils import captcha, helper
 from or_dependencies import OR_context, OR_role
+from routers import core_dynamic
 from routers.base import get_routers
+from routers.subs import spot
 
 public_app, app, app_apikey = get_routers()
 
@@ -362,6 +366,44 @@ def get_all_assignments(projectId: int, context: schemas.CurrentContext = Depend
     }
 
 
+@app.get('/{projectId}/sessions/{sessionId}/assign', tags=["sessions"])
+def get_session_assignments(projectId: int, sessionId: int, context: schemas.CurrentContext = Depends(OR_context)):
+    data = sessions_assignments.get_by_session(project_id=projectId, session_id=sessionId,
+                                               tenant_id=context.tenant_id,
+                                               user_id=context.user_id)
+    if "errors" in data:
+        return data
+    return {
+        'data': data
+    }
+
+
+@app.get('/{projectId}/sessions/{sessionId}/assign/{issueId}', tags=["sessions", "issueTracking"])
+def get_session_assignment(projectId: int, sessionId: int, issueId: str,
+                           context: schemas.CurrentContext = Depends(OR_context)):
+    data = sessions_assignments.get(project_id=projectId, session_id=sessionId, assignment_id=issueId,
+                                    tenant_id=context.tenant_id, user_id=context.user_id)
+    if "errors" in data:
+        return data
+    return {
+        'data': data
+    }
+
+
+@app.post('/{projectId}/sessions/{sessionId}/assign/{issueId}/comment', tags=["sessions", "issueTracking"])
+def comment_assignment(projectId: int, sessionId: int, issueId: str,
+                       data: schemas.CommentAssignmentSchema = Body(...),
+                       context: schemas.CurrentContext = Depends(OR_context)):
+    data = sessions_assignments.comment(tenant_id=context.tenant_id, project_id=projectId,
+                                        session_id=sessionId, assignment_id=issueId,
+                                        user_id=context.user_id, message=data.message)
+    if "errors" in data.keys():
+        return data
+    return {
+        'data': data
+    }
+
+
 @app.post('/{projectId}/sessions/{sessionId}/assign/projects/{integrationProjectId}', tags=["assignment"])
 def create_issue_assignment(projectId: int, sessionId: int, integrationProjectId,
                             data: schemas.AssignmentSchema = Body(...),
@@ -377,6 +419,48 @@ def create_issue_assignment(projectId: int, sessionId: int, integrationProjectId
     return {
         'data': data
     }
+
+
+@public_app.post('/login', tags=["authentication"])
+def login_user(response: JSONResponse, data: schemas.UserLoginSchema = Body(...)):
+    if helper.allow_captcha() and not captcha.is_valid(data.g_recaptcha_response):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid captcha."
+        )
+
+    r = users.authenticate(email=data.email, password=data.password.get_secret_value())
+    if r is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="You've entered invalid Email or Password."
+        )
+    if "errors" in r:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=r["errors"][0]
+        )
+    r = core_dynamic.process_authentication_response(response=response, data=r)
+    return r
+
+
+@app.get('/logout', tags=["login"])
+def logout_user(response: Response, context: schemas.CurrentContext = Depends(OR_context)):
+    users.logout(user_id=context.user_id)
+    response.delete_cookie(key="refreshToken", path=core_dynamic.COOKIE_PATH)
+    response.delete_cookie(key="spotRefreshToken", path=spot.COOKIE_PATH)
+    return {"data": "success"}
+
+
+@app.post('/account/password', tags=["account"])
+def change_client_password(resqponse: JSONResponse, data: schemas.EditUserPasswordSchema = Body(...),
+                           context: schemas.CurrentContext = Depends(OR_context)):
+    r = users.change_password(email=context.email, old_password=data.old_password.get_secret_value(),
+                              new_password=data.new_password.get_secret_value(), tenant_id=context.tenant_id,
+                              user_id=context.user_id)
+    if "errors" not in r:
+        r = core_dynamic.process_authentication_response(response=resqponse, data=r)
+    return r
 
 
 @public_app.post('/password/reset-link', tags=["reset password"])
@@ -452,6 +536,47 @@ def get_slack_channels(context: schemas.CurrentContext = Depends(OR_context)):
 def get_slack_webhook(integrationId: int, context: schemas.CurrentContext = Depends(OR_context)):
     return {"data": webhook.redacted(Slack.get_integration(tenant_id=context.tenant_id,
                                                            integration_id=integrationId))}
+
+
+@app.post('/integrations/slack', tags=['integrations'], dependencies=[OR_role("owner", "admin")])
+@app.put('/integrations/slack', tags=['integrations'], dependencies=[OR_role("owner", "admin")])
+def add_slack_integration(data: schemas.AddCollaborationSchema,
+                          context: schemas.CurrentContext = Depends(OR_context)):
+    n = Slack.add(tenant_id=context.tenant_id, data=data)
+    if n is None:
+        return {
+            "errors": ["We couldn't send you a test message on your Slack channel. Please verify your webhook url."]
+        }
+    return {"data": webhook.redacted(n)}
+
+
+@app.post('/integrations/slack/{integrationId}', tags=['integrations'],
+          dependencies=[OR_role("owner", "admin")])
+def edit_slack_integration(integrationId: int, data: schemas.EditCollaborationSchema = Body(...),
+                           context: schemas.CurrentContext = Depends(OR_context)):
+    old = Slack.get_integration(tenant_id=context.tenant_id, integration_id=integrationId)
+    if not old:
+        return {"errors": ["Slack integration not found."]}
+    changes = {}
+    if data.name is not None:
+        changes["name"] = data.name
+    # an omitted or empty url keeps the stored one
+    url = data.url.unicode_string() if data.url is not None else None
+    if url is not None and url != old["endpoint"]:
+        try:
+            hello = Slack.say_hello(url)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        if not hello:
+            return {
+                "errors": [
+                    "We couldn't send you a test message on your Slack channel. Please verify your webhook url."]
+            }
+        changes["endpoint"] = url
+    if len(changes) == 0:
+        return {"data": webhook.redacted(old)}
+    return {"data": webhook.redacted(webhook.update(tenant_id=context.tenant_id, webhook_id=integrationId,
+                                                    changes=changes))}
 
 
 @app.delete('/integrations/slack/{integrationId}', tags=["integrations"], dependencies=[OR_role("owner", "admin")])
