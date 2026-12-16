@@ -46,10 +46,10 @@ def create_new_assignment(tenant_id, project_id, session_id, creator_id, assigne
     if issue is None or "id" not in issue:
         return {"errors": ["something went wrong while creating the issue"]}
     with pg_client.PostgresClient() as cur:
-        query = cur.mogrify("""\
-                INSERT INTO public.assigned_sessions(session_id, issue_id, created_by, provider,provider_data) 
-                VALUES (%(session_id)s, %(issue_id)s, %(creator_id)s, %(provider)s,%(provider_data)s);\
-            """,
+        query = cur.mogrify(""" \
+                            INSERT INTO public.assigned_sessions(session_id, issue_id, created_by, provider, provider_data)
+                            VALUES (%(session_id)s, %(issue_id)s, %(creator_id)s, %(provider)s, %(provider_data)s); \
+                            """,
                             {"session_id": session_id, "creator_id": creator_id,
                              "issue_id": issue["id"], "provider": integration.provider.lower(),
                              "provider_data": json.dumps({"integrationProjectId": integration_project_id})})
@@ -91,14 +91,15 @@ def get_by_session(tenant_id, user_id, project_id, session_id):
     available_integrations = integrations_manager.get_available_integrations(user_id=user_id)
     if not any(available_integrations.values()):
         return []
-    extra_query = ["session_id = %(session_id)s", "provider IN %(providers)s"]
+    extra_query = ["session_id = %(session_id)s", "provider IN %(providers)s", "project_id = %(project_id)s"]
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(f"""\
-                SELECT *
-                FROM public.assigned_sessions
+                SELECT assigned_sessions.*
+                FROM public.assigned_sessions INNER JOIN public.sessions USING (session_id)
                 WHERE {" AND ".join(extra_query)};""",
                             {"session_id": session_id,
-                             "providers": tuple([k for k in available_integrations if available_integrations[k]])})
+                             "providers": tuple([k for k in available_integrations if available_integrations[k]]),
+                             "project_id": project_id})
         cur.execute(
             query
         )
