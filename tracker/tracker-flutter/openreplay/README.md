@@ -7,7 +7,7 @@ navigation, logs, crashes, performance and network calls.
 
 ```yaml
 dependencies:
-  openreplay: ^1.2.0
+  openreplay: ^1.2.1
 ```
 
 Requires Flutter 3.41 or newer, and an OpenReplay backend of v1.26.0 or newer.
