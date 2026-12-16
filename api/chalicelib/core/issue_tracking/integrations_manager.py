@@ -14,7 +14,7 @@ def get_available_integrations(user_id):
                                  AND provider = 'github')) AS github,
                            EXISTS((SELECT 1
                                    FROM public.jira_cloud
-                                   WHERE user_id = %(user_id)s))       AS jira;""",
+                                   WHERE user_id = %(user_id)s)) AS jira;""",
                         {"user_id": user_id})
         )
         current_integrations = cur.fetchone()
