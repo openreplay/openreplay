@@ -11,8 +11,8 @@ from chalicelib.utils.TimeUTC import TimeUTC
 def __get_saved_data(project_id, session_id, issue_id, tool):
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(f"""\
-                    SELECT *
-                    FROM public.assigned_sessions
+                    SELECT assigned_sessions.*
+                    FROM public.assigned_sessions INNER JOIN public.sessions USING (session_id) 
                     WHERE  project_id = %(project_id)s
                         AND session_id = %(session_id)s
                         AND issue_id = %(issue_id)s
