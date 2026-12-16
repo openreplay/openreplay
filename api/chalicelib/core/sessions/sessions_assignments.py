@@ -13,12 +13,14 @@ def __get_saved_data(project_id, session_id, issue_id, tool):
         query = cur.mogrify(f"""\
                     SELECT *
                     FROM public.assigned_sessions
-                    WHERE  
-                        session_id = %(session_id)s
+                    WHERE  project_id = %(project_id)s
+                        AND session_id = %(session_id)s
                         AND issue_id = %(issue_id)s
-                        AND provider = %(provider)s;\
-    """,
-                            {"session_id": session_id, "issue_id": issue_id, "provider": tool.lower()})
+                        AND provider = %(provider)s;""",
+                            {"session_id": session_id,
+                             "issue_id": issue_id,
+                             "provider": tool.lower(),
+                             "project_id": project_id})
         cur.execute(
             query
         )
