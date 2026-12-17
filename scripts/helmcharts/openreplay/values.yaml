@@ -160,7 +160,7 @@ global:
   ORSecureAccess: true
   orTmpDir: "/openreplay/storage/nfs"
   audits:
-    enabled: true
+    enabled: false
 
 chalice:
   env:

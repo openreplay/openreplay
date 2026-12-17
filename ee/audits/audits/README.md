@@ -280,7 +280,7 @@ One engine, two ways to run it; only settings differ.
 | Files | none: the API serves the report JSON, the frontend draws it and exports the PDF | none |
 
 In EE the Helm chart sets everything: the worker runs only with an enterprise license and
-`global.audits.enabled` (default true), and the api chart sets `AUDITS_ENABLED`, `AUDITS_AI=false`
+`global.audits.enabled` (default false), and the api chart sets `AUDITS_ENABLED`, `AUDITS_AI=false`
 and `AUDITS_RUNNER=queue` on every EE install. The worker needs Postgres (UPDATE on `public.audits`;
 SELECT on `public.users`, `public.projects`, `public.saved_searches`, `public.tenants`,
 `public.roles`, `public.roles_projects`), ClickHouse
