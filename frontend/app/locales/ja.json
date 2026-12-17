@@ -1568,5 +1568,8 @@
   "A new code is on its way. The earlier one no longer works.": "新しいコードを送信しました。以前のコードは使用できません。",
   "Checking…": "確認中…",
   "New code available in {{wait}}": "{{wait}} 後に新しいコードを送信できます",
-  "Send a new code": "新しいコードを送信"
+  "Send a new code": "新しいコードを送信",
+  "User property": "ユーザープロパティ",
+  "Event property": "イベントプロパティ",
+  "Could not load properties": "プロパティを読み込めませんでした"
 }

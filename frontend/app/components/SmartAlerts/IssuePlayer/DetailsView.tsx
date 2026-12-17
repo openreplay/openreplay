@@ -30,7 +30,7 @@ export default function DetailsView({
       )}
       {tags && tags.length > 0 && (
         <section className="m-jrn__answer">
-          <h3>{t('Tags')}</h3>
+          <h3>{t('Scope')}</h3>
           <div className="m-jrn__tags">
             {tags.map((tag) => (
               <Chip key={tag} kind="tag">

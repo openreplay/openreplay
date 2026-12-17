@@ -139,7 +139,11 @@ export default class DashboardStore {
     d.ownerEmail ? d.ownerEmail === userStore.account.email : !d.isPublic;
 
   inScope = (d: Dashboard, scope: DashboardScope = 'all') =>
-    scope === 'all' ? true : scope === 'team' ? d.isPublic : this.isMine(d);
+    scope === 'all'
+      ? true
+      : scope === 'team'
+        ? d.isPublic && !this.isMine(d)
+        : this.isMine(d);
 
   get queriedList() {
     const filterRE = this.filter.query ? getRE(this.filter.query, 'i') : null;

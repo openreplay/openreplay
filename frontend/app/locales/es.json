@@ -3373,5 +3373,8 @@
   "A new code is on its way. The earlier one no longer works.": "Un nuevo código va en camino. El anterior ya no funciona.",
   "Checking…": "Comprobando…",
   "New code available in {{wait}}": "Nuevo código disponible en {{wait}}",
-  "Send a new code": "Enviar un código nuevo"
+  "Send a new code": "Enviar un código nuevo",
+  "User property": "Propiedad del usuario",
+  "Event property": "Propiedad del evento",
+  "Could not load properties": "No se pudieron cargar las propiedades"
 }

@@ -15,7 +15,7 @@ import { setRowsPerPage, useRowsPerPage } from '@/ui/layout/rows-per-page';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { useQuery } from '@tanstack/react-query';
 import withPermissions from 'HOCs/withPermissions';
-import { BookOpen } from 'lucide-react';
+import { Activity, BookOpen, Layers, UserRound } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,7 +28,17 @@ import { DM_DOCS, HiddenMark, compact } from '../shared';
 import PropertyPage from './PropertyPage';
 import { type DistinctProperty, fetchList } from './api';
 
-type View = 'users' | 'events';
+type Kind = 'users' | 'events';
+type View = 'all' | Kind;
+type Row = DistinctProperty & { kind: Kind };
+
+const KIND_ICON: Record<Kind, React.ReactNode> = {
+  users: <UserRound size={13} />,
+  events: <Activity size={13} />,
+};
+
+const asKind = (v: string | null): Kind | null =>
+  v === 'users' || v === 'events' ? v : null;
 
 const SHOW_HIDDEN_KEY = 'data-management-properties-show-hidden';
 const readShowHidden = () => {
@@ -39,16 +49,26 @@ const readShowHidden = () => {
   }
 };
 
-const volumeOf = (view: View, p: DistinctProperty) =>
-  (view === 'users' ? p.usersCount : p.count) ?? 0;
+const volumeOf = (p: Row) => (p.kind === 'users' ? p.usersCount : p.count) ?? 0;
+
+const SORTERS = {
+  name: (a: Row, b: Row) => a.name.localeCompare(b.name),
+  displayName: (a: Row, b: Row) => a.displayName.localeCompare(b.displayName),
+  count: (a: Row, b: Row) => volumeOf(a) - volumeOf(b),
+};
+
+const tagged = (kind: Kind, data?: { properties: DistinctProperty[] }): Row[] =>
+  (data?.properties ?? []).map((p) => ({ ...p, kind }));
 
 function ListPage() {
   const { t } = useTranslation();
   const history = useHistory();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const view: View = params.get('view') === 'events' ? 'events' : 'users';
+  const view: View = asKind(params.get('view')) ?? 'all';
   const picked = params.get('property');
+  const pickedKind =
+    asKind(params.get('kind')) ?? (view === 'all' ? null : view);
   const { projectsStore } = useStore();
   const siteId = projectsStore.activeSiteId;
   const [query, setQuery] = React.useState('');
@@ -62,19 +82,28 @@ function ListPage() {
       localStorage.setItem(SHOW_HIDDEN_KEY, String(v));
     } catch {}
   };
-  const {
-    data = { properties: [], total: 0 },
-    isPending,
-    refetch,
-  } = useQuery({
-    queryKey: ['props-list', siteId, view],
-    queryFn: () => fetchList(view),
+  const users = useQuery({
+    queryKey: ['props-list', siteId, 'users'],
+    queryFn: () => fetchList('users'),
   });
+  const events = useQuery({
+    queryKey: ['props-list', siteId, 'events'],
+    queryFn: () => fetchList('events'),
+  });
+  const sourcesFor = (kind: Kind | null) =>
+    kind === 'users' ? [users] : kind === 'events' ? [events] : [users, events];
+  const listSources = sourcesFor(view === 'all' ? null : view);
+  const isPending = listSources.some((q) => q.isPending);
+  const failed = listSources.filter((q) => q.isLoadingError);
+  const all = React.useMemo(
+    () => [...tagged('users', users.data), ...tagged('events', events.data)],
+    [users.data, events.data],
+  );
 
   const q = query.trim().toLowerCase();
-  const visible = React.useMemo(
+  const matched = React.useMemo(
     () =>
-      data.properties
+      all
         .filter((p) => showHidden || p.status === 'visible')
         .filter(
           (p) =>
@@ -84,20 +113,12 @@ function ListPage() {
             p.description.toLowerCase().includes(q),
         )
         .sort((a, b) => b.createdAt - a.createdAt),
-    [data.properties, showHidden, q],
+    [all, showHidden, q],
   );
-  const sorters = React.useMemo(
-    () => ({
-      name: (a: DistinctProperty, b: DistinctProperty) =>
-        a.name.localeCompare(b.name),
-      displayName: (a: DistinctProperty, b: DistinctProperty) =>
-        a.displayName.localeCompare(b.displayName),
-      count: (a: DistinctProperty, b: DistinctProperty) =>
-        volumeOf(view, a) - volumeOf(view, b),
-    }),
-    [view],
-  );
-  const { sort, onSort, sorted } = useLocalSort(visible, sorters);
+  const visible =
+    view === 'all' ? matched : matched.filter((p) => p.kind === view);
+  const countOf = (kind: Kind) => matched.filter((p) => p.kind === kind).length;
+  const { sort, onSort, sorted } = useLocalSort(visible, SORTERS);
   const rows = sorted.slice((page - 1) * pageSize, page * pageSize);
 
   const go = (next: Record<string, string | null>) => {
@@ -109,14 +130,16 @@ function ListPage() {
   };
 
   if (picked) {
-    const back = () => go({ property: null });
-    const prop = data.properties.find((p) => p.name === picked);
-    const backLabel =
-      view === 'users' ? t('User properties') : t('Event properties');
-    if (isPending || !prop)
+    const back = () => go({ property: null, kind: null });
+    const prop = all.find(
+      (p) => p.name === picked && (!pickedKind || p.kind === pickedKind),
+    );
+    const backLabel = t('Properties');
+    const propPending = sourcesFor(pickedKind).some((q) => q.isPending);
+    if (propPending || !prop)
       return (
         <PageCard back={{ label: backLabel, onClick: back }} title={picked}>
-          {isPending ? (
+          {propPending ? (
             <SkeletonRows rows={4} columns={[30, 70]} />
           ) : (
             <EmptyState
@@ -129,22 +152,36 @@ function ListPage() {
       );
     return (
       <PropertyPage
-        source={view}
+        source={prop.kind}
         property={prop}
         back={{ label: backLabel, onClick: back }}
-        refetchList={refetch}
+        refetchList={() =>
+          void (prop.kind === 'users' ? users : events).refetch()
+        }
       />
     );
   }
 
-  const columns: Column<DistinctProperty>[] = [
+  const columns: Column<Row>[] = [
     {
-      title: view === 'users' ? t('Property') : t('Name'),
+      title: view === 'events' ? t('Name') : t('Property'),
       key: 'name',
       width: '24%',
       sortable: true,
       render: (p) => (
         <span className="m-dmg__identity-cell">
+          {view === 'all' && (
+            <Tooltip
+              title={
+                p.kind === 'users' ? t('User property') : t('Event property')
+              }
+              delay={300}
+            >
+              <span className="inline-flex text-content-decorative">
+                {KIND_ICON[p.kind]}
+              </span>
+            </Tooltip>
+          )}
           <span className="m-truncate m-dmg__mono">{p.name}</span>
           {p.status === 'hidden' && <HiddenMark />}
         </span>
@@ -173,13 +210,18 @@ function ListPage() {
         ),
     },
     {
-      title: view === 'users' ? t('# Users') : t('30-day volume'),
+      title:
+        view === 'all'
+          ? t('Volume')
+          : view === 'users'
+            ? t('# Users')
+            : t('30-day volume'),
       key: 'count',
       width: '16%',
       align: 'right',
       sortable: true,
       render: (p) => (
-        <span className="m-dmg__mono">{compact.format(volumeOf(view, p))}</span>
+        <span className="m-dmg__mono">{compact.format(volumeOf(p))}</span>
       ),
     },
   ];
@@ -192,9 +234,11 @@ function ListPage() {
         <>
           <SearchField
             placeholder={
-              view === 'users'
-                ? t('Search user properties')
-                : t('Search event properties')
+              view === 'all'
+                ? t('Search properties')
+                : view === 'users'
+                  ? t('Search user properties')
+                  : t('Search event properties')
             }
             value={query}
             onChange={(v) => {
@@ -209,13 +253,29 @@ function ListPage() {
           <FilterStrip
             label={t('Which properties')}
             items={[
-              { key: 'users', label: t('User properties') },
-              { key: 'events', label: t('Event properties') },
+              {
+                key: 'all',
+                label: t('All'),
+                icon: <Layers size={13} />,
+                count: matched.length,
+              },
+              {
+                key: 'users',
+                label: t('User'),
+                icon: KIND_ICON.users,
+                count: countOf('users'),
+              },
+              {
+                key: 'events',
+                label: t('Event'),
+                icon: KIND_ICON.events,
+                count: countOf('events'),
+              },
             ]}
             selected={[view]}
             onSelect={(v) => {
               setPage(1);
-              go({ view: v, property: null });
+              go({ view: v === 'all' ? null : v, property: null, kind: null });
             }}
           />
           <div className="m-page__controls">
@@ -248,17 +308,30 @@ function ListPage() {
     >
       {isPending ? (
         <SkeletonRows rows={5} columns={[24, 20, 40, 16]} />
-      ) : data.properties.length === 0 ? (
+      ) : failed.length > 0 ? (
+        <EmptyState
+          title={t('Could not load properties')}
+          hint={t('Check your connection and try again.')}
+          action={
+            <Button
+              loading={failed.some((q) => q.isFetching)}
+              onClick={() => failed.forEach((q) => void q.refetch())}
+            >
+              {t('Try again')}
+            </Button>
+          }
+        />
+      ) : !all.some((p) => view === 'all' || p.kind === view) ? (
         <EmptyState
           art="properties"
           title={t('No properties yet')}
           hint={
-            view === 'users'
+            view === 'events'
               ? t(
-                  'What your code attaches to a person: plan, company, role, one key at a time. Send one and it is catalogued here.',
+                  'What an event carries with it: the page, the element, the value. The first events bring the first keys.',
                 )
               : t(
-                  'What an event carries with it: the page, the element, the value. The first events bring the first keys.',
+                  'What your code attaches to a person: plan, company, role, one key at a time. Send one and it is catalogued here.',
                 )
           }
         />
@@ -281,13 +354,13 @@ function ListPage() {
         />
       ) : (
         <>
-          <DataTable<DistinctProperty>
-            rowKey={(p) => p.name}
+          <DataTable<Row>
+            rowKey={(p) => `${p.kind}:${p.name}`}
             columns={columns}
             rows={rows}
             sort={sort}
             onSort={onSort}
-            onRowClick={(p) => go({ property: p.name })}
+            onRowClick={(p) => go({ property: p.name, kind: p.kind })}
             ariaLabel={t('Properties')}
           />
           <ListFooter

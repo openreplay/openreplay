@@ -30,7 +30,7 @@ export const issueMarkdown = (issue: Issue, url: string) =>
     issue.cat ? `- Category: ${issue.cat}` : null,
     `- Sessions affected: ${issue.impactedSessions}`,
     issue.journeyLabels.length
-      ? `- Tags: ${issue.journeyLabels.join(', ')}`
+      ? `- Scope: ${issue.journeyLabels.join(', ')}`
       : null,
     '',
     issue.problem ? `### The problem\n\n${issue.problem}\n` : null,

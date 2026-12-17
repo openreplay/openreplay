@@ -30,8 +30,11 @@ import { Tooltip } from '@/ui/overlays/tooltip';
 import { LAST_30_DAYS } from 'Types/app/period';
 import {
   Ban,
+  CircleCheck,
   Download,
+  Layers,
   Link2,
+  LoaderCircle,
   MoreHorizontal,
   Plus,
   Presentation,
@@ -384,9 +387,24 @@ function AuditsPage() {
   const statusStrip: FilterStripProps = {
     label: t('Filter by status'),
     items: [
-      { key: 'all', label: t('All'), count: tabCount('all') },
-      { key: 'running', label: t('Running'), count: tabCount('running') },
-      { key: 'ready', label: t('Ready'), count: tabCount('ready') },
+      {
+        key: 'all',
+        label: t('All'),
+        icon: <Layers size={13} />,
+        count: tabCount('all'),
+      },
+      {
+        key: 'running',
+        label: t('Running'),
+        icon: <LoaderCircle size={13} />,
+        count: tabCount('running'),
+      },
+      {
+        key: 'ready',
+        label: t('Ready'),
+        icon: <CircleCheck size={13} />,
+        count: tabCount('ready'),
+      },
     ],
     selected: [ui.tab],
     onSelect: (key) => ui.setTab(key as AuditTab),

@@ -3450,5 +3450,8 @@
   "A new code is on its way. The earlier one no longer works.": "Новый код уже в пути. Предыдущий больше не действует.",
   "Checking…": "Проверяем…",
   "New code available in {{wait}}": "Новый код можно запросить через {{wait}}",
-  "Send a new code": "Отправить новый код"
+  "Send a new code": "Отправить новый код",
+  "User property": "Свойство пользователя",
+  "Event property": "Свойство события",
+  "Could not load properties": "Не удалось загрузить свойства"
 }

@@ -3328,5 +3328,8 @@
   "A new code is on its way. The earlier one no longer works.": "A new code is on its way. The earlier one no longer works.",
   "Checking…": "Checking…",
   "New code available in {{wait}}": "New code available in {{wait}}",
-  "Send a new code": "Send a new code"
+  "Send a new code": "Send a new code",
+  "User property": "User property",
+  "Event property": "Event property",
+  "Could not load properties": "Could not load properties"
 }

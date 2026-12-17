@@ -3226,5 +3226,8 @@
   "A new code is on its way. The earlier one no longer works.": "新验证码正在发送中，之前的验证码已失效。",
   "Checking…": "正在验证…",
   "New code available in {{wait}}": "{{wait}} 后可获取新验证码",
-  "Send a new code": "发送新验证码"
+  "Send a new code": "发送新验证码",
+  "User property": "用户属性",
+  "Event property": "事件属性",
+  "Could not load properties": "无法加载属性"
 }

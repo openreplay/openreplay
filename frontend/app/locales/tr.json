@@ -1609,5 +1609,8 @@
   "A new code is on its way. The earlier one no longer works.": "Yeni bir kod yolda. Önceki kod artık çalışmıyor.",
   "Checking…": "Kontrol ediliyor…",
   "New code available in {{wait}}": "Yeni kod {{wait}} sonra alınabilir",
-  "Send a new code": "Yeni kod gönder"
+  "Send a new code": "Yeni kod gönder",
+  "User property": "Kullanıcı özelliği",
+  "Event property": "Olay özelliği",
+  "Could not load properties": "Özellikler yüklenemedi"
 }

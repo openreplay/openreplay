@@ -71,7 +71,7 @@ function IssueWriteUp({ issue, title }: { issue: Issue; title: string }) {
           )}
           {issue.journeyLabels.length > 0 && (
             <div className="m-wu__fact m-wu__fact--tags">
-              <dt>{t('Tags')}</dt>
+              <dt>{t('Scope')}</dt>
               <dd className="m-wu__tags">
                 {issue.journeyLabels.map((tag) => (
                   <Chip key={tag} kind="tag">

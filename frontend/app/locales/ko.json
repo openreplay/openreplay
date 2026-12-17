@@ -3226,5 +3226,8 @@
   "A new code is on its way. The earlier one no longer works.": "새 코드를 보내는 중입니다. 이전 코드는 더 이상 사용할 수 없습니다.",
   "Checking…": "확인 중…",
   "New code available in {{wait}}": "{{wait}} 후 새 코드를 받을 수 있습니다",
-  "Send a new code": "새 코드 보내기"
+  "Send a new code": "새 코드 보내기",
+  "User property": "사용자 속성",
+  "Event property": "이벤트 속성",
+  "Could not load properties": "속성을 불러올 수 없습니다"
 }
