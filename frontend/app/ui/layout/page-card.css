@@ -183,6 +183,7 @@
   gap: var(--m-space-4);
   flex: none;
   flex-wrap: wrap;
+  min-height: calc(var(--m-control-height-sm) + 2 * var(--m-space-3) + 1px);
   padding: var(--m-space-3) var(--m-space-5);
   background: var(--m-surface-default);
   border-bottom: 1px solid var(--m-border-subtle);
