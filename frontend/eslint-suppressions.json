@@ -347,11 +347,6 @@
       "count": 2
     }
   },
-  "app/components/shared/SessionItem/PlayLink/PlayLink.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "app/components/shared/SessionsDock/SessionsDock.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
