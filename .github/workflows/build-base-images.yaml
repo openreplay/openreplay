@@ -119,7 +119,7 @@ jobs:
             # Extract version based on the image
             case "$IMAGE_NAME" in
               kafka)
-                VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                VERSION=$(grep -oP "kafka-\K[0-9]+(?=\.)" "$DOCKERFILE" | head -1 || echo "4")
                 ;;
               minio)
                 # Fixed tag: v1.24/v1.25 charts pin minio:2025.
@@ -263,7 +263,7 @@ jobs:
             # Extract version based on the image
             case "$IMAGE_NAME" in
               kafka)
-                VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                VERSION=$(grep -oP "kafka-\K[0-9]+(?=\.)" "$DOCKERFILE" | head -1 || echo "4")
                 ;;
               minio)
                 # Fixed tag: v1.24/v1.25 charts pin minio:2025.

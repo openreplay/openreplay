@@ -54,6 +54,7 @@ tag_of() { # <image name>
   grep -oP '^version=\K.*' "$out"; rm -f "$out"
 }
 [[ $(tag_of minio) == 2025 ]] && ok "b4/minio tag 2025" || ko "b4/minio tag '$(tag_of minio)', want 2025"
+[[ $(tag_of kafka) == 4 ]] && ok "b4/kafka tag 4" || ko "b4/kafka tag '$(tag_of kafka)', want 4"
 
 if out=$(docker run --rm -v "$root:/repo" -w /repo rhysd/actionlint:latest \
   -no-color -shellcheck= .github/workflows/build-base-images.yaml 2>&1); then
