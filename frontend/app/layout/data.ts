@@ -110,6 +110,7 @@ export const preferences: (t: TFunction) => Category[] = (t) => [
         label: t('Billing'),
         key: PREFERENCES_MENU.BILLING,
         hidden: menuHidden.billing,
+        isAdmin: true,
       },
       {
         label: t('Exported Videos'),
