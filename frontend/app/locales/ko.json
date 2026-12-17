@@ -3218,5 +3218,7 @@
   "{{n}} features here": "여기에 기능 {{n}}개",
   "Reset zoom": "확대/축소 초기화",
   "Day {{n}}": "{{n}}일차",
-  "Leave empty to keep the current URL": "현재 URL을 유지하려면 비워 두세요"
+  "Leave empty to keep the current URL": "현재 URL을 유지하려면 비워 두세요",
+  "User property": "사용자 속성",
+  "Event property": "이벤트 속성"
 }

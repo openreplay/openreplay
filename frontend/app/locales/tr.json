@@ -1601,5 +1601,7 @@
   "Show every type": "Tüm türleri göster",
   "{{n}} features here": "Burada {{n}} özellik",
   "Reset zoom": "Yakınlaştırmayı sıfırla",
-  "Day {{n}}": "{{n}}. gün"
+  "Day {{n}}": "{{n}}. gün",
+  "User property": "Kullanıcı özelliği",
+  "Event property": "Olay özelliği"
 }

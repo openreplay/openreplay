@@ -3442,5 +3442,7 @@
   "{{n}} features here": "Функцій тут: {{n}}",
   "Reset zoom": "Скинути масштаб",
   "Day {{n}}": "День {{n}}",
-  "Leave empty to keep the current URL": "Залиште порожнім, щоб зберегти поточну URL-адресу"
+  "Leave empty to keep the current URL": "Залиште порожнім, щоб зберегти поточну URL-адресу",
+  "User property": "Властивість користувача",
+  "Event property": "Властивість події"
 }
