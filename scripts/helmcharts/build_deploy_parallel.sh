@@ -30,5 +30,13 @@ echo $DOCKER_REPO
     tmux split-window "cd ../../sourcemapreader && DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=$ARCH IMAGE_TAG=$IMAGE_TAG DOCKER_REPO=$DOCKER_REPO PUSH_IMAGE=0 bash build.sh $@; read"
     tmux split-window "cd ../../api && DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=$ARCH IMAGE_TAG=$IMAGE_TAG DOCKER_REPO=$DOCKER_REPO PUSH_IMAGE=0 bash build.sh $@; read"
     tmux select-layout tiled
+    # One image for FOSS and EE: the chart tag has no -ee suffix
+    tmux split-window "cd ../../otel-collector && DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=$ARCH IMAGE_TAG=${IMAGE_TAG%-ee} DOCKER_REPO=$DOCKER_REPO PUSH_IMAGE=0 bash build.sh; read"
+    tmux select-layout tiled
+    # EE only
+    if [[ $1 == ee ]]; then
+        tmux split-window "cd ../../ee/audits && DOCKER_RUNTIME="depot" DOCKER_BUILD_ARGS="--push" ARCH=$ARCH IMAGE_TAG=$IMAGE_TAG DOCKER_REPO=$DOCKER_REPO PUSH_IMAGE=0 bash build.sh $@; read"
+        tmux select-layout tiled
+    fi
 
 }
