@@ -7,6 +7,7 @@
 #   s1 no hashicorp/vault* or amazon/aws-cli image (vault is removed)
 #   s2 no bitnamilegacy/* image (frozen upstream, no fixes)
 #   s3 every generic image has an explicit tag, not :latest
+#   s4 clickhouse client, server and subchart default use one tag
 # Scan check (needs trivy, network):
 #   v1 no CRITICAL vulnerability that has a fix
 #
@@ -45,6 +46,15 @@ bad=$(grep '^\(docker.io/\)\?bitnamilegacy/' $tmp/images.txt)
 [[ -z $bad ]] && ok "s2 no bitnamilegacy images" || ko "s2 bitnamilegacy: $(echo $bad)"
 bad=$(grep -vE ':[^/]+$' $tmp/images.txt; grep -E ':latest$' $tmp/images.txt)
 [[ -z $bad ]] && ok "s3 all tags pinned" || ko "s3 unpinned: $(echo $bad)"
+# s4: the migration client, the server and the subchart default use one
+# clickhouse version
+ch=$( {
+  grep -E 'clickhouse/clickhouse-server:' $tmp/images.txt
+  helm template ch $charts/databases/charts/clickhouse 2>/dev/null |
+    grep -oE 'clickhouse/clickhouse-server:[^"'\'' ]+'
+} | sed -E 's/.*://' | sort -u)
+[[ $(wc -l <<<"$ch") == 1 ]] && ok "s4 one clickhouse tag ($ch)" ||
+  ko "s4 clickhouse tags differ: $(echo $ch)"
 
 if [[ ${1:-} != --static ]]; then
   src=${TRIVY_IMAGE_SRC:-remote}
