@@ -22,7 +22,15 @@ import { PopoverPanel } from '@/ui/overlays/popover';
 import { useToast } from '@/ui/overlays/toast';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import withPageTitle from 'HOCs/withPageTitle';
-import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Gauge,
+  Globe,
+  LayoutGrid,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -260,13 +268,29 @@ function MetricsView({ siteId }: { siteId: string }) {
               <FilterStrip
                 label={t('Filter by type')}
                 items={[
-                  { key: 'all', label: t('All types') },
-                  ...[TIMESERIES, HEATMAP, FUNNEL, USER_PATH].map((key) => ({
-                    key,
-                    label: typeNames[key],
-                  })),
-                  { key: CATEGORIES.monitors, label: t('Monitors') },
-                  { key: CATEGORIES.web_analytics, label: t('Web Analytics') },
+                  {
+                    key: 'all',
+                    label: t('All'),
+                    icon: <LayoutGrid size={13} />,
+                  },
+                  ...[TIMESERIES, HEATMAP, FUNNEL, USER_PATH].map((key) => {
+                    const Icon = cardIcon(key);
+                    return {
+                      key,
+                      label: typeNames[key],
+                      icon: <Icon size={13} />,
+                    };
+                  }),
+                  {
+                    key: CATEGORIES.monitors,
+                    label: t('Monitors'),
+                    icon: <Gauge size={13} />,
+                  },
+                  {
+                    key: CATEGORIES.web_analytics,
+                    label: t('Web Analytics'),
+                    icon: <Globe size={13} />,
+                  },
                 ]}
                 selected={[type]}
                 onSelect={(key) => setFilter({ type: key })}

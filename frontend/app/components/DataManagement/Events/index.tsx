@@ -6,6 +6,7 @@ import { type Column, DataTable } from '@/ui/data/table';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { FilterStrip } from '@/ui/filters/FilterStrip';
+import { CaptureIcon } from '@/ui/icons/CaptureIcon';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { ListFooter } from '@/ui/layout/ListFooter';
 import { PageCard } from '@/ui/layout/PageCard';
@@ -13,7 +14,7 @@ import { setRowsPerPage, useRowsPerPage } from '@/ui/layout/rows-per-page';
 import { Tooltip } from '@/ui/overlays/tooltip';
 import { useQuery } from '@tanstack/react-query';
 import withPermissions from 'HOCs/withPermissions';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Layers } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -213,13 +214,24 @@ function EventsListPage() {
           <FilterStrip
             label={t('Filter by kind')}
             items={[
-              { key: 'all', label: t('All events'), count: counts.all },
+              {
+                key: 'all',
+                label: t('All'),
+                icon: <Layers size={13} />,
+                count: counts.all,
+              },
               {
                 key: 'autocaptured',
                 label: t('Autocaptured'),
+                icon: <CaptureIcon kind="auto" />,
                 count: counts.autocaptured,
               },
-              { key: 'my_events', label: t('Custom'), count: counts.my_events },
+              {
+                key: 'my_events',
+                label: t('Custom'),
+                icon: <CaptureIcon kind="custom" />,
+                count: counts.my_events,
+              },
             ]}
             selected={[filter]}
             onSelect={pick}

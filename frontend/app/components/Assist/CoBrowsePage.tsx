@@ -16,6 +16,7 @@ import { type Column, DataTable } from '@/ui/data/table';
 import { EmptyState } from '@/ui/feedback/EmptyState';
 import { SkeletonRows } from '@/ui/feedback/SkeletonRows';
 import { FilterStrip } from '@/ui/filters/FilterStrip';
+import { OWNER_ICON } from '@/ui/filters/owner-icons';
 import { DateRange } from '@/ui/inputs/DateRange';
 import { SearchField } from '@/ui/inputs/SearchField';
 import { LargerScreenOnly } from '@/ui/layout/LargerScreenOnly';
@@ -546,12 +547,14 @@ export const RecordingsSection = observer(() => {
             items={[
               {
                 key: 'all',
-                label: t('All recordings'),
+                label: t('All'),
+                icon: OWNER_ICON.all,
                 count: recordingsStore.counts?.all,
               },
               {
                 key: 'mine',
-                label: t('My recordings'),
+                label: t('Mine'),
+                icon: OWNER_ICON.mine,
                 count: recordingsStore.counts?.mine,
               },
             ]}

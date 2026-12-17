@@ -78,7 +78,11 @@ function SegmentsListPage() {
   const isMine = (s: Segment) =>
     issuesStore.segmentById(s.id)?.mine ?? s.userId === accountId;
   const ownedBy = (s: Segment, who: Owner) =>
-    who === 'all' ? true : who === 'mine' ? isMine(s) : s.isPublic;
+    who === 'all'
+      ? true
+      : who === 'mine'
+        ? isMine(s)
+        : s.isPublic && !isMine(s);
 
   const shown = React.useMemo(() => {
     const q = query.trim().toLowerCase();
