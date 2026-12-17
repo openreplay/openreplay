@@ -1603,5 +1603,6 @@
   "Reset zoom": "Yakınlaştırmayı sıfırla",
   "Day {{n}}": "{{n}}. gün",
   "User property": "Kullanıcı özelliği",
-  "Event property": "Olay özelliği"
+  "Event property": "Olay özelliği",
+  "Could not load properties": "Özellikler yüklenemedi"
 }

@@ -1562,5 +1562,6 @@
   "Reset zoom": "ズームをリセット",
   "Day {{n}}": "{{n}}日目",
   "User property": "ユーザープロパティ",
-  "Event property": "イベントプロパティ"
+  "Event property": "イベントプロパティ",
+  "Could not load properties": "プロパティを読み込めませんでした"
 }

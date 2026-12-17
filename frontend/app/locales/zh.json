@@ -3220,5 +3220,6 @@
   "Day {{n}}": "第 {{n}} 天",
   "Leave empty to keep the current URL": "留空以保留当前 URL",
   "User property": "用户属性",
-  "Event property": "事件属性"
+  "Event property": "事件属性",
+  "Could not load properties": "无法加载属性"
 }

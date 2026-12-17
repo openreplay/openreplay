@@ -3367,5 +3367,6 @@
   "Day {{n}}": "Jour {{n}}",
   "Leave empty to keep the current URL": "Laissez vide pour conserver l’URL actuelle",
   "User property": "Propriété utilisateur",
-  "Event property": "Propriété de l'événement"
+  "Event property": "Propriété de l'événement",
+  "Could not load properties": "Impossible de charger les propriétés"
 }

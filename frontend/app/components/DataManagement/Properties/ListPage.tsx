@@ -91,6 +91,9 @@ function ListPage() {
     queryFn: () => fetchList('events'),
   });
   const isPending = users.isPending || events.isPending;
+  const failed = (
+    view === 'all' ? [users, events] : [view === 'users' ? users : events]
+  ).filter((q) => q.isLoadingError);
   const all = React.useMemo(
     () => [...tagged('users', users.data), ...tagged('events', events.data)],
     [users.data, events.data],
@@ -303,6 +306,19 @@ function ListPage() {
     >
       {isPending ? (
         <SkeletonRows rows={5} columns={[24, 20, 40, 16]} />
+      ) : failed.length > 0 ? (
+        <EmptyState
+          title={t('Could not load properties')}
+          hint={t('Check your connection and try again.')}
+          action={
+            <Button
+              loading={failed.some((q) => q.isFetching)}
+              onClick={() => failed.forEach((q) => void q.refetch())}
+            >
+              {t('Try again')}
+            </Button>
+          }
+        />
       ) : !all.some((p) => view === 'all' || p.kind === view) ? (
         <EmptyState
           art="properties"

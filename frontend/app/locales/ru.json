@@ -3444,5 +3444,6 @@
   "Day {{n}}": "День {{n}}",
   "Leave empty to keep the current URL": "Оставьте пустым, чтобы сохранить текущий URL",
   "User property": "Свойство пользователя",
-  "Event property": "Свойство события"
+  "Event property": "Свойство события",
+  "Could not load properties": "Не удалось загрузить свойства"
 }

@@ -3444,5 +3444,6 @@
   "Day {{n}}": "День {{n}}",
   "Leave empty to keep the current URL": "Залиште порожнім, щоб зберегти поточну URL-адресу",
   "User property": "Властивість користувача",
-  "Event property": "Властивість події"
+  "Event property": "Властивість події",
+  "Could not load properties": "Не вдалося завантажити властивості"
 }
