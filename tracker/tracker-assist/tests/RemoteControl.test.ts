@@ -273,4 +273,80 @@ describe('RemoteControl', () => {
     remoteControl.input(id, value)
     expect(element.innerText).toBe(value)
   })
+
+  describe('typing into a field the agent sees masked', () => {
+    const id = 'agent1'
+    let field: HTMLInputElement
+
+    const focus = (el: HTMLElement) => remoteControl.focus(id, el)
+    const type = (shown: string) => {
+      remoteControl.input(id, shown)
+      return field.value
+    }
+
+    beforeEach(() => {
+      remoteControl.agentID = id
+      remoteControl.status = RCStatus.Enabled
+      remoteControl.mouse = {}
+      field = document.createElement('input')
+      field.value = 'secret12'
+      focus(field)
+    })
+
+    test('keeps the characters behind the stars', () => {
+      expect(type('********x')).toBe('secret12x')
+      expect(type('********xy')).toBe('secret12xy')
+      expect(type('********x')).toBe('secret12x')
+      expect(type('*******x')).toBe('secret1x')
+    })
+
+    test('an edit between the stars lands at the same place', () => {
+      expect(type('**Z******')).toBe('seZcret12')
+    })
+
+    test('replacing everything replaces the value', () => {
+      expect(type('z')).toBe('z')
+      expect(type('zz')).toBe('zz')
+      expect(type('')).toBe('')
+    })
+
+    test('a hidden field (shown empty) gets what the agent typed', () => {
+      expect(type('a')).toBe('a')
+      expect(type('ab')).toBe('ab')
+    })
+
+    test('a plain field gets the agent text as is', () => {
+      field.value = 'hello'
+      expect(type('hello!')).toBe('hello!')
+      expect(type('help')).toBe('help')
+    })
+
+    test('fewer stars than characters (randomizeMaskLength)', () => {
+      remoteControl = new RemoteControl(options, onGrand, onRelease, onBusy, () => null, (v: string) =>
+        Math.max(0, v.length - 2),
+      )
+      remoteControl.agentID = id
+      remoteControl.status = RCStatus.Enabled
+      remoteControl.mouse = {}
+      focus(field)
+
+      expect(type('******x')).toBe('secret12x')
+      expect(type('******')).toBe('secret12')
+      expect(type('*****')).toBe('secret1')
+      expect(type('Z*****')).toBe('Zsecret1')
+    })
+
+    test('the page changing the value starts from its new value', () => {
+      expect(type('********x')).toBe('secret12x')
+      field.value = 'SECRET12X'
+      expect(type('********xy')).toBe('SECRET12xy')
+    })
+
+    test('coming back to a field starts from what the agent sees then', () => {
+      expect(type('********x')).toBe('secret12x')
+      focus(document.createElement('input'))
+      focus(field)
+      expect(type('*********!')).toBe('secret12x!')
+    })
+  })
 })

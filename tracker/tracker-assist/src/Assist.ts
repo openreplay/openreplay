@@ -857,6 +857,10 @@ export default class Assist {
           update: "rc",
           rcActive: activeId,
         }),
+      // trackers before 20.0 have no inputMask
+      (value) =>
+        (app.sanitizer as { inputMask?: (v: string) => number }).inputMask?.(value) ??
+        value.length,
     );
 
     const onAcceptRecording = () => {

@@ -26,6 +26,47 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
   }
 }
 
+type TextField = HTMLInputElement | HTMLTextAreaElement
+
+/** `removed` characters of `shown` from `start` became `inserted`; `tail` stayed at the end */
+function diff(shown: string, next: string) {
+  const max = Math.min(shown.length, next.length)
+  let start = 0
+  while (start < max && shown[start] === next[start]) start++
+  let tail = 0
+  while (tail < max - start && shown[shown.length - 1 - tail] === next[next.length - 1 - tail]) tail++
+  return { start, removed: shown.length - start - tail, inserted: next.slice(start, next.length - tail), tail }
+}
+
+/** Replays the agent's change from `shown` to `next` on `value`, the text `shown` stands for. */
+function applyEdit(value: string, shown: string, next: string): string {
+  const { start, removed, inserted, tail } = diff(shown, next)
+  // a mask can have fewer stars than characters (randomizeMaskLength): an edit at the end stays there
+  const from = tail === 0 ? Math.max(0, value.length - removed) : start
+  return value.slice(0, from) + inserted + value.slice(from + removed)
+}
+
+/**
+ * What the agent's copy of the field showed: the value, its stars when masked, or nothing when
+ * hidden (the agent's text then replaces the value). The agent's text is a small edit of it.
+ */
+function guessView(value: string, next: string, stars: number) {
+  const views = [
+    { shown: value, value },
+    { shown: '', value: '' },
+    { shown: '*'.repeat(stars), value },
+  ]
+  let best = views[0]
+  let bestSize = Infinity
+  for (const view of views) {
+    const { removed, inserted } = diff(view.shown, next)
+    if (removed + inserted.length < bestSize) {
+      best = view
+      bestSize = removed + inserted.length
+    }
+  }
+  return best
+}
 
 export default class RemoteControl {
   private mouse: Mouse | null = null
@@ -38,6 +79,8 @@ export default class RemoteControl {
     private readonly onRelease: (id?: string | null, isDenied?: boolean) => void,
     private readonly onBusy: (id?: string) => void,
     private readonly updateState: (activeId?: string) => void,
+    /** stars a masked value of this text shows */
+    private readonly maskLength: (value: string) => number = (value) => value.length,
   ) {}
 
   reconnect(ids: string[]) {
@@ -138,13 +181,19 @@ export default class RemoteControl {
     return this.mouse!.move(xy)
   }
   private focused: HTMLElement | SVGElement | null = null
+  /** the agent's last view of the focused field, and the value it stands for */
+  private view: { shown: string, value: string } | null = null
+  private setFocused(el: HTMLElement | SVGElement | null) {
+    if (el !== this.focused) this.view = null
+    this.focused = el
+  }
   click = (id, xy) => {
     if (!this.isAuthorized(id)) return
-    this.focused = this.mouse!.click(xy)
+    this.setFocused(this.mouse!.click(xy))
   }
   focus = (id, el: HTMLElement) => {
     if (!this.isAuthorized(id)) return
-    this.focused = el
+    this.setFocused(el)
   }
   startDrag = (id, xy) => {
     if (!this.isAuthorized(id)) return
@@ -164,7 +213,8 @@ export default class RemoteControl {
       || this.focused instanceof HTMLInputElement
       || this.focused.tagName === 'INPUT'
       || this.focused.tagName === 'TEXTAREA') {
-      setNativeValue(this.focused as HTMLInputElement | HTMLTextAreaElement, value)
+      const el = this.focused as TextField
+      setNativeValue(el, this.typedValue(el, value))
       const ev = new Event('input', { bubbles: true, composed: true })
       this.focused.dispatchEvent(ev)
       // @ts-ignore
@@ -172,6 +222,16 @@ export default class RemoteControl {
       // @ts-ignore
       this.focused.innerText = value
     }
+  }
+  /** the agent sends its copy's text, which is stars or nothing for a masked field */
+  private typedValue(el: TextField, next: string): string {
+    let view = this.view
+    if (!view || view.value !== el.value) {
+      view = guessView(el.value, next, this.maskLength(el.value))
+    }
+    const value = applyEdit(view.value, view.shown, next)
+    this.view = { shown: next, value }
+    return value
   }
   // Native <select> can't be opened through the agent's mouse (the picker is
   // a browser-native popup), so the agent opens it on the mirrored DOM and we
