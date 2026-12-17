@@ -51,7 +51,7 @@ const Signup: React.FC = () => {
     if (!authDetails) return;
     if (authDetails) {
       if (authDetails.tenants) {
-        navigate(LOGIN_ROUTE);
+        navigate(LOGIN_ROUTE, { replace: true });
       } else {
         void getHealth();
       }
