@@ -1601,5 +1601,13 @@
   "Show every type": "Tüm türleri göster",
   "{{n}} features here": "Burada {{n}} özellik",
   "Reset zoom": "Yakınlaştırmayı sıfırla",
-  "Day {{n}}": "{{n}}. gün"
+  "Day {{n}}": "{{n}}. gün",
+  "We sent a 6-digit code to": "6 haneli bir kod gönderdik:",
+  "Code": "Kod",
+  "That code has expired. Send a new one.": "Bu kodun süresi doldu. Yeni bir kod gönderin.",
+  "That code is not right. Check the email and try again.": "Bu kod doğru değil. E-postayı kontrol edip tekrar deneyin.",
+  "A new code is on its way. The earlier one no longer works.": "Yeni bir kod yolda. Önceki kod artık çalışmıyor.",
+  "Checking…": "Kontrol ediliyor…",
+  "New code available in {{wait}}": "Yeni kod {{wait}} sonra alınabilir",
+  "Send a new code": "Yeni kod gönder"
 }

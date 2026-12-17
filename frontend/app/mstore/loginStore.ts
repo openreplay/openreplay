@@ -1,10 +1,42 @@
 import { loginService } from '@/services';
 import { toast } from '@/ui/overlays/toast';
-import { makeAutoObservable } from 'mobx';
+import { makeAutoObservable, runInAction } from 'mobx';
 
 import { handleSpotJWT, isTokenExpired } from 'App/utils';
+import { hasSignInCode } from 'App/utils/split-utils';
 
 const spotTokenKey = '___$or_spotToken$___';
+
+/** `/login` answers this when the password needs a code by email. */
+interface CodeChallengeResponse {
+  verificationRequired: true;
+  challengeId: string;
+  expiresIn?: number;
+  resendAfter?: number;
+}
+
+export interface CodeChallenge {
+  id: string;
+  email: string;
+  sentAt: number;
+  /** seconds the code lives */
+  expiresIn: number;
+  /** seconds before a new code can be asked for */
+  resendAfter: number;
+  /** codes sent since the password was accepted */
+  sends: number;
+}
+
+export type CodeError =
+  { kind: 'wrong' } | { kind: 'expired' } | { kind: 'other'; message: string };
+
+/** Ends the code step: the message goes back to the sign-in form. */
+export type CodeRestart = { restart: string };
+
+const isCodeChallenge = (data: any): data is CodeChallengeResponse =>
+  hasSignInCode && data?.verificationRequired === true && !!data.challengeId;
+
+const BAD_CODE = 'Invalid or expired code.';
 
 class LoginStore {
   email = '';
@@ -16,6 +48,10 @@ class LoginStore {
   spotJWT?: string;
 
   loading = false;
+
+  challenge: CodeChallenge | null = null;
+
+  codeError: CodeError | null = null;
 
   constructor() {
     makeAutoObservable(this);
@@ -49,6 +85,7 @@ class LoginStore {
     this.spotJwtPending = pending;
   };
 
+  /** Resolves empty when the password was right but a code went by email. */
   generateJWT = async () => {
     if (this.spotJwtPending) {
       return;
@@ -62,6 +99,10 @@ class LoginStore {
         captchaResponse: this.captchaResponse,
       });
 
+      if (isCodeChallenge(resp.data)) {
+        this.startChallenge(resp.data);
+        return;
+      }
       this.setSpotJWT(resp.spotJwt);
       return resp;
     } catch (e: any) {
@@ -70,6 +111,86 @@ class LoginStore {
     } finally {
       this.setSpotJwtPending(false);
       this.loading = false;
+    }
+  };
+
+  startChallenge = (data: CodeChallengeResponse) => {
+    this.challenge = {
+      id: data.challengeId,
+      email: this.email,
+      sentAt: Date.now(),
+      expiresIn: data.expiresIn ?? 600,
+      resendAfter: data.resendAfter ?? 60,
+      sends: 1,
+    };
+    this.codeError = null;
+    this.password = '';
+  };
+
+  clearChallenge = () => {
+    this.challenge = null;
+    this.codeError = null;
+  };
+
+  /** A 401 other than a bad code, or any "sign in again", ends the attempt. */
+  private failCode = (e: any): CodeRestart | undefined => {
+    const message: string = e?.message || 'An unexpected error occurred.';
+    const status = e?.cause?.status;
+    this.loading = false;
+    if (message === BAD_CODE && this.challenge) {
+      const expiresAt = this.challenge.sentAt + this.challenge.expiresIn * 1000;
+      this.codeError = { kind: Date.now() > expiresAt ? 'expired' : 'wrong' };
+      return;
+    }
+    if (status === 401 || /sign in again/i.test(message)) {
+      return { restart: message };
+    }
+    this.codeError = { kind: 'other', message };
+  };
+
+  /** Resolves with the usual login response; a refusal lands in `codeError`. */
+  verifyCode = async (
+    code: string,
+  ): Promise<{ login: any } | CodeRestart | undefined> => {
+    if (!this.challenge || this.loading) return;
+    this.loading = true;
+    this.codeError = null;
+    try {
+      const resp = await loginService.verifyCode({
+        challengeId: this.challenge.id,
+        code,
+      });
+      runInAction(() => {
+        if (resp.spotJwt) this.setSpotJWT(resp.spotJwt);
+        this.clearChallenge();
+        this.loading = false;
+      });
+      return { login: resp };
+    } catch (e: any) {
+      return runInAction(() => this.failCode(e));
+    }
+  };
+
+  resendCode = async (): Promise<CodeRestart | undefined> => {
+    if (!this.challenge || this.loading) return;
+    this.loading = true;
+    this.codeError = null;
+    try {
+      const { data } = await loginService.resendCode(this.challenge.id);
+      runInAction(() => {
+        if (this.challenge) {
+          this.challenge = {
+            ...this.challenge,
+            sentAt: Date.now(),
+            expiresIn: data?.expiresIn ?? this.challenge.expiresIn,
+            resendAfter: data?.resendAfter ?? this.challenge.resendAfter,
+            sends: this.challenge.sends + 1,
+          };
+        }
+        this.loading = false;
+      });
+    } catch (e: any) {
+      return runInAction(() => this.failCode(e));
     }
   };
 

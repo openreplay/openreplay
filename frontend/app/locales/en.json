@@ -3320,5 +3320,13 @@
   "Show every type": "Show every type",
   "{{n}} features here": "{{n}} features here",
   "Reset zoom": "Reset zoom",
-  "Leave empty to keep the current URL": "Leave empty to keep the current URL"
+  "Leave empty to keep the current URL": "Leave empty to keep the current URL",
+  "We sent a 6-digit code to": "We sent a 6-digit code to",
+  "Code": "Code",
+  "That code has expired. Send a new one.": "That code has expired. Send a new one.",
+  "That code is not right. Check the email and try again.": "That code is not right. Check the email and try again.",
+  "A new code is on its way. The earlier one no longer works.": "A new code is on its way. The earlier one no longer works.",
+  "Checking…": "Checking…",
+  "New code available in {{wait}}": "New code available in {{wait}}",
+  "Send a new code": "Send a new code"
 }

@@ -3442,5 +3442,13 @@
   "{{n}} features here": "Функцій тут: {{n}}",
   "Reset zoom": "Скинути масштаб",
   "Day {{n}}": "День {{n}}",
-  "Leave empty to keep the current URL": "Залиште порожнім, щоб зберегти поточну URL-адресу"
+  "Leave empty to keep the current URL": "Залиште порожнім, щоб зберегти поточну URL-адресу",
+  "We sent a 6-digit code to": "Ми надіслали 6-значний код на",
+  "Code": "Код",
+  "That code has expired. Send a new one.": "Термін дії коду минув. Надішліть новий.",
+  "That code is not right. Check the email and try again.": "Неправильний код. Перевірте лист і спробуйте ще раз.",
+  "A new code is on its way. The earlier one no longer works.": "Новий код уже в дорозі. Попередній більше не діє.",
+  "Checking…": "Перевіряємо…",
+  "New code available in {{wait}}": "Новий код можна запросити через {{wait}}",
+  "Send a new code": "Надіслати новий код"
 }
