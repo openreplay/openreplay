@@ -77,7 +77,14 @@ def search_records(project_id: int, data: schemas.AssistRecordSearchPayloadSchem
         params["query"] = helper.values_for_operator(value=data.query,
                                                      op=schemas.SearchEventOperator.CONTAINS)
     # the author filter applies to the page only: both counts cover the same window and search
-    scope = "WHERE base.user_id=%(user_id)s" if data.user_id is not None else ""
+    if data.scope == "mine":
+        scope = "WHERE base.user_id=%(current_user)s"
+    elif data.scope == "team":
+        scope = "WHERE base.user_id IS DISTINCT FROM %(current_user)s"
+    elif data.user_id is not None:
+        scope = "WHERE base.user_id=%(user_id)s"
+    else:
+        scope = ""
     with pg_client.PostgresClient() as cur:
         query = cur.mogrify(f"""WITH base AS (SELECT assist_records.record_id, assist_records.user_id,
                                                      assist_records.session_id, assist_records.created_at,

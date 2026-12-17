@@ -323,6 +323,8 @@ func (e *handlersImpl) getSpots(w http.ResponseWriter, r *http.Request) {
 	switch req.FilterBy {
 	case "own":
 		opts.UserID = user.ID
+	case "shared":
+		opts.ExcludeUserID = user.ID
 	default:
 		opts.TenantID = user.TenantID
 	}

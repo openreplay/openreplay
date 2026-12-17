@@ -97,5 +97,6 @@ class AssistRecordSavePayloadSchema(AssistRecordPayloadSchema):
 
 class AssistRecordSearchPayloadSchema(schemas._PaginatedSchema, schemas._TimedSchema):
     user_id: Optional[int] = Field(default=None)
+    scope: Literal["all", "mine", "team"] = Field(default="all")
     query: Optional[str] = Field(default=None)
     order: Literal["asc", "desc"] = Field(default="desc")

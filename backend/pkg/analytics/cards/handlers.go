@@ -170,8 +170,19 @@ func (e *handlersImpl) getCardsPaginated(w http.ResponseWriter, r *http.Request)
 		}
 		filters.Filters["dashboard_ids"] = ids
 	}
-	if mine, _ := strconv.ParseBool(query.Get("mine")); mine {
+	scope := query.Get("scope")
+	if mine, _ := strconv.ParseBool(query.Get("mine")); mine && scope == "" {
+		scope = "mine"
+	}
+	switch scope {
+	case "", "all":
+	case "mine":
 		filters.Filters["mine"] = true
+	case "team":
+		filters.Filters["team"] = true
+	default:
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, fmt.Errorf("invalid scope: %q", scope), startTime, r.URL.Path, bodySize)
+		return
 	}
 
 	// Sorting

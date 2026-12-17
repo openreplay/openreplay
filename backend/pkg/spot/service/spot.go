@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"openreplay/backend/pkg/db/postgres"
 	"openreplay/backend/pkg/db/postgres/pool"
 	"openreplay/backend/pkg/flakeid"
 	"openreplay/backend/pkg/logger"
@@ -37,14 +38,15 @@ type Comment struct {
 }
 
 type GetOpts struct {
-	SpotID     uint64 // grab particular spot by ID
-	UserID     uint64 // for filtering by user
-	TenantID   uint64 // for filtering by all users in tenant
-	NameFilter string // for filtering by name (substring)
-	Order      string // sorting ("asc" or "desc")
-	Limit      uint64 // pagination (limit for page)
-	Offset     uint64 // pagination (offset for page)
-	Page       uint64
+	SpotID        uint64 // grab particular spot by ID
+	UserID        uint64 // for filtering by user
+	ExcludeUserID uint64
+	TenantID      uint64 // for filtering by all users in tenant
+	NameFilter    string // for filtering by name (substring)
+	Order         string // sorting ("asc" or "desc")
+	Limit         uint64 // pagination (limit for page)
+	Offset        uint64 // pagination (offset for page)
+	Page          uint64
 }
 
 type Counts struct {
@@ -218,9 +220,13 @@ func (s *spotsImpl) getAll(user *user.User, opts *GetOpts) ([]*Spot, uint64, boo
 		sql += ` AND s.user_id = ` + fmt.Sprintf("$%d", len(args)+1)
 		args = append(args, opts.UserID)
 	}
+	if opts.ExcludeUserID != 0 {
+		sql += ` AND s.user_id <> ` + fmt.Sprintf("$%d", len(args)+1)
+		args = append(args, opts.ExcludeUserID)
+	}
 	if opts.NameFilter != "" {
 		sql += ` AND s.name ILIKE ` + fmt.Sprintf("$%d", len(args)+1)
-		args = append(args, "%"+opts.NameFilter+"%")
+		args = append(args, "%"+postgres.EscapeILIKE(opts.NameFilter)+"%")
 	}
 	if opts.Order == "asc" || opts.Order == "desc" {
 		sql += ` ORDER BY s.created_at ` + opts.Order
@@ -275,7 +281,7 @@ func (s *spotsImpl) Count(user *user.User, nameFilter string) (*Counts, error) {
 	args := []interface{}{user.TenantID, user.ID}
 	if nameFilter != "" {
 		sql += ` AND s.name ILIKE $3`
-		args = append(args, "%"+nameFilter+"%")
+		args = append(args, "%"+postgres.EscapeILIKE(nameFilter)+"%")
 	}
 	counts := &Counts{}
 	if err := s.pgconn.QueryRow(sql, args...).Scan(&counts.All, &counts.Mine); err != nil {

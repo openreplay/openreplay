@@ -223,9 +223,13 @@ func (s *cardsImpl) GetAllPaginated(projectID int, userID uint64, filters CardLi
 		return nil, fmt.Errorf("count cards: %w", err)
 	}
 	total := counts.All
-	if filters.IsMine() {
+	switch {
+	case filters.IsMine():
 		conds = append(conds, "m.user_id = @userId")
 		total = counts.Mine
+	case filters.IsTeam():
+		conds = append(conds, "m.user_id <> @userId")
+		total = counts.All - counts.Mine
 	}
 
 	where := "WHERE " + strings.Join(conds, " AND ")
