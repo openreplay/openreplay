@@ -1,3 +1,7 @@
+## 19.2.1
+
+- `start({ sessionHash })` (and the deprecated `sessionToken` option) started a new session in a tab that had no session of its own, because the hash didn't carry the tracker version a session is tied to; the hash now carries it, and a hash from another tracker version (or from a tracker before 19.2.1) still starts a new session. Older trackers read the new hash as before (#5395)
+
 ## 19.2.0
 
 - `captureSanitizer` option: a synchronous callback that gets attributes, resource URLs, CSS, fonts and inlined SVG sprites after the built-in masking and can rewrite or drop each value; canvas and cross-domain iframe capture are off while it is set
