@@ -132,7 +132,7 @@ spec:
           mountPath: /opt/openreplay
       {{- end }}
       - name: git
-        image: alpine/git:2.52.0
+        image: alpine/git:2.56.1
         {{- with $.Values.migrationJob.resources }}
         resources:
           {{- toYaml . | nindent 10 }}
