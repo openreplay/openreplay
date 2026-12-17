@@ -193,6 +193,8 @@ jobs:
     name: Merge ${{ matrix.image }} manifests
     runs-on: ubuntu-latest
     needs: [prepare, build]
+    # One failed image build must not block the push of the other images.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -230,6 +232,16 @@ jobs:
           path: /tmp/digests
           pattern: digests-${{ steps.parse.outputs.name }}-${{ steps.parse.outputs.version || 'latest' }}-*
           merge-multiple: true
+
+      # Fail this image only, when a platform build did not push a digest.
+      - name: Check digests
+        working-directory: /tmp/digests
+        env:
+          WANT: 2
+        run: |
+          got=$(find . -maxdepth 1 -type f | wc -l)
+          echo "digests: $got of $WANT"
+          [ "$got" -eq "$WANT" ]
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
