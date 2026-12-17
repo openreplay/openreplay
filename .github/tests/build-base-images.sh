@@ -64,6 +64,10 @@ for f in databases/values.yaml databases/charts/kafka/values.yaml \
     "$root/scripts/helmcharts/$f")
   [[ $got == "$want" ]] && ok "b5/$f kafka tag $got" || ko "b5/$f kafka tag '$got', want '$want'"
 done
+got=$(yq '.kafkaMigration.image.registry + "/" + .kafkaMigration.image.repository + ":" + .kafkaMigration.image.tag' \
+  "$root/scripts/helmcharts/openreplay/values.yaml")
+[[ $got == "ghcr.io/openreplay/kafka:$want" ]] && ok "b5/kafka migration image $got" ||
+  ko "b5/kafka migration image '$got', want ghcr.io/openreplay/kafka:$want"
 
 if out=$(docker run --rm -v "$root:/repo" -w /repo rhysd/actionlint:latest \
   -no-color -shellcheck= .github/workflows/build-base-images.yaml 2>&1); then

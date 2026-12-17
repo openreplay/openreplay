@@ -37,7 +37,7 @@ kafkaMigration:
   image:
     registry: ghcr.io/openreplay
     repository: kafka
-    tag: 3
+    tag: 4
 
 migration:
   env:
