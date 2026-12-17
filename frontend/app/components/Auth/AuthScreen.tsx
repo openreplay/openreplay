@@ -28,11 +28,13 @@ interface Props {
   step?: string;
   /** a column beside the card (the cloud signup's pitch) */
   aside?: ReactNode;
+  /** runs before "Back to sign in" goes to the sign-in page */
+  onBack?: () => void;
   children: ReactNode;
 }
 
 /** The public pages' ground: brand row, one card, small print. */
-function AuthScreen({ other, step, aside, children }: Props) {
+function AuthScreen({ other, step, aside, onBack, children }: Props) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { userStore } = useStore();
@@ -63,7 +65,13 @@ function AuthScreen({ other, step, aside, children }: Props) {
               </Button>
             </>
           ) : other === 'back' ? (
-            <Button variant="subtle" onClick={() => navigate(login())}>
+            <Button
+              variant="subtle"
+              onClick={() => {
+                onBack?.();
+                navigate(login());
+              }}
+            >
               {t('Back to sign in')}
             </Button>
           ) : null}

@@ -5,6 +5,7 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { useStore } from 'App/mstore';
 import * as routes from 'App/routes';
 import { Navigate, Route, StableRoutes } from 'App/routing';
+import { hasSignInCode } from 'App/utils/split-utils';
 
 const LOGIN_PATH = routes.login();
 const SIGNUP_PATH = routes.signup();
@@ -19,13 +20,15 @@ const ForgotPassword = lazy(
   () => import('Components/ForgotPassword/ForgotPassword'),
 );
 const Spot = lazy(() => import('Components/Spots/SpotPlayer/SpotPlayer'));
+const SignInCode = lazy(() => import('Components/Auth/SignInCode'));
 
 function PublicRoutes() {
-  const { userStore } = useStore();
+  const { userStore, loginStore } = useStore();
   const { authDetails } = userStore.authStore;
   const [loading, setLoading] = React.useState(true);
 
   useEffect(() => {
+    if (hasSignInCode) void import('Components/Auth/SignInCode');
     if (authDetails && !authDetails.tenants) {
       userStore.authStore.fetchTenants().then(() => setLoading(false));
     } else {
@@ -39,7 +42,13 @@ function PublicRoutes() {
         <StableRoutes>
           <Route path={SPOT_PATH} element={<Spot />} />
           <Route path={FORGOT_PASSWORD} element={<ForgotPassword />} />
-          <Route path={LOGIN_PATH} element={<Login />} />
+          {/* the code step sits here, not in Login: the saas repo overlays Login */}
+          <Route
+            path={LOGIN_PATH}
+            element={
+              hasSignInCode && loginStore.challenge ? <SignInCode /> : <Login />
+            }
+          />
           <Route path={SIGNUP_PATH} element={<Signup />} />
           <Route path="*" element={<Navigate to={LOGIN_PATH} replace />} />
         </StableRoutes>

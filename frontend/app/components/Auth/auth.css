@@ -142,6 +142,36 @@
   padding: var(--m-space-6) var(--m-space-7) var(--m-space-7);
 }
 
+/* the sign-in code: one field drawn as a code, wide mono digits */
+input.m-auth__code {
+  font-family: var(--m-font-mono);
+  font-size: var(--m-text-lg);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+input.m-auth__code::placeholder {
+  color: var(--m-content-placeholder);
+  opacity: 0.5;
+}
+.m-auth__code-sent {
+  text-align: start;
+}
+.m-auth__code-foot {
+  justify-content: flex-start;
+  align-items: center;
+  min-height: calc(var(--m-control-height-sm) + 2 * var(--m-space-4));
+  padding-inline: var(--m-space-5) var(--m-space-7);
+}
+/* the note starts on the card's text edge; the button's own inset does that for it */
+.m-auth__code-wait {
+  margin-inline-start: calc(var(--m-space-7) - var(--m-space-5));
+  font-size: var(--m-text-xs);
+  color: var(--m-content-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .m-auth__done {
   display: flex;
   flex-direction: column;

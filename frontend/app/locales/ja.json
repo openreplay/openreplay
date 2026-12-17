@@ -1560,5 +1560,13 @@
   "Show every type": "すべての種類を表示",
   "{{n}} features here": "ここに{{n}}件の機能",
   "Reset zoom": "ズームをリセット",
-  "Day {{n}}": "{{n}}日目"
+  "Day {{n}}": "{{n}}日目",
+  "We sent a 6-digit code to": "6桁のコードを次のアドレスに送信しました:",
+  "Code": "コード",
+  "That code has expired. Send a new one.": "このコードは有効期限が切れています。新しいコードを送信してください。",
+  "That code is not right. Check the email and try again.": "コードが正しくありません。メールを確認して、もう一度お試しください。",
+  "A new code is on its way. The earlier one no longer works.": "新しいコードを送信しました。以前のコードは使用できません。",
+  "Checking…": "確認中…",
+  "New code available in {{wait}}": "{{wait}} 後に新しいコードを送信できます",
+  "Send a new code": "新しいコードを送信"
 }
