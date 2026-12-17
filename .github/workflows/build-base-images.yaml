@@ -46,7 +46,7 @@ jobs:
 
           # Define all available images with their versions
           # Format: image:version or just image (for single version)
-          ALL_IMAGES='["kafka", "postgres:17", "postgres:18", "valkey"]'
+          ALL_IMAGES='["kafka", "minio", "postgres:17", "postgres:18", "valkey"]'
 
           if [[ "$IMAGES_INPUT" == "all" ]] || [[ -z "$IMAGES_INPUT" ]]; then
             MATRIX="$ALL_IMAGES"
@@ -119,7 +119,11 @@ jobs:
             # Extract version based on the image
             case "$IMAGE_NAME" in
               kafka)
-                VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                VERSION=$(grep -oP "kafka-\K[0-9]+(?=\.)" "$DOCKERFILE" | head -1 || echo "4")
+                ;;
+              minio)
+                # Fixed tag: v1.24/v1.25 charts pin minio:2025.
+                VERSION="2025"
                 ;;
               nginx)
                 VERSION=$(grep -oP "FROM openresty/openresty:\K[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$DOCKERFILE" || echo "1.27.1.2")
@@ -193,6 +197,8 @@ jobs:
     name: Merge ${{ matrix.image }} manifests
     runs-on: ubuntu-latest
     needs: [prepare, build]
+    # One failed image build must not block the push of the other images.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -231,6 +237,16 @@ jobs:
           pattern: digests-${{ steps.parse.outputs.name }}-${{ steps.parse.outputs.version || 'latest' }}-*
           merge-multiple: true
 
+      # Fail this image only, when a platform build did not push a digest.
+      - name: Check digests
+        working-directory: /tmp/digests
+        env:
+          WANT: 2
+        run: |
+          got=$(find . -maxdepth 1 -type f | wc -l)
+          echo "digests: $got of $WANT"
+          [ "$got" -eq "$WANT" ]
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -247,7 +263,11 @@ jobs:
             # Extract version based on the image
             case "$IMAGE_NAME" in
               kafka)
-                VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                VERSION=$(grep -oP "kafka-\K[0-9]+(?=\.)" "$DOCKERFILE" | head -1 || echo "4")
+                ;;
+              minio)
+                # Fixed tag: v1.24/v1.25 charts pin minio:2025.
+                VERSION="2025"
                 ;;
               nginx)
                 VERSION=$(grep -oP "FROM openresty/openresty:\K[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$DOCKERFILE" || echo "1.27.1.2")

@@ -1,6 +1,9 @@
 FROM cgr.dev/chainguard/wolfi-base
 
-RUN apk add --no-cache kafka~3 openssl bash tini && \
+# Kafka 4 has no config/kraft/ dir. wolfi ships the base config as
+# server.properties.original.
+RUN apk add --no-cache kafka-4.2 openssl bash tini && \
+  cp /usr/lib/kafka/config/server.properties.original /usr/lib/kafka/config/server.properties && \
   mkdir -p /bitnami/kafka /usr/lib/kafka/logs && \
   chown -R 1001:1001 /bitnami/kafka /usr/lib/kafka/logs
 
@@ -14,4 +17,4 @@ ENV LOG_DIR=/bitnami/kafka/logs \
     PATH=/usr/lib/kafka/bin:$PATH
 
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/start-kafka.sh"]
-CMD ["/usr/lib/kafka/config/kraft/server.properties"]
+CMD ["/usr/lib/kafka/config/server.properties"]

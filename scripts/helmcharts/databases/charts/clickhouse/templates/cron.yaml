@@ -32,7 +32,7 @@ spec:
           {{- end }}
           containers:
           - name: clickhouse-backup
-            image: alpine/curl:8.17.0
+            image: alpine/curl:8.23.0
             {{- with .Values.backupCronResources }}
             resources:
               {{- toYaml . | nindent 14 }}

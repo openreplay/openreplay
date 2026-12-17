@@ -8,7 +8,7 @@ image:
   repository: clickhouse/clickhouse-server
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "25.12-alpine"
+  tag: "26.8-alpine"
 
 backupImage:
   # Migrated from alexakulov/clickhouse-backup (deprecated, last update ~3 years ago,
@@ -16,7 +16,7 @@ backupImage:
   # by the same project authors, semver-tagged). Required for airgap pinning.
   repository: altinity/clickhouse-backup
   pullPolicy: IfNotPresent
-  tag: "2.8.3"
+  tag: "2.8.4"
 
 username: default
 password: ""

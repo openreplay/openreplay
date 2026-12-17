@@ -37,7 +37,7 @@ kafkaMigration:
   image:
     registry: ghcr.io/openreplay
     repository: kafka
-    tag: 3
+    tag: 4
 
 migration:
   env:
@@ -52,24 +52,6 @@ skipMigration: false
 redis: &redis
   tls:
     enabled: false
-
-# For enterpriseEdition Only
-vault: &vault
-  vaultHost: databases-vault.db.svc.cluster.local:8200
-  annotations:
-    vault.hashicorp.com/agent-cache-enable: "true"
-    vault.hashicorp.com/agent-inject: "true"
-    vault.hashicorp.com/agent-inject-token: "true"
-    vault.hashicorp.com/template-static-secret-render-interval: 2m
-    vault.hashicorp.com/agent-run-as-same-user: "true"
-    vault.hashicorp.com/agent-inject-command-processor.properties: |
-      pkill -TERM openreplay
-    vault.hashicorp.com/role: pgaccess
-    vault.hashicorp.com/agent-inject-secret-processor.properties: database/creds/db-app
-    vault.hashicorp.com/agent-inject-template-processor.properties: |
-      {{- with secret "database/creds/db-app" -}}
-      POSTGRES_STRING=postgres://{{.Data.username}}:{{.Data.password}}@postgresql.db.svc.cluster.local:5432/postgres
-      {{- end -}}
 
 ingress-nginx:
   enabled: true
@@ -146,13 +128,12 @@ clickhouse: &clickhouse
   image:
     registry: docker.io
     repository: clickhouse/clickhouse-server
-    tag: 25.12-alpine
+    tag: 26.8-alpine
 
 global:
   clickhouse: *clickhouse
   orAppSecrets: {}
   appLabels: {}
-  vault: *vault
   redis: *redis
   clusterDomain: "svc.cluster.local"
   env: {}

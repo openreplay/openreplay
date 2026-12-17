@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 
-CONFIG_FILE="${1:-/usr/lib/kafka/config/kraft/server.properties}"
+BASE_CONFIG=/usr/lib/kafka/config/server.properties
+CONFIG_FILE="${1:-$BASE_CONFIG}"
 DATA_DIR="${KAFKA_LOG_DIRS:-/bitnami/kafka/data}"
 
 # Create data directory if it doesn't exist
@@ -84,7 +85,7 @@ if [ -n "$KAFKA_NODE_ID" ]; then
     CONFIG_FILE="/tmp/server.properties"
 
     # Copy base config and remove values we'll override
-    cp /usr/lib/kafka/config/kraft/server.properties "$CONFIG_FILE"
+    cp "$BASE_CONFIG" "$CONFIG_FILE"
 
     # Remove conflicting default values from base config
     sed -i '/^node.id=/d' "$CONFIG_FILE"
@@ -93,6 +94,8 @@ if [ -n "$KAFKA_NODE_ID" ]; then
     sed -i '/^advertised.listeners=/d' "$CONFIG_FILE"
     sed -i '/^listener.security.protocol.map=/d' "$CONFIG_FILE"
     sed -i '/^controller.quorum.voters=/d' "$CONFIG_FILE"
+    # Kafka 4 default config uses a dynamic quorum; we set static voters.
+    sed -i '/^controller.quorum.bootstrap.servers=/d' "$CONFIG_FILE"
     sed -i '/^controller.listener.names=/d' "$CONFIG_FILE"
     sed -i '/^inter.broker.listener.name=/d' "$CONFIG_FILE"
     sed -i '/^log.dirs=/d' "$CONFIG_FILE"

@@ -149,7 +149,7 @@ kafka:
   image:
     repository: ghcr.io/openreplay/kafka
     pullPolicy: IfNotPresent
-    tag: "3"
+    tag: "4"
 
   kraft:
     enabled: true
@@ -230,8 +230,4 @@ kafka:
 clickhouse:
   image:
     tag: "26.8-alpine"
-  enabled: false
-
-# For enterpriseEdition Only
-vault:
   enabled: false

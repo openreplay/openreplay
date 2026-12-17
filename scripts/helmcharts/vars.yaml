@@ -153,7 +153,6 @@ global:
     spotsBucket: "spots"
     # This is only for enterpriseEdition
     assistRecordsBucket: "records"
-    vaultBucket: "vault-data"
     replayExporterBucket: "replay-exporter-videos"
     # if you're using one node installation, where
     # you're using local s3, make sure these variables
