@@ -149,7 +149,7 @@ function IssuesList() {
   const dimensions: FilterDimension<FilterKey>[] = [
     {
       key: 'tags',
-      label: t('Tags'),
+      label: t('Scope'),
       icon: <TagIcon size={14} />,
       options: issuesStore.allTags.map((tag) => ({ value: tag, label: tag })),
       footer: (
@@ -219,7 +219,7 @@ function IssuesList() {
     ...issuesStore.labels.map((l) => ({
       key: 'tags' as FilterKey,
       value: l,
-      dimension: t('Tag'),
+      dimension: t('Scope'),
       label: l,
     })),
     ...issuesStore.origins.map((o) => ({
@@ -305,7 +305,7 @@ function IssuesList() {
       ),
     },
     {
-      title: t('Tags'),
+      title: t('Scope'),
       key: 'tags',
       width: 240,
       priority: 2,

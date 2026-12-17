@@ -148,7 +148,7 @@ function IssueDetail() {
   const dimensions: FilterDimension<Key>[] = [
     {
       key: 'tags',
-      label: t('Tags'),
+      label: t('Scope'),
       icon: <TagIcon size={14} />,
       options: issuesStore.allTags.map((tag) => ({ value: tag, label: tag })),
       footer:
