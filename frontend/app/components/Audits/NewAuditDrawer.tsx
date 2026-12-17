@@ -132,7 +132,8 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
 
   // the team and roles lists are admin-only, so only admins pick teammates
   const canPickTeam = !!userStore.isAdmin;
-  const enterprise = userStore.account?.plan?.type === 'enterprise';
+  // self-hosted EE sends `edition: 'ee'` and no plan type
+  const enterprise = userStore.isEnterprise;
   const { data: teammates = [] } = useQuery({
     queryKey: ['audit-teammates', siteId, me, enterprise],
     queryFn: async () => {
