@@ -283,6 +283,11 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
 
   const usable = usableChapters(hasAi);
   const allUsable = usable.length;
+  // self-hosted EE can't get Armada from support, so AI-only chapters are left out, not locked
+  const selfHosted = userStore.account?.edition === 'ee';
+  const shownChapters = selfHosted
+    ? CHAPTERS.filter((c) => usable.includes(c.key))
+    : CHAPTERS;
 
   return (
     <EntityDrawer
@@ -434,7 +439,7 @@ function NewAuditDrawer({ open, onClose, onCreated }: Props) {
           placeholder={t('Pick sections')}
           ariaLabel={t('Report sections')}
           allLabel={t('All {{n}} sections', { n: allUsable })}
-          options={CHAPTERS.map((c) => {
+          options={shownChapters.map((c) => {
             const label = (
               <span className="m-nad__sec">
                 <span className="m-nad__sec-name">{t(c.name)}</span>
