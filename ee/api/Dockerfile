@@ -35,8 +35,10 @@ FROM alpine:3.24
 
 WORKDIR /app
 
-# Install minimal runtime dependencies
-RUN apk add --no-cache tini bash
+# Upgrade base-image packages to pick up security fixes (busybox, ssl_client, libcrypto3, ...)
+# that are newer than what the alpine tag ships, then install minimal runtime dependencies
+RUN apk upgrade --no-cache && \
+  apk add --no-cache tini bash
 
 # Copy only the minimal Nix store (runtime dependencies, no source code)
 COPY --from=builder /build/nix-minimal/store /nix/store
