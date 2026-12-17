@@ -4,7 +4,7 @@ replicaCount: 2
 image:
   repository: ghcr.io/openreplay/kafka
   pullPolicy: IfNotPresent
-  tag: "3"
+  tag: "4"
 
 kraft:
   enabled: true
