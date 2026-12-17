@@ -136,7 +136,6 @@ class LoginStore {
   private failCode = (e: any): CodeRestart | undefined => {
     const message: string = e?.message || 'An unexpected error occurred.';
     const status = e?.cause?.status;
-    this.loading = false;
     if (message === BAD_CODE && this.challenge) {
       const expiresAt = this.challenge.sentAt + this.challenge.expiresIn * 1000;
       this.codeError = { kind: Date.now() > expiresAt ? 'expired' : 'wrong' };
@@ -148,49 +147,55 @@ class LoginStore {
     this.codeError = { kind: 'other', message };
   };
 
-  /** Resolves with the usual login response; a refusal lands in `codeError`. */
+  /** Resolves with the usual login response; a refusal lands in `codeError`.
+      Nothing comes back once "Back to sign in" has ended the attempt. */
   verifyCode = async (
     code: string,
   ): Promise<{ login: any } | CodeRestart | undefined> => {
-    if (!this.challenge || this.loading) return;
+    const id = this.challenge?.id;
+    if (!id || this.loading) return;
     this.loading = true;
     this.codeError = null;
     try {
-      const resp = await loginService.verifyCode({
-        challengeId: this.challenge.id,
-        code,
-      });
-      runInAction(() => {
+      const resp = await loginService.verifyCode({ challengeId: id, code });
+      return runInAction(() => {
+        this.loading = false;
+        if (this.challenge?.id !== id) return;
         if (resp.spotJwt) this.setSpotJWT(resp.spotJwt);
         this.clearChallenge();
-        this.loading = false;
+        return { login: resp };
       });
-      return { login: resp };
     } catch (e: any) {
-      return runInAction(() => this.failCode(e));
+      return runInAction(() => {
+        this.loading = false;
+        return this.challenge?.id === id ? this.failCode(e) : undefined;
+      });
     }
   };
 
   resendCode = async (): Promise<CodeRestart | undefined> => {
-    if (!this.challenge || this.loading) return;
+    const id = this.challenge?.id;
+    if (!id || this.loading) return;
     this.loading = true;
     this.codeError = null;
     try {
-      const { data } = await loginService.resendCode(this.challenge.id);
+      const { data } = await loginService.resendCode(id);
       runInAction(() => {
-        if (this.challenge) {
-          this.challenge = {
-            ...this.challenge,
-            sentAt: Date.now(),
-            expiresIn: data?.expiresIn ?? this.challenge.expiresIn,
-            resendAfter: data?.resendAfter ?? this.challenge.resendAfter,
-            sends: this.challenge.sends + 1,
-          };
-        }
         this.loading = false;
+        if (!this.challenge || this.challenge.id !== id) return;
+        this.challenge = {
+          ...this.challenge,
+          sentAt: Date.now(),
+          expiresIn: data?.expiresIn ?? this.challenge.expiresIn,
+          resendAfter: data?.resendAfter ?? this.challenge.resendAfter,
+          sends: this.challenge.sends + 1,
+        };
       });
     } catch (e: any) {
-      return runInAction(() => this.failCode(e));
+      return runInAction(() => {
+        this.loading = false;
+        return this.challenge?.id === id ? this.failCode(e) : undefined;
+      });
     }
   };
 
