@@ -28,6 +28,9 @@ export const otelLogsEnabled = (): boolean => true;
 export const anyAgentEnabled = (): boolean =>
   agentIssuesEnabled() || agentTestsEnabled();
 
+/** SaaS: sign-in asks for a 6-digit code sent by email after the password. */
+export const hasSignInCode = false;
+
 export const hasAi = false;
 export const hasHealth = true;
 export const hasSampling = true;
