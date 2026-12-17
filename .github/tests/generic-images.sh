@@ -10,6 +10,7 @@
 #   s4 clickhouse client, server and subchart default use one tag
 # Scan check (needs trivy, network):
 #   v1 no CRITICAL vulnerability that has a fix
+#   r1 kubectl images run as non-root uid with sh, kubectl, wc (needs docker)
 #
 # Needs: helm, templater, trivy (scan only).
 # Usage: bash .github/tests/generic-images.sh [--static]
@@ -68,6 +69,19 @@ if [[ ${1:-} != --static ]]; then
       | unique | join(" ")' "$out")
     [[ -z $ids ]] && ok "v1 $img" || ko "v1 $img fixable CRITICAL: $ids"
   done <$tmp/images.txt
+
+  # r1: kubectl images must run the kyverno cleanup jobs: /bin/sh -c with
+  # kubectl and wc, runAsNonRoot, readOnlyRootFilesystem
+  while read -r img; do
+    docker pull -q "$img" >/dev/null 2>&1 || { ko "r1 $img pull failed"; continue; }
+    user=$(docker inspect -f '{{.Config.User}}' "$img")
+    if ! [[ $user =~ ^[0-9]+$ && $user != 0 ]]; then
+      ko "r1 $img user '$user' is not a non-root uid"; continue
+    fi
+    docker run --rm --read-only --entrypoint /bin/sh "$img" \
+      -c 'kubectl version --client && echo x | wc -l' >/dev/null 2>&1 &&
+      ok "r1 $img runs cleanup job" || ko "r1 $img cannot run sh/kubectl/wc"
+  done < <(grep -E '/kubectl[:@]' $tmp/images.txt)
 fi
 
 echo "failures: $fails"
