@@ -1,6 +1,5 @@
 ## 20.0.0
 
-
 - recording batches and canvas frames can be paused while an Assist agent watches the session (tracker-assist 11.0.25 `singleStream` option); the session stays open on the backend and recording continues from a full snapshot afterwards
 - `randomizeMaskLength` option: masked text shows a random number of stars, from none to one per hidden character (spaces kept), and masked inputs drop up to a third, so the stars no longer show the length of what they hide. The count depends only on the length and a random key kept in `localStorage` (cleared by `discard()`), so repeats show the same stars and can't be pooled into the real length. `<select>` values and their options keep exact lengths, so the chosen option still shows
 - user ids from `setUserID()` / `identify()`, `start({ userID })` and `analytics.identify()` are sent with each `/` replaced by `_`
@@ -17,30 +16,16 @@
 - console: passing `console.assert()` calls are not recorded; a value without a prototype (`Object.create(null)`) no longer drops the whole message
 - inputs: `url`, `datetime-local`, `month`, `week` and `color` fields are recorded; the date-like ones follow `obscureInputDates`
 - batches are encoded ~3.5x faster in the worker (short ASCII strings written directly, others via `TextEncoder.encodeInto` into the batch buffer, bitwise varints); payloads are byte-identical to v19
-- SVG sprites: a sprite file is fetched once and shared by every `<use>` pointing at it (others waited on a 100 ms poll); a `<use>` with both `href` and `xlink:href` records `href`, as browsers render it; a hidden `<use>` gets no copy of its symbol
-- `captureSanitizer` option: a synchronous callback that gets attributes, resource URLs, CSS, fonts and inlined SVG sprites after the built-in masking and can rewrite or drop each value; canvas and cross-domain iframe capture are off while it is set
-- `stop()` or `discard()` called from a start callback cancels that start (it went on to record)
-- crossdomain: a parent's `discard()` discards the trackers in its cross-origin iframes as well (the iframes need this version too)
-- `discard()` (also on the singleton): stops recording for the page without sending buffered data, aborts canvas uploads and analytics requests in flight and clears the tracker's stored session and device keys (`stop()` still flushes)
 - crossdomain: a child frame's DOM observer is disconnected on `stop()`; a restart no longer leaves two observers running
 - `coldStart()` after `stop()` no longer uploads what the stopped cold start buffered
 - crossdomain: `parentDomain` takes a list of origins; the iframe talks to the listed one that embeds it
 - privacy: masking and URL sanitization updates (inputs, selections, click labels, canvases, error stacks, shadow roots, iframes)
 - crossdomain: a child iframe is recorded with the masking its `<iframe>` has on the parent page (needs this version in the child page too)
 - masked elements: click labels use the element's selector; under `privateMode`, background images in inline styles and SVG images of masked elements are not replayed
-- privacy: text typed into a React-controlled `<textarea value>` and text a `<textarea>` starts with (a saved draft) were sent unmasked as page text, since React rewrites the textarea's text node on every keystroke; a textarea's text node is no longer recorded, its value is replayed with input masking like `<input>`
-- `docs/usage.md` and `docs/api.md` ship with the package (short setup guide and API reference for AI agents), exported as `@openreplay/tracker/docs/*`
-- crossdomain: the parent page answers child iframes only with `crossdomain.enabled` (as documented); new `crossdomain.childDomains` limits which child origins can join; replies go to the child's origin instead of `*`; a child accepts commands only from its parent window, and only from `parentDomain` when set
 - `app.getSanitizedTitle()`: the page title as recorded (`privateMode` / `urls.titleSanitizer` applied)
 - addition of scrollmap related messages
 - new DOM core, on by default (`nextObserver: false` switches back to the previous one): tracks node liveness structurally (no id map, no node maintainer), uses one MutationObserver for the page, iframes and shadow roots, and computes sibling indexes without recursion; same recording format. Without an explicit `nextObserver` the tracker logs a console warning about the new default
 - WebGL canvases are recorded more reliably (were blank frames): contexts are noted when created and a frame is captured right after the page draws; idle WebGL canvases no longer resend frames. Contexts created before the tracker was constructed, or with `preserveDrawingBuffer`, keep the timer capture
-- `adoptedStyleSheets.push()` / `splice()` / index writes are recorded (only assignment was), so Stencil/Ionic components first used after start keep their styles
-- Assist: web animations stopped being recorded once an agent joined (Assist restarts tracking, and the stop restored the original `Element.prototype.animate` for good), so Ionic modals, popovers, select and datetime overlays stayed invisible for the agent; animations that already finished with `fill: forwards/both` when tracking (re)starts are recorded too, including inside shadow roots
-- DOM: nodes slotted into scoped Stencil components (Ionic `ion-input`, `ion-textarea`, `ion-searchbar`, ...) were recorded under the component host instead of the element they sit in, because Stencil redefines `parentNode`/`nextSibling` on them; replays and Assist showed a broken layout
-- constructed stylesheets: rules whose browser serialization drops a `var()` shorthand followed by one of its longhands (`background: var(--background); background-clip: padding-box`, e.g. Ionic FAB buttons) are sent with their source text
-- shadow DOM: a shadow host removed and inserted again (cached route views, Ionic inline modals and popovers moved to `ion-app` when presented) was replayed with an empty shadow root, which hid its content
-- shadow DOM: slotted web components rendered after the tracker started (Ionic/Stencil pages, lazy-loaded components) no longer stop the page recording; a `slotchange` unbound `<html>` and every later change outside shadow roots was dropped silently, so replays and Assist stayed on the first page (fixes #5105)
 - attribute string dictionary hits no longer re-insert into the LRU map on every lookup (~4µs → ~30ns per attribute)
 - privacy: selection text inside masked content, a password field switched to `type=text`, and the content of an iframe or shadow root under a masked host or ancestor are no longer recorded in plain; a hidden iframe's document or hidden host's shadow root is no longer recorded at all, also when masked or hidden later through `resanitize()`; `data-openreplay-hidden`/`-masked` on `<html>` applies to the whole page (was ignored)
 - privacy: attributes that can hold page text (`title`, `alt`, `placeholder`, `label`, `aria-label` and similar, `<option>`/button `value`, iframe `srcdoc`) are masked on masked and hidden nodes, also when changed or masked later; `data-*` and `<li>`/`<meter>`/`<progress>` values are masked too, except under the `privateMode` default since styles often select or draw on them: there only `data-openreplay-obscured`/`-masked`, a `domSanitizer` mask (also on a shadow or same-origin iframe host above) or a hidden node masks them, and `resanitize()` re-sends them when such a mask comes or goes. In `privateMode`, `alt`/`placeholder` inside `data-openreplay-unmask` are no longer starred, and `data-openreplay-unmask` no longer lifts a `domSanitizer` mask above it or the mask of a same-origin iframe's host
@@ -58,6 +43,36 @@
 - mouse: clicks inside same-origin iframes are recorded (were dropped; same for finished web animations of elements there), `data-*` selectors are used only when unique, class uniqueness isn't cached forever, thrashing detection resets after idle
 - sanitizer levels of removed nodes are dropped; stylesheet and font maps no longer retain detached iframe documents
 - worker: a quick stop/start can't null the new sender or reset the new session's status, and a start during the 30-minute-hidden restart no longer restarts a tracker that was stopped meanwhile
+
+## 19.2.0
+
+- `captureSanitizer` option: a synchronous callback that gets attributes, resource URLs, CSS, fonts and inlined SVG sprites after the built-in masking and can rewrite or drop each value; canvas and cross-domain iframe capture are off while it is set
+- crossdomain: a parent's `discard()` discards the trackers in its cross-origin iframes as well (the iframes need this version too)
+- `discard()` (also on the singleton): stops recording for the page without sending buffered data, aborts canvas uploads and analytics requests in flight and clears the tracker's stored session and device keys (`stop()` still flushes)
+- `stop()` or `discard()` called from a start callback cancels that start (it went on to record)
+- SVG sprites: a sprite file is fetched once and shared by every `<use>` pointing at it (others waited on a 100 ms poll); a `<use>` with both `href` and `xlink:href` records `href`, as browsers render it; a hidden `<use>` gets no copy of its symbol
+- CSS: `deleteRule()` and `replaceSync()` are recorded after the browser applies them, so a call it rejects is not recorded; constructed stylesheet source text that can't be split into rules reliably falls back to the browser's serialization
+
+## 19.1.3
+
+- privacy: text typed into a React-controlled `<textarea value>` and text a `<textarea>` starts with (a saved draft) were sent unmasked as page text, since React rewrites the textarea's text node on every keystroke; a textarea's text node is no longer recorded, its value is replayed with input masking like `<input>`
+- `docs/usage.md` and `docs/api.md` ship with the package (short setup guide and API reference for AI agents), exported as `@openreplay/tracker/docs/*`
+- `network` option accepts a partial object in TypeScript (`network: { capturePayload: true }` failed to compile: the app-level type required every field)
+
+## 19.1.2
+
+- Assist: web animations stopped being recorded once an agent joined (Assist restarts tracking, and the stop restored the original `Element.prototype.animate` for good), so Ionic modals, popovers, select and datetime overlays stayed invisible for the agent; animations that already finished with `fill: forwards/both` when tracking (re)starts are recorded too, including inside shadow roots (#5105)
+- DOM: nodes slotted into scoped Stencil components (Ionic `ion-input`, `ion-textarea`, `ion-searchbar`, ...) were recorded under the component host instead of the element they sit in, because Stencil redefines `parentNode`/`nextSibling` on them; replays and Assist showed a broken layout (#5105)
+- constructed stylesheets: rules whose browser serialization drops a `var()` shorthand followed by one of its longhands (`background: var(--background); background-clip: padding-box`, e.g. Ionic FAB buttons) are sent with their source text (#5105)
+
+## 19.1.1
+
+- shadow DOM: a shadow host removed and inserted again (cached route views, Ionic inline modals and popovers moved to `ion-app` when presented) was replayed with an empty shadow root, which hid its content (#5105)
+
+## 19.1.0
+
+- shadow DOM: slotted web components rendered after the tracker started (Ionic/Stencil pages, lazy-loaded components) no longer stop the page recording; a `slotchange` unbound `<html>` and every later change outside shadow roots was dropped silently, so replays and Assist stayed on the first page (fixes #5105)
+- `adoptedStyleSheets.push()` / `splice()` / index writes are recorded (only assignment was), so Stencil/Ionic components first used after start keep their styles
 
 ## 19.0.7
 
