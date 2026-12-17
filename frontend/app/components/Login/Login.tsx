@@ -68,7 +68,7 @@ function Login({
   }, []);
 
   useEffect(() => {
-    if (authDetails && !authDetails.tenants) history.push(signup());
+    if (authDetails && !authDetails.tenants) history.replace(signup());
   }, [authDetails]);
 
   useEffect(() => {
@@ -165,8 +165,10 @@ function Login({
     );
   }
 
+  // self-hosted signup only creates the first account, and the effect above
+  // already sends an install without one there
   return (
-    <AuthScreen other="signup">
+    <AuthScreen other={null}>
       <form className="m-auth__form" onSubmit={submit} noValidate>
         <header className="m-auth__head">
           <h1 className="m-auth__title" id="m-auth-title">
