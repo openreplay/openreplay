@@ -470,7 +470,7 @@ export default class API {
       return
     }
     this.app.stop()
-    return this.app.session.getSessionHash()
+    return this.app.getSessionHash()
   }
 
   /**

@@ -140,7 +140,8 @@ export default class Session {
     this.app.sessionStorage.setItem(this.options.session_token_key, `${token}${tokenSeparator}${projectKey}`)
   }
 
-  applySessionHash(hash: string): void {
+  /** @returns the session version the hash carries, if any */
+  applySessionHash(hash: string): string | undefined {
     const hashParts = decodeURI(hash).split('&')
     let token = hash
     let pageNoStr = '100500' // back-compat for sessionToken
@@ -150,19 +151,26 @@ export default class Session {
     if (!pageNoStr || !token) {
       return
     }
+    const [sessionToken, projectKey, version] = token.split(tokenSeparator)
+    if (version) {
+      token = `${sessionToken}${tokenSeparator}${projectKey}`
+    }
 
     this.token = token
     this.app.sessionStorage.setItem(this.options.session_token_key, token)
     this.app.sessionStorage.setItem(this.options.session_pageno_key, pageNoStr)
+    return version
   }
 
-  getSessionHash(): string | undefined {
+  /** the version goes after the project key, where older trackers don't read */
+  getSessionHash(version?: string): string | undefined {
     const pageNo = this.getPageNumber()
     const token = this.getRawTokenWithProject()
     if (pageNo === undefined || token === undefined) {
       return
     }
-    return encodeURI(String(pageNo) + '&' + token)
+    const versionPart = version ? tokenSeparator + version : ''
+    return encodeURI(String(pageNo) + '&' + token + versionPart)
   }
 
   public getTabId(): string {

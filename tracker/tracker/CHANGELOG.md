@@ -1,3 +1,7 @@
+## 20.0.1
+
+- `start({ sessionHash })` (and the deprecated `sessionToken` option) started a new session in a tab that had no session of its own, because the hash didn't carry the tracker version a session is tied to; the hash now carries it, and a hash from another tracker version (or from a tracker before 20.0.1 or 19.2.1) still starts a new session. Older trackers read the new hash as before (#5395)
+
 ## 20.0.0
 
 - recording batches and canvas frames can be paused while an Assist agent watches the session (tracker-assist 11.0.25 `singleStream` option); the session stays open on the backend and recording continues from a full snapshot afterwards

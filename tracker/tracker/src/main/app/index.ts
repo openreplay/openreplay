@@ -504,7 +504,7 @@ export default class App {
 
     // @deprecated (use sessionHash on start instead)
     if (sessionToken != null) {
-      this.session.applySessionHash(sessionToken)
+      this.applySessionHash(sessionToken)
     }
 
     const thisTab = this.session.getTabId()
@@ -1821,6 +1821,15 @@ export default class App {
     this.sessionStorage.setItem(this.sessionVersionKey, version)
   }
 
+  getSessionHash(): string | undefined {
+    return this.session.getSessionHash(this.getSessionVersionHash())
+  }
+
+  /** a tab continuing a session from its hash inherits its version too */
+  private applySessionHash(hash: string) {
+    this.adoptSessionVersion(this.session.applySessionHash(hash))
+  }
+
   /** a tab adopting a session over BroadcastChannel inherits its version too */
   private adoptSessionVersion(version?: string) {
     if (version) {
@@ -1881,7 +1890,7 @@ export default class App {
       epoch = this.stopEpoch
       this.activityState = ActivityState.ColdStart
       if (startOpts.sessionHash) {
-        this.session.applySessionHash(startOpts.sessionHash)
+        this.applySessionHash(startOpts.sessionHash)
       }
       if (startOpts.forceNew) {
         this.session.reset()
@@ -2006,7 +2015,7 @@ export default class App {
     this.bufferedMessages1.push(TabData(this.session.getTabId()))
     this.activityState = ActivityState.ColdStart
     if (startOpts.sessionHash) {
-      this.session.applySessionHash(startOpts.sessionHash)
+      this.applySessionHash(startOpts.sessionHash)
     }
     if (startOpts.forceNew) {
       this.session.reset()
@@ -2151,7 +2160,7 @@ export default class App {
     }
 
     if (startOpts.sessionHash) {
-      this.session.applySessionHash(startOpts.sessionHash)
+      this.applySessionHash(startOpts.sessionHash)
     }
     if (startOpts.forceNew) {
       // Reset session metadata only if requested directly
