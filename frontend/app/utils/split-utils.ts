@@ -18,17 +18,19 @@ export const agentIssuesEnabled = (): boolean => hasPlanFeature('agent-issues');
 /** Test agent: the Tests page and its settings tab (SmartTests). */
 export const agentTestsEnabled = (): boolean => hasPlanFeature('agent-tests');
 
-/** Audits agent (SaaS): its page lives in `saas/audits`. */
+/** Audits SaaS/EE */
 export const agentAuditsEnabled = (): boolean => hasPlanFeature('agent-audits');
 
 /** Observability: the Logs page (OpenTelemetry) and its ingest keys. */
 export const otelLogsEnabled = (): boolean => true;
 
 /** Surfaces shared by both agents: the Agents menu section and its preferences tab. */
-export const anyAgentEnabled = (): boolean =>
-  agentIssuesEnabled() || agentTestsEnabled();
+export const anyAgentEnabled = (): boolean => [
+  agentIssuesEnabled(),
+  agentTestsEnabled(),
+].some(Boolean);
 
-/** SaaS: sign-in asks for a 6-digit code sent by email after the password. */
+/** SaaS/MSaaS: sign-in asks for a 6-digit code sent by email after the password. */
 export const hasSignInCode = false;
 
 export const hasAi = false;
