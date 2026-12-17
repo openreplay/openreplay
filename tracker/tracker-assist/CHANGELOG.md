@@ -1,3 +1,8 @@
+## 11.0.26
+
+- remote control: typing into a masked input or textarea no longer overwrites it with stars. The agent's copy of a masked field shows stars (or nothing for hidden fields and passwords), and that text replaced the real value; the agent's edit is now applied to the real value instead, at the same place. In a hidden field, what the agent types replaces the value
+- remote control into inputs inside shadow DOM (Lit and other web components) also needs the agent-side fix in the OpenReplay dashboard (player), which now focuses the input inside the component instead of its host
+
 ## 11.0.25
 
 - `singleStream` option: while an agent watches the session, the recording is sent to the agent only and not to the backend, so the page uploads one stream instead of two. The saved replay has a gap for that time (events, errors and network requests from it are not saved either) and continues from a full snapshot once the last agent leaves or the assist connection drops, also in a background tab. With `requestConfirm`, the pause starts after the user approves. Needs tracker 20.0.1+; off by default

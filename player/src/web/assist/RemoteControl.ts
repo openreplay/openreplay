@@ -133,7 +133,13 @@ export default class RemoteControl {
 
     const data = this.screen.getInternalViewportCoordinates(e);
     // const el = this.screen.getElementFromPoint(e); // requires requestiong node_id from domManager
-    const el = this.screen.getElementFromInternalPoint(data);
+    let el = this.screen.getElementFromInternalPoint(data);
+    // web components keep their inputs in shadow roots
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(data.x, data.y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
     if (isHTMLElement(el)) {
       el.focus();
       el.oninput = (e) => {
