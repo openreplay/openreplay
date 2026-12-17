@@ -336,6 +336,35 @@ describe('RemoteControl', () => {
       expect(type('Z*****')).toBe('Zsecret1')
     })
 
+    describe('after an edit with fewer stars than characters', () => {
+      beforeEach(() => {
+        remoteControl = new RemoteControl(options, onGrand, onRelease, onBusy, () => null, (v: string) =>
+          Math.max(0, v.length - 2),
+        )
+        remoteControl.agentID = id
+        remoteControl.status = RCStatus.Enabled
+        remoteControl.mouse = {}
+        focus(field)
+        expect(type('******x')).toBe('secret12x')
+      })
+
+      test('clearing the field clears it', () => {
+        expect(type('')).toBe('')
+      })
+
+      test('replacing everything replaces the value', () => {
+        expect(type('z')).toBe('z')
+      })
+
+      test('deleting the stars keeps what the agent typed', () => {
+        expect(type('x')).toBe('x')
+      })
+
+      test('a backspace before the agent text removes one character', () => {
+        expect(type('*****x')).toBe('secret1x')
+      })
+    })
+
     test('the page changing the value starts from its new value', () => {
       expect(type('********x')).toBe('secret12x')
       field.value = 'SECRET12X'
