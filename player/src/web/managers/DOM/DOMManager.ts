@@ -58,6 +58,13 @@ function setupWindowLogging(
   window.checkVRoots = () => olVRoots;
 }
 
+/** the focused element, also inside shadow roots (the document sees their host) */
+function deepActiveElement(doc: Document): Element | null {
+  let el = doc.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
 const IGNORED_ATTRS = ['autocomplete'];
 /** Keeps the sprite map last among <body>'s children, whatever indices the message stream uses. */
 const SPRITE_MAP_INDEX = Number.MAX_SAFE_INTEGER - 100;
@@ -563,7 +570,7 @@ export default class DOMManager extends ListWalker<Message> {
         }
         const val = msg.mask > 0 ? '*'.repeat(msg.mask) : msg.value;
         const doc = this.screen.document;
-        if (doc && nodeWithValue === doc.activeElement) {
+        if (doc && nodeWithValue === deepActiveElement(doc)) {
           // For the case of Remote Control
           nodeWithValue.onblur = () => {
             nodeWithValue.value = val;

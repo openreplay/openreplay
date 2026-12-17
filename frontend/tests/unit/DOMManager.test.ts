@@ -121,6 +121,21 @@ describe('SetInputValue on nodes in the replay iframe', () => {
     input.blur();
     expect(input.value).toBe('2');
   });
+
+  it('defers the update for a focused input inside a shadow root', () => {
+    const input = mount('input', 973);
+    const host = frameDoc.createElement('div');
+    frameDoc.body.appendChild(host);
+    host.attachShadow({ mode: 'open' }).appendChild(input);
+    input.focus();
+    expect(frameDoc.activeElement).toBe(host);
+
+    setInputValue(973, 'ignored', 9);
+    expect(input.value).toBe('');
+
+    input.blur();
+    expect(input.value).toBe('*********');
+  });
 });
 
 describe('SetInputValue on a <select>', () => {
