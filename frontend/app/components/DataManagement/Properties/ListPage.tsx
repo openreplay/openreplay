@@ -90,10 +90,11 @@ function ListPage() {
     queryKey: ['props-list', siteId, 'events'],
     queryFn: () => fetchList('events'),
   });
-  const isPending = users.isPending || events.isPending;
-  const failed = (
-    view === 'all' ? [users, events] : [view === 'users' ? users : events]
-  ).filter((q) => q.isLoadingError);
+  const sourcesFor = (kind: Kind | null) =>
+    kind === 'users' ? [users] : kind === 'events' ? [events] : [users, events];
+  const listSources = sourcesFor(view === 'all' ? null : view);
+  const isPending = listSources.some((q) => q.isPending);
+  const failed = listSources.filter((q) => q.isLoadingError);
   const all = React.useMemo(
     () => [...tagged('users', users.data), ...tagged('events', events.data)],
     [users.data, events.data],
@@ -134,10 +135,11 @@ function ListPage() {
       (p) => p.name === picked && (!pickedKind || p.kind === pickedKind),
     );
     const backLabel = t('Properties');
-    if (isPending || !prop)
+    const propPending = sourcesFor(pickedKind).some((q) => q.isPending);
+    if (propPending || !prop)
       return (
         <PageCard back={{ label: backLabel, onClick: back }} title={picked}>
-          {isPending ? (
+          {propPending ? (
             <SkeletonRows rows={4} columns={[30, 70]} />
           ) : (
             <EmptyState
