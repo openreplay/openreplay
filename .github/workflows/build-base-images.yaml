@@ -46,7 +46,7 @@ jobs:
 
           # Define all available images with their versions
           # Format: image:version or just image (for single version)
-          ALL_IMAGES='["kafka", "postgres:17", "postgres:18", "valkey"]'
+          ALL_IMAGES='["kafka", "minio", "postgres:17", "postgres:18", "valkey"]'
 
           if [[ "$IMAGES_INPUT" == "all" ]] || [[ -z "$IMAGES_INPUT" ]]; then
             MATRIX="$ALL_IMAGES"
@@ -120,6 +120,10 @@ jobs:
             case "$IMAGE_NAME" in
               kafka)
                 VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                ;;
+              minio)
+                # Fixed tag: v1.24/v1.25 charts pin minio:2025.
+                VERSION="2025"
                 ;;
               nginx)
                 VERSION=$(grep -oP "FROM openresty/openresty:\K[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$DOCKERFILE" || echo "1.27.1.2")
@@ -260,6 +264,10 @@ jobs:
             case "$IMAGE_NAME" in
               kafka)
                 VERSION=$(grep -oP "kafka~\K[0-9]+" "$DOCKERFILE" || echo "3")
+                ;;
+              minio)
+                # Fixed tag: v1.24/v1.25 charts pin minio:2025.
+                VERSION="2025"
                 ;;
               nginx)
                 VERSION=$(grep -oP "FROM openresty/openresty:\K[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$DOCKERFILE" || echo "1.27.1.2")

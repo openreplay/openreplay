@@ -33,6 +33,28 @@ rm -f "${d:?}"/*
 (cd "$d" && WANT=2 bash -ec "$check") >/dev/null 2>&1 &&
   ko "b2/no digest passes" || ok "b2/no digest fails"
 
+# b3: every image in the matrix has a Dockerfile (minio lost it in #4616)
+all=$(yq '.jobs.prepare.steps[] | select(.id == "set-matrix") | .run' "$wf" |
+  grep -oP "ALL_IMAGES='\K[^']+")
+grep -q '"minio"' <<<"$all" && ok "b3/minio in matrix" || ko "b3/minio not in matrix: $all"
+for img in $(jq -r '.[]' <<<"$all"); do
+  ctx=$root/scripts/dockerfiles/${img%%:*}
+  [[ $img == *:* ]] && ctx=$ctx/${img##*:}
+  [[ -f $ctx/Dockerfile ]] && ok "b3/$img Dockerfile" || ko "b3/$img: no $ctx/Dockerfile"
+done
+
+# b4: tag that each image gets from its Dockerfile
+ver=$(yq '.jobs.build.steps[] | select(.id == "app-version") | .run' "$wf")
+tag_of() { # <image name>
+  local out; out=$(mktemp)
+  sed -e "s|\${{ steps.parse.outputs.context }}|$root/scripts/dockerfiles/$1|" \
+    -e "s|\${{ steps.parse.outputs.name }}|$1|" \
+    -e 's|\${{ steps.parse.outputs.version }}||' <<<"$ver" |
+    GITHUB_OUTPUT=$out bash >/dev/null 2>&1
+  grep -oP '^version=\K.*' "$out"; rm -f "$out"
+}
+[[ $(tag_of minio) == 2025 ]] && ok "b4/minio tag 2025" || ko "b4/minio tag '$(tag_of minio)', want 2025"
+
 if out=$(docker run --rm -v "$root:/repo" -w /repo rhysd/actionlint:latest \
   -no-color -shellcheck= .github/workflows/build-base-images.yaml 2>&1); then
   ok "actionlint"
