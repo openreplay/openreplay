@@ -68,7 +68,7 @@ ingress-nginx:
       setAsDefaultIngress: false
     resources:
       requests:
-        cpu: "2"
+        cpu: 100m
         memory: 4Gi
       limits:
         memory: 4Gi
