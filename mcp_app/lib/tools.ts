@@ -5,40 +5,42 @@ import dns from "node:dns/promises";
 import https from "node:https";
 import type { IncomingMessage } from "node:http";
 import { state, signOut, setAppUrl, generateAuthCode, assertHttpsUrl, allowMobUrls, isMobUrlAllowed, addPendingAuthCode, dropPendingAuthCode } from "./state.js";
-import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchEvent, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, storeLogin, listProjects, loginStillWanted } from "./api.js";
+import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, inScope, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, storeLogin, loginStillWanted } from "./api.js";
 import { errorResult, describeError, UsageError } from "./errors.js";
 import { APP_VERSION } from "./version.js";
 import { buildTimeline, timelineLine, formatOffset, parseOffset } from "./sessionDigest.js";
 import {
-  ConfigureBackendSchema,
-  LoginJwtSchema,
-  CompleteLoginSchema,
-  FetchChartDataSchema,
+  NoArgsSchema,
+  LogInSchema,
+  LogOutSchema,
+  ReadApiSchema,
   GetSessionDetailsSchema,
   ViewRecentSessionsSchema,
-  ViewSessionsChartSchema,
+  ViewChartSchema,
   ViewUserJourneySchema,
   ViewWebVitalsSchema,
-  ViewTableChartSchema,
   ViewFunnelSchema,
   ViewSessionReplaySchema,
-  ProjectSchema,
-  FetchEventsSchema,
-  FetchUsersSchema,
+  GetAvailableFiltersSchema,
+  ListEventsSchema,
+  ListUsersSchema,
+  GetUserSchema,
   SearchLogsSchema,
   GetLogLinesSchema,
   SearchDocsSchema,
   RefreshReplayUrlsSchema,
   FetchUrlSchema,
   FetchMobChunkSchema,
+  WidgetDataSchema,
   ListSmartIssuesSchema,
   GetSmartIssueSchema,
   ListSmartTestsSchema,
   GetSmartTestSchema,
   ListSmartTestRunsSchema,
   GetSmartTestRunSchema,
-  TriggerSmartTestRunSchema,
+  RunSmartTestSchema,
 } from "./schemas.js";
+import { scoped, applyScope, refreshPlanFeatures, isListed, offered } from "./toolsets.js";
 import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues, TOP_VALUE_CHARS, LOG_TEXT_NOTE } from "./logs.js";
 import { fetchSmartIssues, fetchSmartIssue, fetchSmartTests, fetchSmartTest, fetchSmartTestRuns, fetchSmartTestRun, triggerSmartTestRun } from "./agents.js";
 
@@ -89,7 +91,8 @@ function fillTimeseriesGaps(points: any[], start: number, end: number, density: 
 
 // In-memory cache for the OpenReplay docs index (llms-full.txt).
 // File is small (~40 KB) and updates infrequently, so a 12h TTL is plenty.
-const DOCS_INDEX_URL = "https://docs.openreplay.com/llms-full.txt";
+// Overridable so the e2e test can serve the index itself.
+const DOCS_INDEX_URL = process.env.OPENREPLAY_DOCS_INDEX_URL || "https://docs.openreplay.com/llms-full.txt";
 const DOCS_CACHE_TTL_MS = 60 * 60 * 12 * 1000;
 let docsCache: { content: string; fetchedAt: number } | null = null;
 
@@ -350,10 +353,71 @@ function isMobilePlatform(platform: unknown): boolean {
   return typeof platform === "string" && /ios|android/i.test(platform);
 }
 
-const jsonResult = (data: unknown, meta?: Record<string, unknown>) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(data) }],
+// What one result may put in the model's context. Over it, the longest array is
+// cut and the result says so; the widget's share (_meta) is not counted.
+export const MAX_RESULT_CHARS = 24_000;
+
+// null fields are boilerplate to the model; leaving them out loses nothing.
+const dropNulls = (_key: string, value: unknown) => (value === null ? undefined : value);
+
+export function fitResult(data: unknown, max = MAX_RESULT_CHARS, hint?: string): string {
+  const text = JSON.stringify(data, dropNulls);
+  if (text.length <= max || !data || typeof data !== "object" || Array.isArray(data)) return text;
+  const record = data as Record<string, unknown>;
+  const longest = Object.keys(record)
+    .filter((k) => Array.isArray(record[k]))
+    .sort((a, b) => JSON.stringify(record[b]).length - JSON.stringify(record[a]).length)[0];
+  if (!longest) return text;
+  const items = record[longest] as unknown[];
+  // A paged list cut here would make "next page" skip the rows that didn't fit,
+  // so the page hints go and the way to page without gaps is a smaller limit.
+  const paged = typeof record.limit === "number" || typeof record.page === "number" || "nextPage" in record;
+  const withCut = (n: number) => {
+    const { nextPage: _next, ...rest } = record;
+    return JSON.stringify({
+      ...(paged ? rest : record),
+      [longest]: items.slice(0, n),
+      ...("returned" in record ? { returned: n } : {}),
+      truncated: {
+        field: longest, returned: n, of: items.length,
+        hint: hint ?? (paged
+          ? `Only ${n} of these ${items.length} fit the context. To page through without gaps, ask again with limit ${Math.max(n, 1)}.`
+          : "Cut to fit the context. Narrow the request (filters, period, limit)."),
+      },
+    }, dropNulls);
+  };
+  let lo = 0;
+  let hi = items.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (withCut(mid).length <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return withCut(lo);
+}
+
+const jsonResult = (data: unknown, meta?: Record<string, unknown>, cutHint?: string) => ({
+  content: [{ type: "text" as const, text: fitResult(data, MAX_RESULT_CHARS, cutHint) }],
   ...(meta ? { _meta: meta } : {}),
 });
+
+// Funnels and web vitals read every event in their series as part of the card
+// (a step, the measured page), so `filters` there may only narrow by attributes.
+function eventFilterNames(resolved: any[]): string[] {
+  return resolved.filter((f) => f.isEvent).map((f) => (f.isSegment ? `segment ${f.name}` : f.name));
+}
+
+// Every tool is registered through these, so its listing follows lib/toolsets.ts.
+const appTool = ((server: McpServer, name: string, config: any, cb: any) =>
+  scoped(name, registerAppTool(server, name, config, cb))) as unknown as typeof registerAppTool;
+const toolsOf = (server: McpServer) =>
+  ((name: string, config: any, cb: any) => scoped(name, server.registerTool(name, config, cb))) as unknown as McpServer["registerTool"];
+
+// Hints are set on every tool. Reads only touch the user's own OpenReplay
+// instance, a closed world; the docs index and recorded pages' CSS are not.
+// idempotentHint is only meaningful on writes (MCP spec), so reads leave it out.
+const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const READ_WEB = { ...READ, openWorldHint: true };
 
 // Every handler goes through this, so whatever it throws reaches the model as
 // the same {type:"error", code, error, nextStep} shape (lib/errors.ts).
@@ -414,28 +478,134 @@ function sessionSummary(siteId: string, sessionId: string, replay: any) {
   };
 }
 
+// The user journey for view_user_journey and for the widget's _widget_data:
+// what the model reads, and the nodes and links only the widget draws.
+type JourneyArgs = { projectName?: string; period?: string; startDate?: string; endDate?: string; filters?: any[]; startPoint?: string };
+async function journey(parsed: JourneyArgs) {
+  const siteId = await resolveSiteId(parsed);
+  const range = rangeOf(parsed, 7 * DAY_MS);
+  const warnings: string[] = [];
+  const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
+
+  let data = await fetchPathAnalysis(siteId, range.startTs, range.endTs, parsed.startPoint, resolvedFilters);
+
+  // Unwrap new series format if present
+  if (data?.series && typeof data.series === "object" && !data.nodes) {
+    const firstSeries = Object.values(data.series)[0] as any;
+    if (firstSeries?.nodes) data = firstSeries;
+  }
+
+  const nodes = data?.nodes || [];
+  const links = data?.links || [];
+  const startingNode = nodes.find((n: any) => n.startingNode);
+
+  const dropLinks = links.filter((l: any) => {
+    const target = nodes.find((n: any) => n.id === l.target);
+    return target?.eventType === "DROP";
+  }).sort((a: any, b: any) => b.sessionsCount - a.sessionsCount);
+
+  const depth1Links = links.filter((l: any) => {
+    const target = nodes.find((n: any) => n.id === l.target);
+    return target && target.depth === 1 && target.eventType === "LOCATION";
+  }).sort((a: any, b: any) => b.sessionsCount - a.sessionsCount);
+
+  const topDestinations = depth1Links.slice(0, 5).map((l: any) => {
+    const target = nodes.find((n: any) => n.id === l.target);
+    return { path: target?.name, sessions: l.sessionsCount, percentage: l.value };
+  });
+
+  // Every node and link is for the widget; the model reads the biggest transitions.
+  const nodeName = (id: unknown) => {
+    const node = nodes.find((n: any) => n.id === id);
+    return node ? (node.eventType === "DROP" ? "(exit)" : node.name) : String(id);
+  };
+  const topTransitions = [...links]
+    .sort((a: any, b: any) => (b.sessionsCount ?? 0) - (a.sessionsCount ?? 0))
+    .slice(0, 15)
+    .map((l: any) => ({ from: nodeName(l.source), to: nodeName(l.target), sessions: l.sessionsCount, percentage: l.value }));
+
+  return {
+    data: {
+      type: "user_journey",
+      siteId,
+      project: projectName(siteId),
+      ...describeRange(range),
+      startPoint: parsed.startPoint,
+      summary: {
+        startPoint: startingNode?.name || parsed.startPoint || "auto (most popular)",
+        totalNodes: nodes.length,
+        totalLinks: links.length,
+        topDropOff: dropLinks[0] ? {
+          sessions: dropLinks[0].sessionsCount,
+          percentage: dropLinks[0].value,
+        } : undefined,
+        topDestinations,
+      },
+      ...withWarnings(warnings),
+      topTransitions,
+    },
+    view: { nodes, links },
+  };
+}
+
 // Register UI tools
 export function registerUITools(server: McpServer, resourceUri: string) {
+  // CSP is declared on the UI resource (server.ts), which is where hosts read it.
   const ui = (visibility: ("model" | "app")[] = ["model"]) => ({
-    ui: { resourceUri, visibility, csp: { connectDomains: uiConnectDomains() } },
+    ui: { resourceUri, visibility },
   });
-  const readOnly = { readOnlyHint: true, openWorldHint: true };
 
-  registerAppTool(
+  // view_chart with rankBy: the table card, sessions ranked by one dimension.
+  type ChartArgs = { projectName?: string; period?: string; startDate?: string; endDate?: string; filters?: any[]; rankBy: string; limit?: number };
+  async function rankSessions(parsed: ChartArgs) {
+    const siteId = await resolveSiteId(parsed);
+    const range = rangeOf(parsed, 7 * DAY_MS);
+    const warnings: string[] = [];
+    const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
+
+    const limit = Math.min(Math.max(Math.floor(parsed.limit || 20), 1), 100);
+    const data = await fetchTableData(siteId, range.startTs, range.endTs, parsed.rankBy, limit, resolvedFilters);
+
+    const titleMap: Record<string, string> = {
+      LOCATION: "Top Pages",
+      jsException: "Top JS Errors",
+      REQUEST: "Top Network Requests",
+      userBrowser: "Top Browsers",
+      userCountry: "Top Countries",
+      userDevice: "Top Devices",
+      userId: "Top Users",
+      referrer: "Top Referrers",
+      screenResolution: "Top Screen Resolutions",
+    };
+    const title = titleMap[parsed.rankBy] || `Top ${parsed.rankBy}`;
+
+    const values = data?.values || [];
+    const summaryLines = values.slice(0, 10).map((v: any, i: number) =>
+      `${i + 1}. ${v.name ?? "(empty)"}: ${v.total} sessions`
+    );
+
+    return jsonResult({
+      type: "table_chart",
+      siteId,
+      project: projectName(siteId),
+      ...describeRange(range),
+      metricOf: parsed.rankBy,
+      title,
+      ...withWarnings(warnings),
+      data,
+      summary: summaryLines.join("\n"),
+    });
+  }
+
+  appTool(
     server,
     "view_recent_sessions",
     {
-      title: "OpenReplay Sessions",
-      annotations: readOnly,
+      title: "Sessions",
+      annotations: READ,
       description:
-        "Find sessions and show them as a list the user can play from. Returns the sessions (user, start, duration, device, " +
-        "location, error and event counts, issue types) plus `total`, the number that matched. " +
-        "Covers the last 24 hours unless period or dates are given; widen it for one user's history or older sessions. " +
-        "`filters` narrow by user, location, device, pages visited, clicks, requests, errors, duration or metadata; " +
-        "take names from get_available_filters. " +
-        "e.g. one user's month: period '30d', filters [{name:'userId', value:['jane@acme.com']}]. " +
-        "Sessions with failed API calls: filters [{name:'REQUEST', properties:[{name:'status', value:[400], operator:'>='}]}]. " +
-        "Follow up with get_session_details (what happened) or view_session_replay (watch it).",
+        "Find sessions and list them for the user to play: user, start, duration, device, location, counts, issue " +
+        "types, and the total matched. Default 24h. Next: get_session_details or view_session_replay.",
       inputSchema: ViewRecentSessionsSchema,
       _meta: ui(),
     },
@@ -446,7 +616,9 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       const warnings: string[] = [];
       const resolvedFilters = await resolveFilters(siteId, args.filters ?? [], warnings);
 
-      const { sessions, total } = await fetchRecentSessions(siteId, limit, resolvedFilters, range);
+      const page = Math.max(Math.floor(args.page || 1), 1);
+      const { sessions, total } = await fetchRecentSessions(siteId, limit, resolvedFilters, range, page);
+      const more = total > (page - 1) * limit + sessions.length;
 
       return jsonResult({
         type: "session_list",
@@ -454,7 +626,10 @@ export function registerUITools(server: McpServer, resourceUri: string) {
         project: projectName(siteId),
         ...describeRange(range),
         total,
+        page,
+        limit,
         returned: sessions.length,
+        ...(more && sessions.length ? { nextPage: page + 1 } : {}),
         ...(sessions.length === 0
           ? { hint: "Nothing matched. Widen the range (e.g. period '30d') or loosen the filters before telling the user there is nothing." }
           : {}),
@@ -464,20 +639,20 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     })
   );
 
-  registerAppTool(
+  appTool(
     server,
     "view_chart",
     {
-      title: "OpenReplay Sessions Chart",
-      annotations: readOnly,
+      title: "Sessions Chart",
+      annotations: READ,
       description:
-        "Line chart of the number of sessions over time; returns the points and the total. " +
-        "Use for trends and 'how many sessions' questions, with the same `filters` as view_recent_sessions " +
-        "(e.g. sessions from France on mobile, or sessions that reached /signup). Last 7 days by default.",
-      inputSchema: ViewSessionsChartSchema,
+        "Session counts over time, or ranked by rankBy (top pages, requests, referrers, browsers, countries, devices, " +
+        "users). Default 7d.",
+      inputSchema: ViewChartSchema,
       _meta: ui(),
     },
     guard(async (parsed) => {
+      if (parsed.rankBy) return rankSessions(parsed as typeof parsed & { rankBy: string });
       const siteId = await resolveSiteId(parsed);
       const range = rangeOf(parsed, 7 * DAY_MS);
       const { startTs, endTs } = range;
@@ -559,85 +734,33 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     })
   );
 
-  registerAppTool(
+  appTool(
     server,
     "view_user_journey",
     {
-      title: "OpenReplay User Journey",
-      annotations: readOnly,
+      title: "User Journey",
+      annotations: READ,
       description:
-        "Sankey diagram of the pages users move through, starting from the most common entry pages or from `startPoint`. " +
-        "Use for 'where do users go after /pricing' and where they leave the site. Returns a summary (top destinations, " +
-        "biggest exit) with the nodes and links. For conversion through specific steps use view_funnel. Last 7 days by default.",
+        "Sankey of the pages users move through from the top entry pages or startPoint, with the biggest transitions " +
+        "and exits. Known steps: view_funnel. Default 7d.",
       inputSchema: ViewUserJourneySchema,
       _meta: ui(),
     },
     guard(async (parsed) => {
-      const siteId = await resolveSiteId(parsed);
-      const range = rangeOf(parsed, 7 * DAY_MS);
-      const warnings: string[] = [];
-      const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
-
-      let data = await fetchPathAnalysis(siteId, range.startTs, range.endTs, parsed.startPoint, resolvedFilters);
-
-      // Unwrap new series format if present
-      if (data?.series && typeof data.series === "object" && !data.nodes) {
-        const firstSeries = Object.values(data.series)[0] as any;
-        if (firstSeries?.nodes) data = firstSeries;
-      }
-
-      const nodes = data?.nodes || [];
-      const links = data?.links || [];
-      const startingNode = nodes.find((n: any) => n.startingNode);
-
-      const dropLinks = links.filter((l: any) => {
-        const target = nodes.find((n: any) => n.id === l.target);
-        return target?.eventType === "DROP";
-      }).sort((a: any, b: any) => b.sessionsCount - a.sessionsCount);
-
-      const depth1Links = links.filter((l: any) => {
-        const target = nodes.find((n: any) => n.id === l.target);
-        return target && target.depth === 1 && target.eventType === "LOCATION";
-      }).sort((a: any, b: any) => b.sessionsCount - a.sessionsCount);
-
-      const topDestinations = depth1Links.slice(0, 5).map((l: any) => {
-        const target = nodes.find((n: any) => n.id === l.target);
-        return { path: target?.name, sessions: l.sessionsCount, percentage: l.value };
-      });
-
-      return jsonResult({
-        type: "user_journey",
-        siteId,
-        project: projectName(siteId),
-        ...describeRange(range),
-        startPoint: parsed.startPoint || null,
-        summary: {
-          startPoint: startingNode?.name || parsed.startPoint || "auto (most popular)",
-          totalNodes: nodes.length,
-          totalLinks: links.length,
-          topDropOff: dropLinks[0] ? {
-            sessions: dropLinks[0].sessionsCount,
-            percentage: dropLinks[0].value,
-          } : null,
-          topDestinations,
-        },
-        ...withWarnings(warnings),
-        nodes,
-        links,
-      });
+      const { data, view } = await journey(parsed);
+      return jsonResult(data, { view });
     })
   );
 
-  registerAppTool(
+  appTool(
     server,
     "view_web_vitals",
     {
-      title: "OpenReplay Web Vitals",
-      annotations: readOnly,
+      title: "Web Vitals",
+      annotations: READ,
       description:
-        "Page speed as six cards: DOM Complete, TTFB, Speed Index, FCP, LCP and CLS, each with its median and a " +
-        "good / medium / bad rating; returns P50, P75 and average per metric. Use for performance and loading-time questions. " +
-        "`filters` narrow it to a page (LOCATION with urlPath), device, browser or country. Last 7 days by default.",
+        "Page speed: P50, P75 and average with good/medium/bad ratings for DOM complete, TTFB, speed index, FCP, LCP " +
+        "and CLS. One page: a LOCATION urlPath filter. Default 7d.",
       inputSchema: ViewWebVitalsSchema,
       _meta: ui(),
     },
@@ -646,6 +769,15 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       const range = rangeOf(parsed, 7 * DAY_MS);
       const warnings: string[] = [];
       const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
+      // The card measures one page: at most one event, a LOCATION (the frontend caps it at one).
+      const events = resolvedFilters.filter((f) => f.isEvent);
+      if (events.length > 1 || events.some((f) => f.name !== "LOCATION" || f.isSegment)) {
+        throw new UsageError(
+          `Web vitals are measured per page; these event filters can't narrow them: ${eventFilterNames(resolvedFilters).join(", ")}.`,
+          "Pass at most one LOCATION filter (urlPath) for the page, plus attribute filters such as device, browser or country.",
+          "unsupported_filter",
+        );
+      }
 
       const data = await fetchWebVitals(siteId, range.startTs, range.endTs, resolvedFilters);
       const vitals = (data?.series ? Object.values(data.series)[0] : data) as any;
@@ -676,70 +808,15 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     })
   );
 
-  registerAppTool(
-    server,
-    "view_table_chart",
-    {
-      title: "OpenReplay Top Analytics",
-      annotations: readOnly,
-      description:
-        "Ranked bars for 'top X' and breakdown questions: most visited pages, top referrers, browsers, countries, devices, " +
-        "most active users, most frequent network requests. `metricOf` picks what is ranked; counts are sessions. " +
-        "Call it once per dimension. Last 7 days by default.",
-      inputSchema: ViewTableChartSchema,
-      _meta: ui(),
-    },
-    guard(async (parsed) => {
-      const siteId = await resolveSiteId(parsed);
-      const range = rangeOf(parsed, 7 * DAY_MS);
-      const warnings: string[] = [];
-      const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
-
-      const data = await fetchTableData(siteId, range.startTs, range.endTs, parsed.metricOf, parsed.limit, resolvedFilters);
-
-      const titleMap: Record<string, string> = {
-        LOCATION: "Top Pages",
-        REQUEST: "Top Network Requests",
-        userBrowser: "Top Browsers",
-        userCountry: "Top Countries",
-        userOs: "Top Operating Systems",
-        userDevice: "Top Devices",
-        userId: "Top Users",
-        referrer: "Top Referrers",
-        screenResolution: "Top Screen Resolutions",
-      };
-      const title = titleMap[parsed.metricOf] || `Top ${parsed.metricOf}`;
-
-      const values = data?.values || [];
-      const summaryLines = values.slice(0, 10).map((v: any, i: number) =>
-        `${i + 1}. ${v.name ?? "(empty)"}: ${v.total} sessions`
-      );
-
-      return jsonResult({
-        type: "table_chart",
-        siteId,
-        project: projectName(siteId),
-        ...describeRange(range),
-        metricOf: parsed.metricOf,
-        title,
-        ...withWarnings(warnings),
-        data,
-        summary: summaryLines.join("\n"),
-      });
-    })
-  );
-
-  registerAppTool(
+  appTool(
     server,
     "view_funnel",
     {
-      title: "OpenReplay Funnel",
-      annotations: readOnly,
+      title: "Funnel",
+      annotations: READ,
       description:
-        "Conversion funnel through ordered steps: how many sessions reach each step and where they drop. " +
-        "A step is a URL path (page view), or an event: {type:'CLICK', value:'Subscribe'} matches the element's label, " +
-        "INPUT its label, ISSUE an issue type (e.g. js_exception), and a custom event is {type:'<event name>'} alone. " +
-        "At least two steps. Use view_user_journey instead when the steps aren't known. Last 7 days by default.",
+        "Conversion through ordered steps and where sessions drop. A step is a URL path or {type, value}: CLICK/INPUT " +
+        "match the element label, ISSUE an issue type; a custom event is {type:'name'}. Default 7d.",
       inputSchema: ViewFunnelSchema,
       _meta: ui(),
     },
@@ -748,6 +825,15 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       const range = rangeOf(parsed, 7 * DAY_MS);
       const warnings: string[] = [];
       const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
+      // Every event in a funnel's series is a step, so an event filter would add one.
+      const eventNames = eventFilterNames(resolvedFilters);
+      if (eventNames.length) {
+        throw new UsageError(
+          `In a funnel, events are steps, so these filters would add steps: ${eventNames.join(", ")}.`,
+          "Put them in steps if they are steps; filters only take attributes (user, device, country, metadata, duration).",
+          "unsupported_filter",
+        );
+      }
 
       const stepFilters = await resolveFunnelSteps(siteId, parsed.steps);
       let data = await fetchFunnel(siteId, range.startTs, range.endTs, stepFilters, resolvedFilters);
@@ -793,21 +879,16 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     })
   );
 
-  registerAppTool(
+  appTool(
     server,
     "view_logs",
     {
       title: "Logs",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "Search backend logs (the OpenTelemetry log lines the user's services send to OpenReplay) and show them in a list " +
-        "the user can expand. Returns a digest, not raw lines: counts per level and where errors peak, the newest lines' " +
-        "messages grouped into patterns (with count, service and an example line id), the latest lines in one line each, " +
-        "and the services and attribute keys seen, to filter on. Full lines (attributes, stack traces) come from " +
-        "get_log_lines with those ids. `query` words must all be in the message; severities, services and attributes " +
-        "narrow it. `valuesOf` returns an attribute's top values instead. Last 24 hours by default, 30 days at most. " +
-        "e.g. checkout errors: severities ['error','fatal'], services ['checkout']; where they come from: the same with " +
-        "valuesOf {key:'http.route'}.",
+        "Search backend (OpenTelemetry) logs and show them. Returns a digest: level counts, error peaks, message " +
+        "patterns with example line ids, latest lines, services, keys. valuesOf: an attribute's top values. Default " +
+        "24h.",
       inputSchema: SearchLogsSchema,
       _meta: ui(),
     },
@@ -891,19 +972,15 @@ export function registerUITools(server: McpServer, resourceUri: string) {
     })
   );
 
-  registerAppTool(
+  appTool(
     server,
     "view_session_replay",
     {
-      title: "OpenReplay Session Replay",
-      annotations: readOnly,
+      title: "Session Replay",
+      annotations: READ,
       description:
-        "Play one session in an inline player: the recorded page, cursor and clicks on a timeline. " +
-        "Takes a sessionId from a session list, a Smart Issue or the user. `startAt` opens it at a moment, e.g. '2:05', " +
-        "an error's time from get_session_details, or a Smart Issue's issueAtMs. " +
-        "Returns who the session belongs to and a link to it in OpenReplay, not the recording: read get_session_details " +
-        "to say what happened. While the user watches, the player tells you where they paused; use that time with " +
-        "get_session_details (from/to) to answer 'what happened here?'. Web sessions only.",
+        "Play one session inline, optionally from startAt (an error's time from get_session_details, or a Smart Issue's " +
+        "issueAtMs). Returns its owner and link, not its content. Web sessions only.",
       inputSchema: ViewSessionReplaySchema,
       _meta: ui(["model", "app"]),
     },
@@ -950,7 +1027,33 @@ export function registerUITools(server: McpServer, resourceUri: string) {
   );
 }
 
-const MAX_RAW_RESULT_CHARS = 100_000;
+const MAX_RAW_RESULT_CHARS = 22_000;
+
+// A few of the API's GET routes change something: the frontend calls them to
+// toggle a bookmark, mark a notification read, reset a member or sign out.
+// read_api is listed as read-only, so it refuses those.
+const MUTATING_GET = /\/(favorite|logout|signup|reset|view|delete|remove|revoke|toggle|unsubscribe)(\/|$)/i;
+// Others answer with credentials: third-party integration keys, Smart Test
+// environments (the runner's logins and headers, which agents.ts never
+// returns), ingest keys, webhooks, Assist TURN credentials, the account's keys.
+const SECRET_GET = /\/(integrations?|environments|ingest-keys|webhooks|credentials|client)(\/|$)/i;
+
+// The API routes on the decoded path, so the guards look at it decoded too:
+// "/sessions/1/%66avorite" is "/sessions/1/favorite" to the router.
+function routedPath(endpoint: string): string {
+  let path = endpoint.split(/[?#]/, 1)[0];
+  for (let i = 0; i < 4; i++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      throw new UsageError(`${endpoint} has a malformed %-escape.`, "Pass the path as plain text.", "invalid_endpoint");
+    }
+    if (decoded === path) return path;
+    path = decoded;
+  }
+  throw new UsageError(`${endpoint} is encoded too many times.`, "Pass the path as plain text.", "invalid_endpoint");
+}
 
 // The approval already exists when the user has its code, so this only covers a slow instance.
 const POLL_DEFAULT_MS = 15_000;
@@ -978,16 +1081,18 @@ async function projectsOverview() {
 // Register internal tools
 export function registerInternalTools(server: McpServer) {
   const appOnly = { ui: { visibility: ["app" as const] } };
-  const readOnly = { readOnlyHint: true, openWorldHint: true };
+  const tool = toolsOf(server);
 
   // Fresh signed URLs for the widget: on first load when the host didn't pass
   // them along, after they expire, and after a server restart.
-  registerAppTool(
+  appTool(
     server,
     "_refresh_replay_urls",
     {
-      annotations: readOnly,
-      description: "Re-fetch signed mob file URLs for a session replay (internal use by UI only)",
+      title: "Refresh Replay Files",
+      annotations: READ,
+      description:
+        "Re-fetch signed mob file URLs for a session replay (internal use by UI only)",
       inputSchema: RefreshReplayUrlsSchema,
       _meta: appOnly,
     },
@@ -1003,13 +1108,35 @@ export function registerInternalTools(server: McpServer) {
     })
   );
 
+  // What a widget draws but the model never reads travels in the result's _meta.
+  // A host that drops _meta leaves the widget without it; the widget then asks here.
+  appTool(
+    server,
+    "_widget_data",
+    {
+      title: "Widget Data",
+      annotations: READ,
+      description: "Re-run a view tool and return the data only its widget draws (internal use by UI only)",
+      inputSchema: WidgetDataSchema,
+      _meta: appOnly,
+    },
+    guard(async (args) => {
+      const parsed = ViewUserJourneySchema.safeParse(args.arguments);
+      if (!parsed.success) throw new UsageError(`Invalid arguments for ${args.tool}: ${parsed.error.message}`);
+      const { data, view } = await journey(parsed.data);
+      return { content: [{ type: "text" as const, text: JSON.stringify({ ...data, ...view }) }] };
+    })
+  );
+
   // Proxy mob file fetches for the UI (sandbox CSP blocks direct fetch)
-  registerAppTool(
+  appTool(
     server,
     "_fetch_mob_file",
     {
-      annotations: readOnly,
-      description: "Read a mob file by URL in base64 chunks (internal use by UI only)",
+      title: "Read Replay File",
+      annotations: READ,
+      description:
+        "Read a mob file by URL in base64 chunks (internal use by UI only)",
       inputSchema: FetchMobChunkSchema,
       _meta: appOnly,
     },
@@ -1060,12 +1187,14 @@ export function registerInternalTools(server: McpServer) {
   // Proxy external stylesheet fetches for the replay iframe. Separate from
   // _fetch_mob_file because these URLs come from the recorded page, not from
   // this server — see assertProxyableCssUrl.
-  registerAppTool(
+  appTool(
     server,
     "_fetch_css",
     {
-      annotations: readOnly,
-      description: "Fetch an external stylesheet by URL and return base64 (internal use by UI only)",
+      title: "Fetch Stylesheet",
+      annotations: READ_WEB,
+      description:
+        "Fetch an external stylesheet by URL and return base64 (internal use by UI only)",
       inputSchema: FetchUrlSchema,
       _meta: appOnly,
     },
@@ -1093,195 +1222,166 @@ export function registerInternalTools(server: McpServer) {
     }
   );
 
-  server.registerTool(
-    "configure_backend",
+  // Signing out and switching instance are one tool: a switch always signs out,
+  // and log_in takes no URL, so the model can't move the login to another host
+  // while logging in.
+  tool(
+    "log_out",
     {
-      title: "Set OpenReplay Instance",
-      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+      title: "Log Out",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description:
-        "Point this connector at another OpenReplay instance: the URL the user opens in their browser " +
-        "(https://app.openreplay.com for cloud, their own host when self-hosted). Only when the user names an instance; " +
-        "switching signs out of the current one.",
-      inputSchema: ConfigureBackendSchema,
+        "Sign out and delete the stored login. With appUrl, also switch to that OpenReplay instance. Only when the user " +
+        "asks to sign out or names another instance.",
+      inputSchema: LogOutSchema,
     },
     guard(async (parsed) => {
+      if (!parsed.appUrl) {
+        await signOut();
+        return jsonResult({ loggedOut: true, appUrl: state.appUrl });
+      }
       const switched = await setAppUrl(assertHttpsUrl(parsed.appUrl));
+      if (!switched) await signOut();
+      // The new instance's plan isn't known yet, so its tools are listed again until it is.
+      applyScope(server);
       return jsonResult({
+        loggedOut: true,
         appUrl: state.appUrl,
         switched,
-        ...(switched ? { next: "Signed out of the previous instance. Call login_browser to log in to this one." } : {}),
+        next: "Call log_in to log in to this instance.",
       });
     })
   );
 
-  server.registerTool(
-    "login_jwt",
+  // One tool for both steps of a browser login. The second step needs the code
+  // the approval page shows the user, so it can't be chained behind the first.
+  // Tokens are never taken as an argument: OPENREPLAY_TOKEN covers service accounts.
+  tool(
+    "log_in",
     {
-      title: "Log In With Token",
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      title: "Log In",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
-        "Log in with an OpenReplay token the user pasted. The token is checked before it is kept. " +
-        "Without a token from the user, use login_browser.",
-      inputSchema: LoginJwtSchema,
+        "Log in to the configured instance. Without code: returns a link; write it to the user and end your turn. After " +
+        "they approve, the page shows them a code: call again with it. Another instance: log_out with its appUrl first.",
+      inputSchema: LogInSchema,
     },
     guard(async (parsed) => {
-      const check = { token: parsed.jwt.trim(), appUrl: state.appUrl };
-      const epoch = state.authEpoch;
-      let projects;
-      try {
-        projects = await listProjects(check);
-      } catch (err) {
-        const info = describeError(err);
-        throw new UsageError(
-          info.isAuthError
-            ? `${state.appUrl} did not accept that token. It was not saved.`
-            : `Could not check the token against ${state.appUrl}: ${info.error} It was not saved.`,
-          "Check the token and that it belongs to this instance (configure_backend switches instance), or use login_browser.",
-          "invalid_token",
-        );
-      }
-      // A sign-out or instance switch while the check was out cancels this login.
-      if (state.authEpoch !== epoch) {
-        throw new UsageError("Signed out or switched instance while the token was being checked. It was not saved.", "Call login_jwt again if the login is still wanted.", "login_cancelled");
-      }
-      await storeLogin(check.token);
-      state.projects = projects;
-      return jsonResult({ type: "auth_success", appUrl: state.appUrl, projects, currentProject: null });
+      if (parsed.code) return finishLogin({ ...parsed, code: parsed.code });
+      return startLogin();
     })
   );
 
   // Returns the URL immediately. No browser is launched from here: spawning a
   // shell to "open" a model-influenced URL is an injection risk.
-  server.registerTool(
-    "login_browser",
+  async function startLogin() {
+    const appUrl = assertHttpsUrl(state.appUrl);
+
+    const authCode = generateAuthCode();
+    addPendingAuthCode(authCode);
+    // Built from the validated instance host, so it is same-origin with the backend.
+    // app_version tells the approval page whether this app can take the approval code
+    // (1.2.0 and later); a link without it comes from an older app. It only picks the
+    // message shown: the backend requires the code whatever the link says.
+    const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}&app_version=${encodeURIComponent(APP_VERSION)}`;
+
+    return jsonResult({
+      type: "auth_pending",
+      authorizeUrl,
+      state: authCode,
+      appUrl,
+      next: "Write authorizeUrl to the user now as a clickable link. Ask them to approve it and to tell you the " +
+        "approval code the page shows afterwards, then end your turn: nothing can be approved until they see the link. " +
+        "When they give you the code, call log_in with it.",
+    });
+  }
+
+  async function finishLogin(parsed: { code: string; state?: string; timeoutMs?: number }) {
+    // The first request after a login is also the first proof that the API
+    // takes the token; when it fails, say so here rather than on the next call.
+    const loggedIn = async () => {
+      try {
+        return jsonResult({ type: "auth_success", appUrl: state.appUrl, ...(await projectsOverview()) });
+      } catch (err) {
+        const info = describeError(err);
+        return jsonResult({
+          type: "auth_success",
+          appUrl: state.appUrl,
+          warning: `The login went through, but the first request after it failed. ${info.error}`,
+          next: info.nextStep,
+        });
+      }
+    };
+
+    const authCode = parsed.state || state.pendingAuthCodes[state.pendingAuthCodes.length - 1];
+    // Finished already: another call (or another poll) picked the approval up.
+    if (state.jwt && (!authCode || !state.pendingAuthCodes.includes(authCode))) return loggedIn();
+    if (!authCode) {
+      throw new UsageError("No login in progress.", "Call log_in without a code first.", "no_pending_login");
+    }
+
+    // A code this process doesn't know (the server restarted since the link was issued) is tracked from here.
+    if (!state.pendingAuthCodes.includes(authCode)) addPendingAuthCode(authCode);
+
+    const appUrl = state.appUrl;
+    const epoch = state.authEpoch;
+    const timeoutMs = Math.min(Math.max(parsed.timeoutMs ?? POLL_DEFAULT_MS, 1_000), POLL_MAX_MS);
+    const result = await pollForAuth(appUrl, authCode, state.clientId!, parsed.code.trim(), timeoutMs);
+
+    if (result.jwt) {
+      // The instance was switched, or this login was finished or dropped, while waiting:
+      // the token belongs to a login nobody is waiting for any more.
+      if (state.authEpoch !== epoch || !loginStillWanted(appUrl, authCode)) {
+        if (state.jwt) return loggedIn();
+        throw new UsageError("That login was cancelled while waiting.", "Call log_in without a code to start again.", "login_cancelled");
+      }
+      await storeLogin(result.jwt);
+      void refreshPlanFeatures(server);
+      return loggedIn();
+    }
+
+    // The approval may have been redeemed elsewhere while this poll ran; the code then goes dead.
+    if (state.jwt && !state.pendingAuthCodes.includes(authCode)) return loggedIn();
+
+    const { lastStatus, firstError } = result.summary;
+    if (lastStatus === 408) {
+      dropPendingAuthCode(authCode);
+      throw new UsageError("The approval code was entered too late and the login expired.", "Call log_in without a code for a new link.", "login_link_expired");
+    }
+    if (lastStatus === 404 || lastStatus === 422) {
+      throw new UsageError(
+        "That approval code was not accepted: it doesn't match this login, or it was already used.",
+        "Ask the user to read the code again from the approval page. If it still fails, call log_in without a code for a new link.",
+        "login_code_rejected",
+      );
+    }
+    if (result.aborted) {
+      throw new UsageError("The login was cancelled (signed out or instance switched).", "Call log_in without a code to start again.", "login_cancelled");
+    }
+    const unreachable = lastStatus === "fetch_error" || (typeof lastStatus === "number" && lastStatus >= 500);
+    return jsonResult({
+      type: "auth_pending",
+      waitedMs: result.durationMs,
+      ...(unreachable
+        ? {
+            problem: `${state.appUrl} isn't answering the login check (${firstError || `HTTP ${lastStatus}`}).`,
+            next: "Check the instance URL with the user; log_out with appUrl changes it.",
+          }
+        : {
+            next: "The login check did not finish in time. Call log_in again with the same code.",
+          }),
+    });
+  }
+
+  tool(
+    "list_projects",
     {
-      title: "Log In",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      title: "Projects and Login",
+      annotations: READ,
       description:
-        "Start a login: returns a link the user has to open and approve. Write the link to the user straight away, " +
-        "before calling anything else: they can't approve what they haven't been shown. After they approve, the page " +
-        "shows them an approval code: ask them for it and pass it to complete_login. " +
-        "Logs in to the configured instance (get_auth_status shows which).",
-    },
-    guard(async () => {
-      const appUrl = assertHttpsUrl(state.appUrl);
-
-      const authCode = generateAuthCode();
-      addPendingAuthCode(authCode);
-      // Built from the validated instance host, so it is same-origin with the backend.
-      // app_version tells the approval page whether this app can take the approval code
-      // (1.2.0 and later); a link without it comes from an older app. It only picks the
-      // message shown: the backend requires the code whatever the link says.
-      const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}&app_version=${encodeURIComponent(APP_VERSION)}`;
-
-      return jsonResult({
-        type: "auth_pending",
-        authorizeUrl,
-        state: authCode,
-        appUrl,
-        next: "Write authorizeUrl to the user now as a clickable link. Ask them to approve it and to tell you the " +
-          "approval code the page shows afterwards, then end your turn: nothing can be approved until they see the link. " +
-          "When they give you the code, call complete_login with it.",
-      });
-    })
-  );
-
-  server.registerTool(
-    "complete_login",
-    {
-      title: "Finish Login",
-      annotations: { readOnlyHint: false, openWorldHint: true },
-      description:
-        "Finish the login started by login_browser, with the approval code the page showed the user after they " +
-        "approved the link. Only call it with a code the user gave you; never guess one. " +
-        "Returns auth_success with the account's projects.",
-      inputSchema: CompleteLoginSchema,
-    },
-    guard(async (parsed) => {
-      // The first request after a login is also the first proof that the API
-      // takes the token; when it fails, say so here rather than on the next call.
-      const loggedIn = async () => {
-        try {
-          return jsonResult({ type: "auth_success", appUrl: state.appUrl, ...(await projectsOverview()) });
-        } catch (err) {
-          const info = describeError(err);
-          return jsonResult({
-            type: "auth_success",
-            appUrl: state.appUrl,
-            warning: `The login went through, but the first request after it failed. ${info.error}`,
-            next: info.nextStep,
-          });
-        }
-      };
-
-      const authCode = parsed.state || state.pendingAuthCodes[state.pendingAuthCodes.length - 1];
-      // Finished already: another call (or another poll) picked the approval up.
-      if (state.jwt && (!authCode || !state.pendingAuthCodes.includes(authCode))) return loggedIn();
-      if (!authCode) {
-        throw new UsageError("No login in progress.", "Call login_browser first.", "no_pending_login");
-      }
-
-      // A code this process doesn't know (the server restarted since login_browser) is tracked from here.
-      if (!state.pendingAuthCodes.includes(authCode)) addPendingAuthCode(authCode);
-
-      const appUrl = state.appUrl;
-      const epoch = state.authEpoch;
-      const timeoutMs = Math.min(Math.max(parsed.timeoutMs ?? POLL_DEFAULT_MS, 1_000), POLL_MAX_MS);
-      const result = await pollForAuth(appUrl, authCode, state.clientId!, parsed.code.trim(), timeoutMs);
-
-      if (result.jwt) {
-        // The instance was switched, or this login was finished or dropped, while waiting:
-        // the token belongs to a login nobody is waiting for any more.
-        if (state.authEpoch !== epoch || !loginStillWanted(appUrl, authCode)) {
-          if (state.jwt) return loggedIn();
-          throw new UsageError("That login was cancelled while waiting.", "Call login_browser to start again.", "login_cancelled");
-        }
-        await storeLogin(result.jwt);
-        return loggedIn();
-      }
-
-      // The approval may have been redeemed elsewhere while this poll ran; the code then goes dead.
-      if (state.jwt && !state.pendingAuthCodes.includes(authCode)) return loggedIn();
-
-      const { lastStatus, firstError } = result.summary;
-      if (lastStatus === 408) {
-        dropPendingAuthCode(authCode);
-        throw new UsageError("The approval code was entered too late and the login expired.", "Call login_browser for a new link.", "login_link_expired");
-      }
-      if (lastStatus === 404 || lastStatus === 422) {
-        throw new UsageError(
-          "That approval code was not accepted: it doesn't match this login, or it was already used.",
-          "Ask the user to read the code again from the approval page. If it still fails, call login_browser for a new link.",
-          "login_code_rejected",
-        );
-      }
-      if (result.aborted) {
-        throw new UsageError("The login was cancelled (signed out or instance switched).", "Call login_browser to start again.", "login_cancelled");
-      }
-      const unreachable = lastStatus === "fetch_error" || (typeof lastStatus === "number" && lastStatus >= 500);
-      return jsonResult({
-        type: "auth_pending",
-        waitedMs: result.durationMs,
-        ...(unreachable
-          ? {
-              problem: `${state.appUrl} isn't answering the login check (${firstError || `HTTP ${lastStatus}`}).`,
-              next: "Check the instance URL with the user; configure_backend changes it.",
-            }
-          : {
-              next: "The login check did not finish in time. Call complete_login again with the same code.",
-            }),
-      });
-    })
-  );
-
-  server.registerTool(
-    "get_auth_status",
-    {
-      title: "Connection Status",
-      annotations: readOnly,
-      description:
-        "Whether this connector is logged in, to which OpenReplay instance, and the project calls currently default to. " +
-        "The login is checked against the instance, not just read from disk.",
+        "Projects, the one calls default to, the instance in use and whether the login works (checked live). Tools take " +
+        "projectName and reuse the last one.",
+      inputSchema: NoArgsSchema,
     },
     guard(async () => {
       const base = { appUrl: state.appUrl };
@@ -1291,67 +1391,48 @@ export function registerInternalTools(server: McpServer) {
           ...base,
           loginPending: state.pendingAuthCodes.length > 0,
           next: state.pendingAuthCodes.length > 0
-            ? "A login link was issued and not finished yet. If the user approved it, ask them for the approval code the page showed and call complete_login with it; otherwise call login_browser and write them the new link."
-            : "Call login_browser and write the link it returns to the user before any other tool call.",
+            ? "A login link was issued and not finished. If the user approved it, ask them for the approval code the page showed and call log_in with it; otherwise call log_in and write them the new link."
+            : "Call log_in and write the link it returns to the user before any other tool call.",
         });
       }
-      try {
-        const overview = await projectsOverview();
-        return jsonResult({
-          authenticated: true,
-          ...base,
-          tokenExpiresAt: tokenExpiry(state.jwt),
-          currentProject: overview.currentProject,
-          projects: overview.projects.length,
-        });
-      } catch (err) {
-        const info = describeError(err);
-        return jsonResult({ authenticated: !info.isAuthError, ...base, problem: info.error, next: info.nextStep });
-      }
-    })
-  );
-
-  server.registerTool(
-    "logout",
-    {
-      title: "Log Out",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      description: "Sign out and delete the stored token. The instance URL is kept.",
-    },
-    guard(async () => {
-      await signOut();
-      return jsonResult({ loggedOut: true, appUrl: state.appUrl });
-    })
-  );
-
-  server.registerTool(
-    "list_projects",
-    {
-      title: "List Projects",
-      annotations: readOnly,
-      description:
-        "The account's projects (name and id) and the one calls currently default to. Other tools take projectName " +
-        "and keep using the last project when it is omitted, so this is only needed to choose one.",
-    },
-    guard(async () => {
       const overview = await projectsOverview();
-      return jsonResult({ count: overview.projects.length, ...overview });
+      return jsonResult({
+        authenticated: true,
+        ...base,
+        tokenExpiresAt: tokenExpiry(state.jwt),
+        count: overview.projects.length,
+        ...overview,
+      });
     })
   );
 
-  server.registerTool(
-    "fetch_chart_data",
+  tool(
+    "read_api",
     {
-      title: "Raw API GET",
-      annotations: readOnly,
+      title: "Read API",
+      annotations: READ,
       description:
-        "Raw GET against the OpenReplay API, for data no other tool returns. `endpoint` is a path such as " +
-        "/v2/api/{projectId}/...; the JSON comes back as is. Prefer the dedicated tools: they resolve projects, " +
-        "dates and filters, and keep results small.",
-      inputSchema: FetchChartDataSchema,
+        "Raw GET on the OpenReplay API for data no tool returns, e.g. /v2/api/{projectId}/dashboards or " +
+        "/v2/api/{projectId}/events/{eventId} (one event in full). Cut at 24k characters.",
+      inputSchema: ReadApiSchema,
     },
     guard(async (parsed) => {
       let endpoint = parsed.endpoint;
+      const path = routedPath(endpoint);
+      if (MUTATING_GET.test(path)) {
+        throw new UsageError(
+          `${endpoint} changes data on a GET (a bookmark, a notification, a member or the login), so read_api won't call it.`,
+          "Use the OpenReplay UI for it.",
+          "not_read_only",
+        );
+      }
+      if (SECRET_GET.test(path)) {
+        throw new UsageError(
+          `${endpoint} returns credentials or keys, so read_api won't call it.`,
+          "Use the OpenReplay UI for it.",
+          "not_allowed",
+        );
+      }
       if (parsed.params) {
         const entries: [string, string][] = Object.entries(parsed.params).map(
           ([key, value]) => [key, String(value)]
@@ -1373,16 +1454,14 @@ export function registerInternalTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "get_session_details",
     {
       title: "Session Details",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "What happened in one session. Returns who and where (user, device, location, duration), counts per kind, " +
-        "every error and issue with its time, and a timeline of pages, clicks, inputs and custom events, one line each: " +
-        "'1:05 click \"Subscribe\"'. Times are m:ss from session start and work as view_session_replay's startAt. " +
-        "Long sessions are cut at `limit` lines: continue with `offset`, read a part with from/to (e.g. from '1:30'), or only some `types`.",
+        "One session: who and where, counts, every error and issue with its time, and a timeline of pages, clicks, " +
+        "inputs and custom events (m:ss). Long ones are cut: page with offset, or narrow with from/to or types.",
       inputSchema: GetSessionDetailsSchema,
     },
     guard(async (parsed) => {
@@ -1406,53 +1485,56 @@ export function registerInternalTools(server: McpServer) {
       const selected = all.filter((e) =>
         (!types || types.has(e.kind)) && (from === null || e.ms >= from) && (to === null || e.ms <= to));
 
-      const limit = Math.min(Math.max(parsed.limit || 150, 1), 500);
+      const limit = Math.min(Math.max(parsed.limit || 150, 1), 300);
       const offset = Math.max(Math.floor(parsed.offset || 0), 0);
-      const shown = selected.slice(offset, offset + limit);
-      const nextOffset = offset + shown.length;
-      const cut = selected.length > nextOffset;
 
       // Errors and issues are what "why did it fail" needs, so they are listed
       // in full whatever part of the timeline was asked for.
       const problems = all.filter((e) => e.kind === "error" || e.kind === "issue");
 
-      return jsonResult({
-        type: "session_details",
-        session: sessionSummary(siteId, parsed.sessionId, replay),
-        counts,
-        problems: problems.slice(0, 60).map(timelineLine),
-        ...(problems.length > 60 ? { problemsOmitted: problems.length - 60 } : {}),
-        timeline: shown.map(timelineLine),
-        ...(cut
-          ? {
-              truncated: true,
-              matching: selected.length,
-              // A position in the list, not a time: several entries can share one timestamp.
-              nextOffset,
-              next: `Call again with the same arguments and offset ${nextOffset} for the rest, or narrow with from/to or types.`,
-            }
-          : {}),
-      });
+      // Lines with long labels can outgrow the result cap before `limit`; the
+      // page then ends earlier and nextOffset still points at the next line.
+      const page = (count: number) => {
+        const shown = selected.slice(offset, offset + count);
+        const nextOffset = offset + shown.length;
+        return {
+          type: "session_details",
+          session: sessionSummary(siteId, parsed.sessionId, replay),
+          counts,
+          problems: problems.slice(0, 60).map(timelineLine),
+          ...(problems.length > 60 ? { problemsOmitted: problems.length - 60 } : {}),
+          timeline: shown.map(timelineLine),
+          ...(selected.length > nextOffset
+            ? {
+                truncated: true,
+                matching: selected.length,
+                // A position in the list, not a time: several entries can share one timestamp.
+                nextOffset,
+                next: `Call again with the same arguments and offset ${nextOffset} for the rest, or narrow with from/to or types.`,
+              }
+            : {}),
+        };
+      };
+      let count = limit;
+      while (count > 10 && fitResult(page(count)).length > MAX_RESULT_CHARS - 500) count = Math.floor(count * 0.8);
+      return jsonResult(page(count));
     })
   );
 
-  server.registerTool(
+  tool(
     "get_available_filters",
     {
       title: "Available Filters",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "The filter names a project accepts, for the `filters` of every data tool. Read it once per project before " +
-        "filtering; unknown names are rejected. Groups: 'events' (LOCATION, CLICK, INPUT, REQUEST, custom events), " +
-        "narrowed through `properties` whose names come from 'eventProperties' (urlPath, label, status, ...); " +
-        "'attributes' (userId, userCountry, userBrowser, metadata, duration, ...) take a `value` array; " +
-        "'segments' and 'features' are used by name alone. Operators default to is; contains, startsWith, regex, " +
-        "isAny and numeric comparisons are available. Countries can be full names; duration is in seconds.",
-      inputSchema: ProjectSchema,
+        "Filter names this project accepts in `filters`: events (narrowed by properties from eventProperties), " +
+        "attributes (take value), segments and features (name alone). Read once per project.",
+      inputSchema: GetAvailableFiltersSchema,
     },
     guard(async (args) => {
       const siteId = await resolveSiteId(args);
       const filterData = await getOrFetchFilters(siteId);
+      const scope = args.scope ?? "sessions";
 
       // Grouped by how a name is used: top-level `name` comes from events and
       // attributes, `properties[].name` inside an event from eventProperties.
@@ -1486,133 +1568,130 @@ export function registerInternalTools(server: McpServer) {
           categoryName === "features" ? features :
           attributes;
         for (const filter of category.list) {
-          // Session search and cards only offer filters scoped to sessions. Like the
-          // frontend, the category's scope wins over the entry's (none = all).
-          // Event properties are picked per event, so their scope doesn't apply.
-          const scope = category.scope ?? filter.scope;
-          if (bucket !== eventProperties && Array.isArray(scope) && !scope.includes("sessions")) continue;
+          // Only what works in this scope's list, as the frontend's pickers show it.
+          if (!inScope(categoryName, category, filter, scope)) continue;
           bucket.push(buildEntry(filter, categoryDisplayName));
         }
       }
 
-      return jsonResult({
-        siteId,
-        project: projectName(siteId),
-        usage: "events: {name, properties:[{name, value, operator}]}. attributes: {name, value, operator}. " +
-          "segments and features: {name}. dataType is string unless given.",
-        events,
-        eventProperties,
-        attributes,
-        segments,
-        features,
-      });
+      const usage = "events: {name, properties:[{name, value, operator}]}. attributes: {name, value, operator}. " +
+        "segments and features: {name}. dataType is string unless given. Operators default to is (= for numbers); " +
+        "contains, startsWith, regex, isAny and numeric comparisons exist. Countries can be full names; duration is " +
+        "[minSeconds, maxSeconds], 0 = no bound.";
+      const groups = { events, eventProperties, attributes, segments, features };
+      // A big catalog sheds detail before names: values first, then everything but the name.
+      const shapes: [Record<string, any[]>, string | undefined][] = [
+        [groups, undefined],
+        [Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, list.map(({ possibleValues: _v, totalValues: _t, ...e }) => e)])),
+          "possibleValues left out to fit."],
+        [Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, list.map((e) => e.name)])),
+          "Names only, to fit; dataType and values left out."],
+      ];
+      const head = { siteId, project: projectName(siteId), scope, usage };
+      const [lists, note] = shapes.find(([g]) => JSON.stringify({ ...head, ...g }).length <= MAX_RESULT_CHARS - 300) ?? shapes[2];
+      return jsonResult(
+        { ...head, ...(note ? { note } : {}), ...lists },
+        undefined,
+        "Some names didn't fit. Names you know still work: an unknown name is answered with the closest ones.",
+      );
     })
   );
 
-  server.registerTool(
-    "fetch_events",
+  tool(
+    "list_events",
     {
       title: "Events",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "Event feed from product analytics, newest first: page views, clicks and custom events with time, user, session, " +
-        "city and OS, plus the total. Use it to see what is tracked or what users did recently. Optional: `filters` " +
-        "(same grammar as sessions), `userId` for one user's activity (not together with filters), `eventId` for one " +
-        "event with all its properties. " +
-        "Last 24 hours by default.",
-      inputSchema: FetchEventsSchema,
+        "Product-analytics event feed, newest first: page views, clicks and custom events with time, user, session, " +
+        "city and OS, plus the total. One user's activity: get_user. Default 24h.",
+      inputSchema: ListEventsSchema,
     },
     guard(async (args) => {
       const siteId = await resolveSiteId(args);
-
-      if (args.eventId) {
-        return jsonResult({ siteId, event: await fetchEvent(siteId, args.eventId) });
-      }
-
       const range = rangeOf(args, DAY_MS);
       const limit = Math.min(Math.max(args.limit || 50, 1), 200);
       const page = args.page || 1;
-
-      if (args.userId) {
-        // The activity feed takes no filters; answering without them would read as a filtered result.
-        if (args.filters?.length) {
-          throw new UsageError(
-            "fetch_events can't combine userId with filters.",
-            "For one user's events of a kind, call it with userId alone and pick from the feed, or use view_recent_sessions with a userId filter plus the event filter.",
-          );
-        }
-        const data = await fetchUserActivity(siteId, args.userId, range.startTs, range.endTs, limit, page);
-        return jsonResult({
-          siteId, userId: args.userId, ...describeRange(range), total: data?.total ?? 0, page, limit,
-          events: data?.events ?? [],
-        });
-      }
-
       const warnings: string[] = [];
-      const filters = await resolveFilters(siteId, args.filters ?? [], warnings);
+      const filters = await resolveFilters(siteId, args.filters ?? [], warnings, "events");
       const data = await fetchEvents(siteId, range.startTs, range.endTs, limit, page, filters);
+      const events = data?.events ?? [];
 
       return jsonResult({
         siteId, ...describeRange(range), total: data?.total ?? 0, page, limit,
         ...withWarnings(warnings),
-        events: data?.events ?? [],
+        ...(events.length && isListed("read_api") ? { hint: `One event with all its properties: read_api /v2/api/${siteId}/events/<eventId>.` } : {}),
+        events,
       });
     })
   );
 
-  server.registerTool(
-    "fetch_users",
+  tool(
+    "list_users",
     {
       title: "Users",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "Identified users from product analytics: id, name, email, location, first and last seen, plus the total. " +
-        "`query` searches name, email or id. `userId` returns one user's full profile with their latest events instead. " +
-        "Their sessions come from view_recent_sessions with a userId filter. Last 7 days by default.",
-      inputSchema: FetchUsersSchema,
+        "Identified users: id, name, email, location, first and last seen, plus the total. query matches part of a " +
+        "name, email or user id. One user's profile and activity: get_user.",
+      inputSchema: ListUsersSchema,
     },
     guard(async (args) => {
       const siteId = await resolveSiteId(args);
-
-      if (args.userId) {
-        const range = rangeOf(args, 30 * DAY_MS);
-        const [user, activity] = await Promise.all([
-          fetchUser(siteId, args.userId),
-          fetchUserActivity(siteId, args.userId, range.startTs, range.endTs, 30, 1)
-            .catch((err) => ({ unavailable: describeError(err).error })),
-        ]);
-        return jsonResult({
-          siteId,
-          user,
-          recentActivity: activity && "unavailable" in activity
-            ? { unavailable: activity.unavailable }
-            : { ...describeRange(range), total: activity?.total ?? 0, events: activity?.events ?? [] },
-          next: "Sessions: view_recent_sessions with filters [{name:'userId', value:[<id>]}] and a wide period.",
-        });
-      }
-
-      const range = rangeOf(args, 7 * DAY_MS);
+      const range = rangeOf({}, 7 * DAY_MS);
       const limit = Math.min(Math.max(args.limit || 50, 1), 200);
       const page = args.page || 1;
       const data = await fetchUsers(siteId, range.startTs, range.endTs, limit, page, args.query || "");
 
       return jsonResult({
-        siteId, ...describeRange(range), total: data?.total ?? 0, page, limit,
+        siteId, total: data?.total ?? 0, page, limit,
         users: data?.users ?? [],
       });
     })
   );
 
-  server.registerTool(
+  tool(
+    "get_user",
+    {
+      title: "User",
+      annotations: READ,
+      description:
+        "One user's profile and activity feed, newest first and paged. " +
+        (offered("view_recent_sessions") ? "Their sessions: view_recent_sessions with a userId filter. " : "") +
+        "Activity covers the last 30 days by default.",
+      inputSchema: GetUserSchema,
+    },
+    guard(async (args) => {
+      const siteId = await resolveSiteId(args);
+      const range = rangeOf(args, 30 * DAY_MS);
+      const limit = Math.min(Math.max(args.limit || 30, 1), 200);
+      const page = args.page || 1;
+      const [user, activity] = await Promise.all([
+        page === 1 ? fetchUser(siteId, args.userId) : Promise.resolve(undefined),
+        fetchUserActivity(siteId, args.userId, range.startTs, range.endTs, limit, page)
+          .catch((err) => ({ unavailable: describeError(err).error })),
+      ]);
+      return jsonResult({
+        siteId,
+        ...(user !== undefined ? { user } : {}),
+        activity: activity && "unavailable" in activity
+          ? { unavailable: activity.unavailable }
+          : { ...describeRange(range), total: activity?.total ?? 0, page, limit, events: activity?.events ?? [] },
+        ...(isListed("view_recent_sessions")
+          ? { next: "Sessions: view_recent_sessions with filters [{name:'userId', value:[<id>]}] and a wide period." }
+          : {}),
+      });
+    })
+  );
+
+  tool(
     "get_log_lines",
     {
       title: "Log Lines",
-      annotations: readOnly,
+      annotations: READ,
       description:
-        "Full log lines by id, as view_logs returns them in its patterns and latest lines: the message, attributes and " +
-        "stack traces, what emitted the line (service, version, host, pod), the trace id, and a link that opens the line " +
-        "in OpenReplay. Lines come whole when they fit in about 40k characters; otherwise long values are clipped. " +
-        "Up to 10 ids per call.",
+        "Full log lines by id from view_logs: message, attributes, stack traces, emitter, trace id and a link to the " +
+        "line. Up to 10 ids; long values are clipped.",
       inputSchema: GetLogLinesSchema,
     },
     guard(async (args) => {
@@ -1644,15 +1723,14 @@ export function registerInternalTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "search_docs",
     {
-      title: "Search OpenReplay Docs",
-      annotations: readOnly,
+      title: "Search Docs",
+      annotations: READ_WEB,
       description:
-        "Search the OpenReplay documentation: SDK setup and methods, deployment, integrations, privacy and data " +
-        "sanitization, features, plans. Use it for questions about OpenReplay itself rather than the user's data. " +
-        "Returns the matching sections, each with a docs.openreplay.com link to cite.",
+        "Search the OpenReplay docs (SDK setup, deployment, integrations, privacy, features, plans) for questions about " +
+        "OpenReplay itself. Returns sections with docs.openreplay.com links.",
       inputSchema: SearchDocsSchema,
     },
     guard(async (args) => {
@@ -1703,7 +1781,7 @@ export function registerInternalTools(server: McpServer) {
         query,
         matchedSections: scored.length,
         returnedSections: top.length,
-        content: top.join("\n\n").slice(0, 30000),
+        content: top.join("\n\n").slice(0, 20000),
       });
     })
   );
@@ -1715,14 +1793,15 @@ const clampLimit = (n: number, max = MAX_AGENT_PAGE) => Math.min(Math.max(Math.f
 // Smart Issues and Smart Tests (the UI's "Agents" section). Data only: no
 // view, the model formats the result.
 export function registerAgentTools(server: McpServer) {
-  server.registerTool(
+  const tool = toolsOf(server);
+  tool(
     "list_smart_issues",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      title: "Smart Issues",
+      annotations: READ,
       description:
-        "List Smart Issues: problems OpenReplay's AI agent found by watching session replays (errors, UI/UX friction, slowness), " +
-        "ranked by impact. Returns issue ids, impact, affected sessions, labels and links. Defaults to the last 7 days. " +
-        "Use get_smart_issue for an issue's description and example sessions.",
+        "Problems OpenReplay's AI found in replays (errors, UI/UX friction, slowness), ranked by impact, with affected " +
+        "sessions and links. One in full: get_smart_issue. Default 7d.",
       inputSchema: ListSmartIssuesSchema,
     },
     guard(async (args) => {
@@ -1749,14 +1828,14 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "get_smart_issue",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      title: "Smart Issue",
+      annotations: READ,
       description:
-        "Get one Smart Issue: its description plus example sessions, each with a journey summary, steps, " +
-        "the moment the issue happened (issueAtMs from session start) and a replay link. " +
-        "Play one with view_session_replay, startAt set to its issueAtMs.",
+        "One Smart Issue: description and example sessions with journey summary, steps, issueAtMs and a replay link." +
+        (offered("view_session_replay") ? " Play one with view_session_replay, startAt = issueAtMs." : ""),
       inputSchema: GetSmartIssueSchema,
     },
     guard(async (args) => {
@@ -1774,13 +1853,14 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "list_smart_tests",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      title: "Smart Tests",
+      annotations: READ,
       description:
-        "List Smart Tests: AI-driven browser tests that run written scenarios against the user's site, manually or on a cron schedule. " +
-        "Returns status, schedule, environments, last/next run and links. Use get_smart_test for steps and recent runs.",
+        "Smart Tests (AI browser tests of the user's site, manual or scheduled): status, schedule, environments, last " +
+        "and next run. Steps and runs: get_smart_test.",
       inputSchema: ListSmartTestsSchema,
     },
     guard(async (args) => {
@@ -1798,11 +1878,14 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "get_smart_test",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
-      description: "Get one Smart Test: scenario, steps, expected result, environments and its most recent runs.",
+      title: "Smart Test",
+      annotations: READ,
+      description:
+        "One Smart Test: scenario, steps, expected result, environments and its most recent runs. Reading it clears its " +
+        "'new' badge in OpenReplay, as opening it there does.",
       inputSchema: GetSmartTestSchema,
     },
     guard(async (args) => {
@@ -1812,13 +1895,14 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "list_smart_test_runs",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      title: "Smart Test Runs",
+      annotations: READ,
       description:
-        "List Smart Test runs, newest first, across the project or for one test. Filter by status to find failures. " +
-        "Use get_smart_test_run for step-by-step results.",
+        "Smart Test runs, newest first, across the project or for one test; filter by status to find failures. " +
+        "get_smart_test_run: step-by-step results of one run.",
       inputSchema: ListSmartTestRunsSchema,
     },
     guard(async (args) => {
@@ -1844,13 +1928,14 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
+  tool(
     "get_smart_test_run",
     {
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      title: "Smart Test Run",
+      annotations: READ,
       description:
-        "Get one Smart Test run: the runner's summary, per-step results with the agent's actions, " +
-        "the failing step and its error, JS errors and failed network requests.",
+        "One Smart Test run: the runner's summary, per-step results with the agent's actions, the failing step and its " +
+        "error, JS errors and failed network requests.",
       inputSchema: GetSmartTestRunSchema,
     },
     guard(async (args) => {
@@ -1860,15 +1945,16 @@ export function registerAgentTools(server: McpServer) {
     })
   );
 
-  server.registerTool(
-    "trigger_smart_test_run",
+  tool(
+    "run_smart_test",
     {
-      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+      title: "Run Smart Test",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Start a Smart Test run now. It drives a real browser against the live site, and tests with hasSideEffects " +
-        "create real data (orders, accounts, payments), so only call this when the user asked for a run. " +
-        "Returns on dispatch; follow up with list_smart_test_runs filtered by testId.",
-      inputSchema: TriggerSmartTestRunSchema,
+        "Start a Smart Test run, only when the user asks for one. It drives a real browser against the live site, and " +
+        "tests with hasSideEffects create real orders, accounts or payments. Returns on dispatch; then " +
+        "list_smart_test_runs.",
+      inputSchema: RunSmartTestSchema,
     },
     guard(async (args) => {
       const siteId = await resolveSiteId(args);

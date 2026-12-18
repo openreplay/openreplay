@@ -1,72 +1,121 @@
 ---
-name: session-filters
-description: How to write the `filters` argument of the OpenReplay data tools (view_recent_sessions, view_chart, view_table_chart, view_user_journey, view_funnel, view_web_vitals, fetch_events), with worked examples. Use before filtering by anything beyond a user id, or after an unknown_filter error.
+name: search-sessions
+description: Find OpenReplay sessions by who the user was and what they did - a user id or email, a metadata value (plan, company, role), a page URL, a click on a button, typed input, a failed request, a JS error, a custom event, device, country or duration. Use to write the `filters` argument of view_recent_sessions or any chart tool, after an unknown_filter error, or when a search comes back empty.
 ---
 
-# Session filters
+# Searching sessions
 
-Every data tool takes the same `filters` array. All filters must match (AND); several values in one filter are alternatives (OR).
+`view_recent_sessions` lists sessions. `view_chart` (trends and rankings) and `view_user_journey` take the same `filters`, so a search that works here also cuts a chart. Two cards take part of the grammar and one tool takes other names:
+
+| Tool | Accepts in `filters` |
+|---|---|
+| `view_recent_sessions`, `view_chart`, `view_user_journey` | everything below |
+| `view_funnel` | attributes only (user, device, country, metadata, duration). Events are steps: put them in `steps` |
+| `view_web_vitals` | attributes plus at most one `LOCATION` (the page) |
+| `list_events` | names from `get_available_filters { "scope": "events" }` such as `$user_id`, `$city` and events; `userId` is refused there, and `$user_id` is refused everywhere else |
+
+A filter a tool can't take comes back as `unsupported_filter` or `unknown_filter` before anything is queried.
+
+## First search in a project
+
+Call `get_available_filters` once per project (add `"scope": "events"` before using `list_events`). Names are project-specific and unknown ones are rejected. The result is grouped by how a name is used:
+
+| Group | Examples | Used as |
+|---|---|---|
+| `attributes` | `userId`, `userCountry`, `userBrowser`, `userDeviceType`, `duration`, metadata keys such as `plan` | top-level `name` with a `value` array |
+| `events` | `LOCATION`, `CLICK`, `INPUT`, `REQUEST`, `ERROR`, `ISSUE`, custom events | top-level `name`, narrowed with `properties` |
+| `eventProperties` | `urlPath`, `label`, `selector`, `status`, `method`, `duration` | `name` inside `properties` |
+| `segments`, `features` | saved searches, tagged elements | `name` alone |
+
+## Shape
 
 ```json
-{ "name": "<filter name>", "value": ["..."], "operator": "is", "properties": [ ... ] }
+{ "name": "<filter>", "value": ["..."], "operator": "is", "properties": [{ "name": "<property>", "value": ["..."], "operator": "contains" }] }
 ```
 
-Names are project-specific. Read `get_available_filters` once per project: `events` and `attributes` are top-level names, `eventProperties` are names for `properties`, `segments` and `features` are used by name alone. Unknown names are rejected with the closest matches; names also match case-insensitively and by display name.
+Filters in the array must all match (AND). Values inside one filter are alternatives (OR). Operators: `is` (default), `isNot`, `contains`, `notContains`, `startsWith`, `endsWith`, `regex`, `isAny`, `isUndefined`, and for numbers `=`, `<`, `>`, `<=`, `>=`.
 
-## Operators
+## The four searches people ask for most
 
-`is` (default), `isNot`, `isAny`, `isUndefined`, `contains`, `notContains`, `startsWith`, `endsWith`, `regex`, and for numbers `=`, `<`, `>`, `<=`, `>=`.
+### 1. A user, by id or email
 
-## Attributes: who and where
+```json
+view_recent_sessions { "period": "30d", "filters": [{ "name": "userId", "value": ["jane@acme.com"] }] }
+```
 
-| Ask | Filter |
-|---|---|
-| One user | `{ "name": "userId", "value": ["jane@acme.com"] }` |
-| Users from France or Germany | `{ "name": "userCountry", "value": ["France", "Germany"] }` (names or ISO codes) |
-| Chrome on mobile | `{ "name": "userBrowser", "value": ["Chrome"] }`, `{ "name": "userDeviceType", "value": ["mobile"] }` |
-| Anonymous visitors | `{ "name": "userId", "operator": "isUndefined" }` |
-| Metadata `plan` is free | `{ "name": "plan", "value": ["free"] }` (the display name works; the catalog shows the real key) |
-| Longer than 20 minutes | `{ "name": "duration", "value": [1200] }` |
-| Shorter than 5 minutes | `{ "name": "duration", "value": [0, 300] }` |
-| Between 1 and 5 minutes | `{ "name": "duration", "value": [60, 300] }` |
+- The default range is 24 hours. For someone's history use `30d` or more.
+- Not sure of the exact id: `list_users { "query": "jane" }` first, or `"operator": "contains"`.
+- Visitors who never logged in: `{ "name": "userId", "operator": "isUndefined" }`.
 
-`duration` is in seconds, `[min, max]`, with 0 for no bound.
+### 2. A metadata value
 
-## Events: what happened in the session
+Metadata is what the app sends with `setMetadata` (plan, company, role, tenant). Each key is an attribute; its catalog display name works too.
 
-An event is narrowed through `properties`.
+```json
+view_recent_sessions { "period": "7d", "filters": [{ "name": "plan", "value": ["enterprise", "business"] }] }
+```
 
-| Ask | Filter |
-|---|---|
-| Visited the signup page | `{ "name": "LOCATION", "properties": [{ "name": "urlPath", "value": ["/signup"], "operator": "contains" }] }` |
-| Clicked "Subscribe" | `{ "name": "CLICK", "properties": [{ "name": "label", "value": ["Subscribe"] }] }` |
-| Typed in the search box | `{ "name": "INPUT", "properties": [{ "name": "label", "value": ["Search"], "operator": "contains" }] }` |
-| Any failed API call | `{ "name": "REQUEST", "properties": [{ "name": "status", "value": [400], "operator": ">=" }] }` |
-| Failed calls to one endpoint | `{ "name": "REQUEST", "properties": [{ "name": "urlPath", "value": ["/api/users"] }, { "name": "status", "value": [400], "operator": ">=" }] }` |
-| A custom event happened | `{ "name": "purchase_completed" }` |
-| Custom event with a property | `{ "name": "purchase_completed", "properties": [{ "name": "plan", "value": ["pro"] }] }` |
+If the key is rejected, the error lists the closest names: the project may call it `accountPlan` or `tier`. Sessions in the result carry a `metadata` object, so you can check what values look like before filtering on them.
 
-Shorthand: `LOCATION`, `CLICK` and `INPUT` accept a bare `value`, matched against `urlPath` or `label`.
+### 3. A page URL
 
-A property that is not in the catalog only produces a `warnings` entry: custom event properties are not all listed. Check the spelling when the result looks empty.
+```json
+view_recent_sessions { "filters": [{ "name": "LOCATION", "properties": [{ "name": "urlPath", "value": ["/checkout"], "operator": "startsWith" }] }] }
+```
+
+- `urlPath` is the path only: no host, no query string.
+- `is` for one exact page, `startsWith` for a section (`/settings`), `contains` when the path has a prefix you don't know, `regex` for ids: `"^/orders/[0-9]+$"`.
+- Shorthand: `{ "name": "LOCATION", "value": ["/checkout"], "operator": "startsWith" }` does the same.
+
+### 4. A click on a button
+
+```json
+view_recent_sessions { "filters": [{ "name": "CLICK", "properties": [{ "name": "label", "value": ["Upgrade"], "operator": "contains" }] }] }
+```
+
+- `label` is the element's visible text (or its aria-label). `contains` is safer than `is`: labels often carry icons, counts or extra words.
+- Same label in several places: add the page, `{ "name": "LOCATION", "properties": [{ "name": "urlPath", "value": ["/pricing"] }] }`, or match the element by `selector` if the catalog lists it.
+- Shorthand: `{ "name": "CLICK", "value": ["Upgrade"], "operator": "contains" }`.
+- Clicks that did nothing are issues, not clicks: `{ "name": "ISSUE", "value": ["click_rage", "dead_click"] }`.
 
 ## Combining
 
-Mobile users from France who reached checkout and hit a failed request:
+Enterprise users on mobile who opened checkout and hit a failed API call in the last week:
 
 ```json
-[
-  { "name": "userDeviceType", "value": ["mobile"] },
-  { "name": "userCountry", "value": ["France"] },
-  { "name": "LOCATION", "properties": [{ "name": "urlPath", "value": ["/checkout"], "operator": "contains" }] },
-  { "name": "REQUEST", "properties": [{ "name": "status", "value": [400], "operator": ">=" }] }
-]
+view_recent_sessions {
+  "period": "7d",
+  "filters": [
+    { "name": "plan", "value": ["enterprise"] },
+    { "name": "userDeviceType", "value": ["mobile"] },
+    { "name": "LOCATION", "properties": [{ "name": "urlPath", "value": ["/checkout"], "operator": "startsWith" }] },
+    { "name": "REQUEST", "properties": [{ "name": "status", "value": [400], "operator": ">=" }] }
+  ]
+}
 ```
+
+Two properties inside one event must hold for the same event (`REQUEST` with this path and this status). Two separate filters can be met by different events in the session.
+
+More worked requests, including errors, requests, custom events, duration and countries: `references/examples.md`. Operator and property details: `references/filters.md`.
 
 ## Time
 
-Filters do not carry time. Use `period` (`"24h"`, `"7d"`, `"2w"`, `"3mo"`, `"today"`, `"yesterday"`) or `startDate` / `endDate`. Sessions and events default to the last 24 hours, analytics to 7 days; every result reports the range it used.
+Filters carry no time. Use `period` (`24h`, `7d`, `2w`, `3mo`, `today`, `yesterday`) or `startDate` / `endDate` (ISO dates; a bare end date includes that whole day). Sessions and events default to 24 hours, charts to 7 days. Every result reports the range it used: quote it.
+
+## Results
+
+- `total` is how many sessions matched; `limit` (default 10, max 50) is how many come back, newest first. A result with more carries `nextPage`: pass it as `page` with the same arguments.
+- Each session has `sessionId`, user, `startedAt`, `duration`, device, location, `errorsCount`, `issueTypes`, `metadata` and a `replayUrl`. Pass `sessionId` exactly as returned.
+- To pick sessions worth reading: `errorsCount > 0` or non-empty `issueTypes` first, then the longest.
+- Next: `get_session_details` to read one, `view_session_replay` to watch it (see the `session-replay` skill).
 
 ## When nothing comes back
 
-An empty result is valid. Before reporting it: widen the period, then drop filters one at a time to find the one that excludes everything, and check `warnings`.
+An empty result is an answer, but check it before reporting:
+
+1. Widen the period.
+2. Drop filters one at a time to find the one that excludes everything.
+3. Read `warnings`: a property name that is not in the catalog is matched as a string and usually matches nothing.
+4. Loosen operators: `is` to `contains` for labels and paths.
+
+Then say what was searched and over which range.

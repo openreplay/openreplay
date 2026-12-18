@@ -59,7 +59,13 @@ export type ErrorInfo = {
 };
 
 const LOGIN_STEPS =
-    "Call login_browser and write the link it returns to the user before any other tool call. After they approve it in the browser, the page shows an approval code: ask them for it and pass it to complete_login.";
+    "Call log_in and write the link it returns to the user before any other tool call. After they approve it in the browser, the page shows an approval code: ask them for it and call log_in again with that code.";
+
+// Set by lib/toolsets.ts, which knows what is listed; errors can't import it (cycle).
+let toolListed: (name: string) => boolean = () => true;
+export function setToolCheck(check: (name: string) => boolean) {
+    toolListed = check;
+}
 
 export const looksLikeHtml = (body: string) => /^\s*<(!doctype|html|head|body)\b/i.test(body);
 
@@ -121,7 +127,7 @@ function describeApiError(err: ApiError): ErrorInfo {
             error: `OpenReplay rejected the query${said || " (no reason given)"}.`,
             nextStep: endpoint.includes("/logs/")
                 ? "Fix the argument the error names and retry."
-                : "Fix the arguments and retry. Filter and property names must come from get_available_filters.",
+                : `Fix the arguments and retry.${toolListed("get_available_filters") ? " Filter and property names must come from get_available_filters." : ""}`,
         };
     }
     if (status === 402) {
@@ -192,7 +198,7 @@ export function describeError(err: unknown): ErrorInfo {
         return {
             type: "error", code: "unreachable", isAuthError: false,
             error: `Could not reach ${state.appUrl}${why ? ` (${why})` : ""}.`,
-            nextStep: "Check the instance URL with get_auth_status; configure_backend changes it. Otherwise it's the network or the instance is down.",
+            nextStep: "Check the instance URL with list_projects; log_out with appUrl changes it. Otherwise it's the network or the instance is down.",
         };
     }
     if ((err as any)?.name === "TimeoutError" || (err as any)?.name === "AbortError") {

@@ -73,8 +73,8 @@ Pass the browser-facing URL, not the API host.
 Log in to OpenReplay
 ```
 You get an authorize URL to open yourself — approve access there, then give the assistant the
-approval code the page shows. (Advanced
-users can instead log in with a raw JWT token.)
+approval code the page shows. (A service account can set `OPENREPLAY_TOKEN` together with
+`OPENREPLAY_URL` instead; no tool takes a token.)
 
 **Step 3: Explore**
 ```
@@ -153,65 +153,70 @@ the server is working. stdout is reserved for the MCP protocol.
 ## Tool Reference
 
 Dates are ISO 8601 (`2026-02-10`); a bare end date includes that whole day. Every
-project-scoped tool takes `siteId` or `projectName`; with neither, the project of the previous
-call is used (or the account's only project). Every date is optional: pass `period` (`24h`,
-`7d`, `2w`, `3mo`, `today`, `yesterday`) or `startDate` / `endDate` (ISO 8601), or nothing for
-the default (24 hours for sessions and events, 7 days for analytics and users). Filters are
-`{ name, value?, operator?, properties? }` objects — call `get_available_filters` to see the
-valid names for a project; unknown names are rejected with suggestions. `duration` takes
-`[minSeconds, maxSeconds]`, with 0 meaning no bound. The full tool list is in
-[`README.md`](README.md).
+project-scoped tool takes `projectName` (a name or a project id); without it, the project of the
+previous call is used (or the account's only project). Every date is optional: pass `period`
+(`24h`, `7d`, `2w`, `3mo`, `today`, `yesterday`) or `startDate` / `endDate` (ISO 8601), or nothing
+for the default (24 hours for sessions, events and logs, 7 days for analytics, 30 days for a
+user's activity). Filters are `{ name, value?, operator?, properties? }` objects — call
+`get_available_filters` to see the valid names for a project (`scope: "events"` for `list_events`,
+whose feed has its own catalog); unknown names are rejected with
+suggestions. `duration` takes `[minSeconds, maxSeconds]`, with 0 meaning no bound. An argument
+a tool doesn't name is an error. The full tool list is in [`README.md`](README.md).
 
 Failures come back as `{ type: "error", code, error, nextStep }`.
 
-### `configure_backend`
+### `log_in`
 ```typescript
 {
-  appUrl: string // instance URL as typed in a browser; must be https
+  code?: string,       // the approval code the page showed the user; omit to start a login
+  state?: string,      // which login, default the latest
+  timeoutMs?: number   // wait for a slow instance, default 15000, max 50000
 }
 ```
+Without `code` it returns an authorize URL for the configured instance; the assistant writes it
+to the user before doing anything else. After approving, the page shows the user an approval
+code, and `log_in` with that code collects the token and returns the account's projects. The
+backend does not hand the token to a request without the code, so a link someone else wrote is
+not enough to log in as the person who approved it. A service account can skip this with
+`OPENREPLAY_TOKEN`.
 
-### `login_browser` / `complete_login`
-`login_browser` takes no arguments and returns an authorize URL for the configured instance;
-the assistant writes it to the user before doing anything else. After approving, the page
-shows the user an approval code. `complete_login` (`{ code, state?, timeoutMs? }`) takes that
-code, collects the token and returns the account's projects. The code is required: the
-backend does not hand the token to a request without it, so a link someone else wrote is
-not enough to log in as the person who approved it.
-
-### `login_jwt`
+### `log_out`
 ```typescript
 {
-  jwt: string  // token the user pasted; checked against the API before it is saved
+  appUrl?: string  // also switch to this instance (as typed in a browser; https)
 }
 ```
 
 `Range` below is `{ period?: string, startDate?: string, endDate?: string }`,
-`Project` is `{ siteId?: string, projectName?: string }`.
+`Project` is `{ projectName?: string }`.
 
 ### `view_recent_sessions`
 ```typescript
 Project & Range & {
   limit?: number,        // default 10, max 50
+  page?: number,         // default 1; a result with more has nextPage
   filters?: Filter[]
 }
 ```
 Returns `total` (all matches) next to the sessions. No match is a normal result.
 
-### `view_chart` / `view_web_vitals`
+### `view_chart`
+```typescript
+Project & Range & {
+  filters?: Filter[],
+  rankBy?: string,       // rank sessions instead of a trend: LOCATION, REQUEST, jsException
+                         // (JS errors, most sessions first), referrer, userId, userBrowser,
+                         // userCountry, userDevice, screenResolution
+  limit?: number         // rows when ranking, default 20, max 100
+}
+```
+
+### `view_web_vitals`
 ```typescript
 Project & Range & { filters?: Filter[] }
 ```
-
-### `view_table_chart`
-```typescript
-Project & Range & {
-  metricOf: string,      // LOCATION, REQUEST, referrer, userId, userBrowser, userOs,
-                         // userCountry, userDevice, screenResolution
-  limit?: number,        // default 20
-  filters?: Filter[]
-}
-```
+The card measures one page: at most one `LOCATION` filter, plus attribute filters. Other event
+filters are refused (`unsupported_filter`).
 
 ### `view_user_journey`
 ```typescript
@@ -225,7 +230,7 @@ Project & Range & {
 ```typescript
 Project & Range & {
   steps: Array<string | { type: string; value?: string; operator?: "is" | "contains" }>,
-  filters?: Filter[]
+  filters?: Filter[]     // attributes only: every event in a funnel is a step
 }
 ```
 
@@ -244,31 +249,38 @@ Project & {
   types?: Array<"page" | "click" | "input" | "error" | "issue" | "custom">,
   from?: string | number,     // "m:ss" or milliseconds
   to?: string | number,
-  limit?: number,             // timeline lines, default 150, max 500
+  limit?: number,             // timeline lines, default 150, max 300
   offset?: number             // skip this many lines: a cut result's nextOffset
 }
 ```
 Returns the session summary, every error and issue with its time, and a timeline with one
 line per event (`"1:05 click \"Subscribe\""`).
 
-### `fetch_events`
+### `list_events`
 ```typescript
 Project & Range & {
-  filters?: Filter[],
-  userId?: string,       // that user's activity feed
-  eventId?: string,      // one event with all its properties
+  filters?: Filter[],    // names from get_available_filters with scope "events" ($user_id, $city, events…)
+  limit?: number,        // default 50, max 200
+  page?: number
+}
+```
+One event with all its properties: `read_api` with `/v2/api/{projectId}/events/{eventId}`.
+
+### `list_users`
+```typescript
+Project & {
+  query?: string,        // part of a name, email or user id
   limit?: number,        // default 50, max 200
   page?: number
 }
 ```
 
-### `fetch_users`
+### `get_user`
 ```typescript
-Project & Range & {
-  query?: string,        // name, email or user id
-  userId?: string,       // one user's profile and latest events
-  limit?: number,        // default 50, max 200
-  page?: number
+Project & Range & {       // activity range, default 30 days
+  userId: string,
+  limit?: number,        // activity events per page, default 30, max 200
+  page?: number          // the profile comes with page 1
 }
 ```
 
@@ -292,10 +304,12 @@ Project & {
 }
 ```
 
-### `fetch_chart_data`
+### `read_api`
 ```typescript
 {
-  endpoint: string,               // API path, e.g. "/v2/api/{siteId}/..."
-  params?: Record<string, any>    // query parameters
+  endpoint: string,                                  // API path, e.g. "/v2/api/{projectId}/dashboards"
+  params?: Record<string, string | number | boolean> // query parameters
 }
 ```
+GET only, cut at about 22k characters. The few GET routes that change data (bookmark toggle,
+notification read, member reset, logout) are refused.

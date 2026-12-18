@@ -28,6 +28,14 @@ function parseToolResult(result: any): any {
   }
 }
 
+function resultType(result: any): string | undefined {
+  try {
+    return JSON.parse(result?.content?.find?.((c: any) => c?.type === 'text')?.text ?? '')?.type;
+  } catch {
+    return undefined;
+  }
+}
+
 function App() {
   const { state, setState, handleToolResult } = useOpenReplayApp();
   const [appReady, setAppReady] = useState(false);
@@ -41,6 +49,8 @@ function App() {
   const loginRun = useRef(0);
   // State code of the login the widget started; the approval code is redeemed against it.
   const loginState = useRef<string | null>(null);
+  // Arguments of the host's call, to fetch what a result's dropped _meta carried.
+  const lastInput = useRef<Record<string, unknown>>({});
 
   const { app, isConnected, error: appError } = useApp({
     appInfo: {
@@ -57,7 +67,10 @@ function App() {
           setState(prev => ({ ...prev, pendingInput: params.arguments ?? {}, error: null }));
         };
         createdApp.ontoolinputpartial = showInput;
-        createdApp.ontoolinput = showInput;
+        createdApp.ontoolinput = (params) => {
+          lastInput.current = params.arguments ?? {};
+          showInput(params);
+        };
         createdApp.ontoolcancelled = (params) => {
           setState(prev => ({
             ...prev,
@@ -71,6 +84,15 @@ function App() {
         createdApp.ontoolresult = async (result: any) => {
           try {
             handleToolResult(result, createdApp);
+            // A journey's nodes and links travel in _meta.view. A host that dropped
+            // _meta gets them from the app-only _widget_data instead.
+            if (!result?._meta?.view && resultType(result) === 'user_journey') {
+              const again = await createdApp.callServerTool({
+                name: '_widget_data',
+                arguments: { tool: 'view_user_journey', arguments: lastInput.current },
+              });
+              if (!again?.isError) handleToolResult(again, createdApp);
+            }
           } catch (err) {
             await debugLogger.error(`Tool result processing failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
           }
@@ -160,7 +182,7 @@ function App() {
     if (!app) return;
     const run = ++loginRun.current;
     try {
-      const startData = parseToolResult(await app.callServerTool({ name: 'login_browser', arguments: {} }));
+      const startData = parseToolResult(await app.callServerTool({ name: 'log_in', arguments: {} }));
       if (!startData?.authorizeUrl) {
         throw new Error(startData?.error || 'Could not start the sign-in.');
       }
@@ -185,7 +207,7 @@ function App() {
     setLogin({ status: 'waiting', authorizeUrl, busy: true });
     try {
       const done = parseToolResult(await app.callServerTool({
-        name: 'complete_login',
+        name: 'log_in',
         arguments: { state: loginState.current, code, timeoutMs: LOGIN_POLL_MS },
       }));
       if (run !== loginRun.current) return;
@@ -288,7 +310,7 @@ function App() {
             {...state.sessionListData}
             onPlay={(sessionId) => callServerToolAndApply({
               name: 'view_session_replay',
-              arguments: { sessionId, siteId: state.sessionListData!.siteId },
+              arguments: { sessionId, projectName: state.sessionListData!.siteId },
             })}
           />
         )}

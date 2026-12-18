@@ -173,10 +173,12 @@ export function useOpenReplayApp() {
 
     const target = VIEW_BY_TYPE[data.type];
     if (target) {
+      // What only the widget draws (a journey's nodes and links) travels in _meta.view.
+      const view = result?._meta?.view;
       setState(prev => ({
         ...prev,
         currentView: target.view,
-        [target.field]: data,
+        [target.field]: view && typeof view === 'object' ? { ...data, ...view } : data,
         error: null,
         retry: null,
         pendingInput: null,
