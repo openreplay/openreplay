@@ -21,6 +21,10 @@
 }
 
 .m-empty__action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--m-space-3);
   margin-top: var(--m-space-3);
 }
 

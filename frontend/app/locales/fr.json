@@ -3376,5 +3376,6 @@
   "Send a new code": "Envoyer un nouveau code",
   "User property": "Propriété utilisateur",
   "Event property": "Propriété de l'événement",
-  "Could not load properties": "Impossible de charger les propriétés"
+  "Could not load properties": "Impossible de charger les propriétés",
+  "Read the docs": "Lire la documentation"
 }

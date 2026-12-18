@@ -3453,5 +3453,6 @@
   "Send a new code": "Отправить новый код",
   "User property": "Свойство пользователя",
   "Event property": "Свойство события",
-  "Could not load properties": "Не удалось загрузить свойства"
+  "Could not load properties": "Не удалось загрузить свойства",
+  "Read the docs": "Читать документацию"
 }

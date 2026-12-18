@@ -1,3 +1,4 @@
+import { DocsButton } from '@/ui/actions/DocsButton';
 import { IconButton } from '@/ui/actions/IconButton';
 import { Button } from '@/ui/actions/button';
 import { EmptyState } from '@/ui/feedback/EmptyState';
@@ -71,6 +72,7 @@ import { ExportControl, SaveViewDialog } from './LogsToolbar';
 import {
   DEFAULT_LOG_PRESET,
   EXPORT_LIMIT,
+  LOGS_DOCS_URL,
   LOG_PRESETS,
   type LogLevel,
   type LogsLink,
@@ -598,12 +600,12 @@ function LogsPage() {
           "Logs arrive over OpenTelemetry. Point your services' exporter at this project and lines show here.",
         )}
         action={
-          <Button
-            variant="primary"
-            onClick={() => navigate(client(CLIENT_TABS.OPENTELEMETRY))}
-          >
-            {t('Send logs')}
-          </Button>
+          <>
+            <Button onClick={() => navigate(client(CLIENT_TABS.OPENTELEMETRY))}>
+              {t('Send logs')}
+            </Button>
+            <DocsButton href={LOGS_DOCS_URL} variant="primary" />
+          </>
         }
       />
     ) : ruleCount > 0 ? (
@@ -629,11 +631,17 @@ function LogsPage() {
         }
         hint={t('Widen the window, or refresh for new lines.')}
         action={
-          widen && (
-            <Button onClick={() => store.setWindow({ preset: widen.value })}>
-              {presetLabel(widen.value)}
-            </Button>
-          )
+          <>
+            {widen && (
+              <Button onClick={() => store.setWindow({ preset: widen.value })}>
+                {presetLabel(widen.value)}
+              </Button>
+            )}
+            <DocsButton
+              href={LOGS_DOCS_URL}
+              variant={widen ? 'subtle' : 'secondary'}
+            />
+          </>
         }
       />
     );

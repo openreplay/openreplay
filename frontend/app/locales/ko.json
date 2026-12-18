@@ -3229,5 +3229,6 @@
   "Send a new code": "새 코드 보내기",
   "User property": "사용자 속성",
   "Event property": "이벤트 속성",
-  "Could not load properties": "속성을 불러올 수 없습니다"
+  "Could not load properties": "속성을 불러올 수 없습니다",
+  "Read the docs": "문서 읽기"
 }

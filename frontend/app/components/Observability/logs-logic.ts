@@ -30,6 +30,8 @@ export const LOG_PRESETS = [
 ] as const;
 export const DEFAULT_LOG_PRESET = 'LOGS_1H';
 
+export const LOGS_DOCS_URL = 'https://docs.openreplay.com/en/logs/';
+
 export type LogWindow = { preset: string } | { from: number; to: number };
 
 export function windowBounds(

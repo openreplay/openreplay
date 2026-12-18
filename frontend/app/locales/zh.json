@@ -3229,5 +3229,6 @@
   "Send a new code": "发送新验证码",
   "User property": "用户属性",
   "Event property": "事件属性",
-  "Could not load properties": "无法加载属性"
+  "Could not load properties": "无法加载属性",
+  "Read the docs": "阅读文档"
 }
