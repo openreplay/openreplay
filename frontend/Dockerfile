@@ -1,4 +1,4 @@
-from node:24-slim AS builder
+from node:26-slim AS builder
 COPY --from=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 /usr/local/bin/bun /usr/local/bin/bun
 workdir /work/frontend
 # Build context is the repo root (built with `-f frontend/Dockerfile`) so that the
