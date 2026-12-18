@@ -13,7 +13,7 @@ interface FetchFilter {
   query: string;
   startTimestamp: number;
   endTimestamp: number;
-  userId?: string;
+  scope: 'all' | 'team' | 'mine';
 }
 
 export interface IRecord {
@@ -33,7 +33,7 @@ export interface IRecord {
 
 export interface RecordsResponse {
   total: number;
-  /** All / My recordings, for the same window and search */
+  /** All / Mine, for the same window and search; Team is the difference */
   counts?: { all: number; mine: number };
   records: IRecord[];
 }

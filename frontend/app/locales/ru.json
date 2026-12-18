@@ -3454,5 +3454,7 @@
   "User property": "Свойство пользователя",
   "Event property": "Свойство события",
   "Could not load properties": "Не удалось загрузить свойства",
-  "Read the docs": "Читать документацию"
+  "Read the docs": "Читать документацию",
+  "Your team has no cards yet": "У вашей команды пока нет карточек",
+  "Cards your teammates make show up here.": "Здесь появятся карточки, созданные вашими коллегами."
 }

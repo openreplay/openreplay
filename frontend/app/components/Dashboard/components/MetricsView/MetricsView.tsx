@@ -89,7 +89,13 @@ function MetricsView({ siteId }: { siteId: string }) {
   );
 
   const type = filter.type || 'all';
-  const scope: 'all' | 'mine' = filter.scope ?? 'all';
+  const scope: 'all' | 'team' | 'mine' = filter.scope ?? 'all';
+  const { counts } = metricStore;
+  const ownerCounts = counts && {
+    all: counts.all,
+    team: counts.all - counts.mine,
+    mine: counts.mine,
+  };
   const filtered = !!filter.query || type !== 'all' || scope !== 'all';
   const setFilter = (patch: Record<string, string>) => {
     metricStore.updateKey('page', 1);
@@ -301,13 +307,14 @@ function MetricsView({ siteId }: { siteId: string }) {
                 items={(
                   [
                     ['all', t('All')],
+                    ['team', t('Team')],
                     ['mine', t('Mine')],
                   ] as const
                 ).map(([key, label]) => ({
                   key,
                   label,
                   icon: OWNER_ICON[key],
-                  count: metricStore.counts?.[key],
+                  count: ownerCounts?.[key],
                 }))}
                 selected={[scope]}
                 onSelect={(key) => setFilter({ scope: key })}
@@ -343,12 +350,16 @@ function MetricsView({ siteId }: { siteId: string }) {
               ? t('No cards match your search')
               : type !== 'all'
                 ? t('No cards of this type')
-                : t('You have no cards yet')
+                : scope === 'team'
+                  ? t('Your team has no cards yet')
+                  : t('You have no cards yet')
           }
           hint={
             filter.query || type !== 'all'
               ? t('Clear the search, or pick another type.')
-              : t('Cards you make show up here.')
+              : scope === 'team'
+                ? t('Cards your teammates make show up here.')
+                : t('Cards you make show up here.')
           }
           action={
             <Button

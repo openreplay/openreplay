@@ -369,7 +369,9 @@ export default class MetricStore {
     if (this.filter.type !== 'all') {
       params.metricType = this.filter.type;
     }
-    if (this.filter.scope === 'mine') params.mine = true;
+    if (this.filter.scope && this.filter.scope !== 'all') {
+      params.scope = this.filter.scope;
+    }
 
     try {
       const resp = await metricService.getMetricsPaginated(params);

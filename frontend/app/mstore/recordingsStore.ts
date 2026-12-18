@@ -2,7 +2,6 @@ import { getRowsPerPage } from '@/ui/layout/rows-per-page';
 import Period, { LAST_7_DAYS } from 'Types/app/period';
 import { makeAutoObservable } from 'mobx';
 
-import { userStore } from 'App/mstore';
 import { recordingsService } from 'App/services';
 import {
   ExportsResponse,
@@ -24,7 +23,7 @@ export default class RecordingsStore {
   period: any = Period({ rangeName: LAST_7_DAYS });
 
   exportedVideosList: ExportsResponse['data']['videos'] = [];
-  currentUser = false;
+  scope: 'all' | 'team' | 'mine' = 'all';
   /** the call playing on the replay screen, in place of the list */
   openRecord: IRecord | null = null;
 
@@ -32,8 +31,8 @@ export default class RecordingsStore {
     makeAutoObservable(this);
   }
 
-  setCurrUser = (val: boolean) => {
-    this.currentUser = val;
+  setScope = (scope: 'all' | 'team' | 'mine') => {
+    this.scope = scope;
     this.page = 1;
   };
 
@@ -79,8 +78,7 @@ export default class RecordingsStore {
       query: this.search,
       startTimestamp: this.period.start,
       endTimestamp: this.period.end,
-      // "My videos": the API narrows to one author by user id
-      userId: this.currentUser ? userStore.account.id : undefined,
+      scope: this.scope,
     };
 
     this.loading = true;
