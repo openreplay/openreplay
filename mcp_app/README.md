@@ -4,7 +4,7 @@ An interactive MCP (Model Context Protocol) app for exploring OpenReplay analyti
 
 ## Features
 
-- 🔐 **Authentication**: browser-based login (recommended) or a raw JWT token
+- 🔐 **Authentication**: browser-based login, or a service-account token set with `OPENREPLAY_URL` + `OPENREPLAY_TOKEN`
 - ⚙️ **Configurable**: works against OpenReplay Cloud and self-hosted instances
 - 📊 **Analytics**: timeseries charts, Sankey user journeys, funnels, Web Vitals, and ranked tables
 - 🎬 **Session replay**: full DOM reconstruction in-app, using the same player engine as the OpenReplay UI
@@ -96,8 +96,9 @@ if you didn't set `OPENREPLAY_URL` in the host config.
 Log in to OpenReplay
 ```
 
-You get an authorize URL to open yourself. Approve access in the OpenReplay tab and return
-to the app. Advanced users can authenticate with a raw JWT instead.
+You get an authorize URL to open yourself. Approve access in the OpenReplay tab, then give the
+assistant the approval code the page shows. A service account can set `OPENREPLAY_TOKEN` (with
+`OPENREPLAY_URL`) in the app's settings instead; no tool takes a token.
 
 ### 3. Explore analytics
 
@@ -127,10 +128,9 @@ These render a view alongside the result.
 | Tool | Purpose |
 |------|---------|
 | `view_recent_sessions` | Session list with user info, timing, device, play buttons |
-| `view_chart` | Timeseries chart (sessions over time) |
+| `view_chart` | Sessions over time, or ranked by `rankBy` (top pages, browsers, countries…) |
 | `view_user_journey` | Sankey diagram of navigation paths |
 | `view_web_vitals` | Core Web Vitals cards + percentile table |
-| `view_table_chart` | Ranked bars (top pages, browsers, countries…) |
 | `view_funnel` | Step-by-step conversion funnel |
 | `view_logs` | Backend logs (OpenTelemetry): the model gets counts and message patterns, the widget the lines |
 | `view_session_replay` | Interactive replay with DOM reconstruction |
@@ -139,18 +139,15 @@ These render a view alongside the result.
 
 | Tool | Purpose |
 |------|---------|
-| `configure_backend` | Set the OpenReplay instance URL (`appUrl`) |
-| `login_browser` | Start browser login; returns an authorize URL |
-| `complete_login` | Finish the login with the approval code shown after approving the link |
-| `login_jwt` | Authenticate with a raw JWT (advanced / service account) |
-| `logout` | Clear auth and delete the persisted token |
-| `get_auth_status` | Check authentication state |
-| `list_projects` | List projects (every tool also accepts `projectName`) |
+| `log_in` | Browser login: without `code` returns the link; with the approval code finishes it |
+| `log_out` | Sign out; with `appUrl` also switch instance |
+| `list_projects` | Projects, the default one, the instance and the login state (every tool takes `projectName`) |
 | `get_available_filters` | Filter catalog for a project |
 | `get_session_details` | Session summary, errors and issues with times, event timeline |
-| `fetch_events` / `fetch_users` | Data-management queries |
+| `list_events` | Product-analytics event feed |
+| `list_users` / `get_user` | User search; one user's profile and paged activity |
 | `get_log_lines` | Full log lines by id (attributes, stack traces) |
-| `fetch_chart_data` | Generic `/cards/try` proxy |
+| `read_api` | Raw GET for anything no tool covers (GETs that change data are refused) |
 | `search_docs` | Search the OpenReplay documentation index |
 
 ### Agent tools
@@ -166,10 +163,24 @@ compact JSON and the model presents it.
 | `get_smart_test` | Scenario, steps, expected result + recent runs |
 | `list_smart_test_runs` | Runs across the project or for one test, filterable by status |
 | `get_smart_test_run` | Per-step results, failing step and error, JS errors, failed requests |
-| `trigger_smart_test_run` | Start a run now (the only tool here that changes anything) |
+| `run_smart_test` | Start a run now (the only tool that changes anything on the instance) |
 
-Tools prefixed with `_` (`_refresh_replay_urls`, `_fetch_mob_file`, `_fetch_css`) are app-only
+Tools prefixed with `_` (`_refresh_replay_urls`, `_fetch_mob_file`, `_fetch_css`, `_widget_data`) are app-only
 (`visibility: ["app"]`): the UI calls them and hosts hide them from the model.
+
+### Which tools are listed
+
+- Smart Issues / Smart Tests tools appear only when the account's plan has them
+  (`/account` → `plan.features`, as in the OpenReplay UI); FOSS and EE don't list them.
+- `OPENREPLAY_TOOLSETS` (or the `toolsets` setting): comma list of `sessions`, `analytics`, `logs`,
+  `agents`, `raw`. Unset = all. Login, projects and docs are always there.
+- `OPENREPLAY_READ_ONLY=true` (the `read_only` setting) hides `run_smart_test`.
+- `OPENREPLAY_TOKEN` (the `token` setting): a token for service accounts instead of the browser login.
+  It is used only together with `OPENREPLAY_URL`, the instance it belongs to, and never written to
+  disk. A browser login replaces it until the token setting changes.
+
+Tool calls with an argument the schema doesn't name fail before any request. `node --test
+--test-concurrency=1 test/*.test.mjs` runs the end-to-end checks against a local mock API.
 
 ## Architecture
 
@@ -235,16 +246,24 @@ the quirks worth knowing before changing anything.
 
 ## Skills and prompts
 
-The server also ships agent skills (`skills/`), served through the MCP Skills extension to
-hosts that support it: `investigate-session`, `investigate-user`, `session-filters` and
-`analytics-questions`. Three prompts (`investigate_user`, `explain_session`, `daily_digest`)
-are available in hosts with a prompt picker or slash commands.
+The server ships agent skills (`skills/`) with worked examples of every tool call, served
+through the MCP Skills extension to hosts that support it:
+
+- `search-sessions`: finding sessions by user id, metadata, page URL, button click, errors or requests
+- `session-replay`: reading a session and opening the player at the moment that matters
+- `product-analytics`: trends, rankings, journeys, funnels and web vitals, and drilling down to sessions
+- `investigate-user`, `debug-errors`, `conversion-dropoff`, `feature-adoption`, `product-digest`: workflows that combine them
+
+The same files are listed as resources (`skill://openreplay/<name>/SKILL.md`). Six prompts
+(`investigate_user`, `explain_session`, `daily_digest`, `debug_error`, `conversion_dropoff`,
+`feature_adoption`) are available in hosts with a prompt picker or slash commands; each one
+brings its skill along.
 
 ## Security notes
 
 - The JWT is persisted to `~/.openreplay-mcp/config.json` so the session survives restarts.
   The directory is created `0700` and the file written `0600` (owner read/write only). Run
-  `logout` to remove the token (the instance URL is kept).
+  `log_out` to remove the token (the instance URL is kept).
 - JWTs are sent only via the `Authorization: Bearer` header — never embedded in replay or
   session URLs.
 - Browser login returns an authorize URL for you to open; the server never launches a
@@ -274,7 +293,7 @@ are available in hosts with a prompt picker or slash commands.
 ## Troubleshooting
 
 ### "Not authenticated"
-Log in first (`login_browser`, or `login_jwt` for a raw token). Persisted JWTs expire — the
+Log in first (`log_in`, or `OPENREPLAY_TOKEN` for a service-account token). Persisted JWTs expire — the
 auth overlay handles re-auth.
 
 ### Replay won't load

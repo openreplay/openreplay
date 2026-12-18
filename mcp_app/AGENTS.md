@@ -17,14 +17,19 @@ lib/
   schemas.ts                 Zod validation schemas for tool inputs
   errors.ts                  Typed errors + describeError: every failure -> {code, error, nextStep}
   sessionDigest.ts           Session events -> one-line-per-event timeline for the model
-  prompts.ts                 Server instructions + MCP prompts
+  toolsets.ts                Which tools a caller sees: toolsets, read-only, plan features
+  instructions.ts            Server instructions, built from the tools this caller sees
+  prompts.ts                 MCP prompts
   version.ts                 APP_VERSION, read from package.json at runtime
   countries.ts               Country name <-> ISO code resolver
   countriesList.ts           Raw country code -> name map (data only)
 skills/
   <name>/SKILL.md            Agent skills served through the MCP Skills extension
+  <name>/references/*.md     Longer examples a skill points to
 scripts/
   typecheck.mjs              tsc wrapper that ignores ../player's pre-existing errors
+test/
+  tools.e2e.test.mjs         End-to-end tool checks over stdio against a mock API (node --test)
 src/
   App.tsx                    Main React component (view router)
   vite-env.d.ts              Declares __APP_VERSION__ (injected by vite define)
@@ -121,10 +126,9 @@ Registered with `registerAppTool()`. The host renders the React app alongside th
 | Tool | View | Purpose |
 |------|------|---------|
 | `view_recent_sessions` | SessionList | Session list with user info, timing, play buttons |
-| `view_chart` | ChartView | Timeseries line chart (sessions over time) |
+| `view_chart` | ChartView / TableChartView | Sessions over time; with `rankBy` ranked bars (top pages, browsers, countries...) |
 | `view_user_journey` | SankeyView | Sankey flow diagram (page navigation paths) |
 | `view_web_vitals` | WebVitalsView | Core Web Vitals cards (LCP, CLS, TTFB, etc.) |
-| `view_table_chart` | TableChartView | Ranked bar chart (top pages, browsers, countries...) |
 | `view_funnel` | FunnelView | Step-by-step conversion funnel |
 | `view_logs` | LogsView | Backend log lines, level counts, timeline; top values of an attribute |
 | `view_session_replay` | SessionReplayView | Interactive session replay with DOM reconstruction |
@@ -135,18 +139,15 @@ No UI — return plain text/JSON to the model.
 
 | Tool | Purpose |
 |------|---------|
-| `configure_backend` | Switch instance (signs out of the current one) |
-| `login_browser` | Start a login; returns the authorize URL, which the model must write to the user before anything else |
-| `complete_login` | Finish the login with the approval code the user read on the approval page (`code`, required), then list projects |
-| `login_jwt` | Token login; the token is checked against the API before it is kept |
-| `logout` | Drop the token; the instance URL and client id stay |
-| `get_auth_status` | Login checked against the instance, token expiry, current project |
-| `list_projects` | Projects + the one calls default to |
-| `fetch_chart_data` | Raw GET proxy for anything no tool covers |
+| `log_in` | No `code`: start a login and return the authorize URL, which the model must write to the user first. With the approval code the user read on the page: finish it and list projects |
+| `log_out` | Drop the token; the instance URL and client id stay. With `appUrl`: switch instance (which signs out) |
+| `list_projects` | Projects + the one calls default to, the instance, and the login checked against it, with token expiry |
+| `read_api` | Raw GET for anything no tool covers; refuses the GET routes that change data (`MUTATING_GET`) |
 | `get_session_details` | Session summary, all errors/issues with times, capped timeline (`from`/`to`/`types`) |
 | `get_available_filters` | Filter catalog for a project (events, event properties, attributes, segments, features) |
-| `fetch_events` | Event feed; optional `filters`, `userId` (activity feed), `eventId` (one event in full) |
-| `fetch_users` | User list; optional `userId` (profile + latest events) |
+| `list_events` | Event feed with `filters`; one event in full goes through `read_api` |
+| `list_users` | User search (`query`); no date range, the API ignores it without event filters |
+| `get_user` | One user's profile (page 1) and paged activity feed |
 | `get_log_lines` | Full log lines by id (from `view_logs`), with a link to each line on the Logs page. See Logs |
 | `search_docs` | Search the OpenReplay docs index |
 
@@ -161,7 +162,7 @@ and the model formats it. The frontend clients are the contract
 | `list_smart_issues` / `get_smart_issue` | Issue list; one issue + example sessions (`/search`) |
 | `list_smart_tests` / `get_smart_test` | Test list; one test + recent runs |
 | `list_smart_test_runs` / `get_smart_test_run` | Run list; one run's step results from the runner's `results.json` |
-| `trigger_smart_test_run` | The only write. Runs against the live site, so it's described as user-initiated only |
+| `run_smart_test` | The only write. Runs against the live site, so it's described as user-initiated only and marked destructive |
 
 `lib/agents.ts` trims every response to what the model needs: environment `variables` are
 never returned (they hold the runner's login credentials and headers), runner text is clipped,
@@ -175,12 +176,67 @@ App-only tools (`registerAppTool` with `visibility: ["app"]`, hidden from the mo
 | `_refresh_replay_urls` | Re-fetch signed mob file URLs + fileKey when they expire |
 | `_fetch_mob_file` | Read a mob file in 512 KB base64 chunks: `{url, offset}` -> `{bytes, offset, byteCount, totalBytes, hasMore}`. Only reads URLs this server minted (see `allowMobUrls`), capped at 128 MB |
 | `_fetch_css` | Fetch an external stylesheet for the replay iframe, return base64. Stricter guard — these URLs come from the recorded page (see `assertProxyableCssUrl`), capped at 5 MB |
+| `_widget_data` | Re-run `view_user_journey` and return its nodes and links, for a host that dropped the result's `_meta` |
 
 Don't add tools that overlap an existing one: every definition ships in each conversation's
-context. `fetch_sessions`, `get_project_id`, `get_session_replay` and `fetch_event_definitions`
-were removed for that reason — `view_recent_sessions` already returns compact session JSON,
+context. `view_table_chart` (now `view_chart` with `rankBy`), `login_browser` + `complete_login`
+(`log_in`), `configure_backend` + `logout` (`log_out`), `get_auth_status` (`list_projects`) and
+`login_jwt` (`OPENREPLAY_TOKEN`) were folded in for that reason, as were `fetch_sessions`,
+`get_project_id`, `get_session_replay` and `fetch_event_definitions` before them — `view_recent_sessions` already returns compact session JSON,
 every tool resolves `projectName`, sessions carry `replayUrl`, and `get_available_filters`
 reads the same catalog.
+
+### Tool scope, schemas and results
+
+Every tool is registered through `appTool` / `tool` (`lib/tools.ts`), which hands it to
+`scoped()` (`lib/toolsets.ts`). A tool must have an entry in `TOOL_SCOPES` or registration
+throws. A tool is listed (and callable: the SDK refuses calls to a disabled tool) when:
+
+- its toolset is on: `OPENREPLAY_TOOLSETS` lists `sessions`, `analytics`, `logs`, `agents`, `raw`;
+  unset means all, and `core` (login, projects, docs) is always on;
+- it isn't a write while `OPENREPLAY_READ_ONLY` is set (only `run_smart_test` is a write;
+  logging in and out only touch this connector's own state);
+- the account plan has its feature. `refreshPlanFeatures` reads `/v2/api/account` ->
+  `plan.features` (the field the frontend's `split-utils` reads) after connect and after a
+  login, persists it, and sends `tools/list_changed` when the list changes. Unknown plan (first
+  start, failed read) = listed. FOSS and EE accounts carry no agent features, so they don't list
+  Smart Issues / Smart Tests.
+
+`serverInstructions` and the MCP prompts are built from the same table (`isNamed`): a tool
+waiting on an unknown plan is listed but not named, so instructions never point at a tool that
+then disappears. They are fixed at initialize; a restart picks up a changed plan.
+
+Schemas are strict at every level (`z.strictObject`), so an argument the schema doesn't name
+fails validation before the handler. `listed()` in `lib/schemas.ts` drops the `$schema` key the
+SDK adds. Annotations are explicit on every tool: reads are `READ` (closed world: the user's own
+instance) or `READ_WEB` (docs index, recorded pages' CSS); writes also set `idempotentHint`.
+Descriptions stay under 250 characters and say what the schema doesn't.
+
+Results go through `fitResult`: nulls dropped, and over `MAX_RESULT_CHARS` (24k) the longest
+array is cut with a `truncated` note. A paged list that gets cut loses `nextPage` (it would skip
+the rows that didn't fit) and the note gives the limit that pages without gaps.
+`get_session_details` shortens its own page instead so `nextOffset` stays right, and
+`get_available_filters` drops values, then everything but names, before anything is cut. What only
+the widget draws travels in `_meta` (`replay`, `logs`, and `view` for the journey's nodes and
+links), never in the model's text. A host that drops `_meta` still works: the replay view calls
+`_refresh_replay_urls`, the logs view lists the digest's lines, and the journey view calls the
+app-only `_widget_data`, which re-runs the journey and returns its nodes and links.
+
+`read_api` decodes the path before its checks (the API routes on the decoded path) and refuses
+the GET routes that change data (`MUTATING_GET`) or answer with credentials (`SECRET_GET`:
+integrations, Smart Test environments, ingest keys, webhooks, Assist credentials, `/client`).
+
+`OPENREPLAY_TOKEN` is used only with `OPENREPLAY_URL`: from disk the instance can be one
+`log_out` saved, and the token must not follow it there. While it is in use, the browser login
+saved on disk is kept (`savedLogin`) and written back unchanged; a browser login over it is used on
+later starts until the token changes (`envTokenReplaced`, a hash). Descriptions, results and error
+next steps name another tool only when this caller has it (`offered`, `isListed`, `setToolCheck`).
+
+`node --test --test-concurrency=1 test/*.test.mjs` runs the end-to-end checks: tools/list must
+match the test's cases one to one, every tool is called against an HTTPS mock API in a throwaway
+HOME, unknown arguments must fail with no request, and each toolset / read-only / plan
+combination is checked against the list, the instructions and the prompts. Add a case when you
+add a tool.
 
 ### Tool Visibility (MCP Apps extension)
 
@@ -193,8 +249,8 @@ Only applies to `registerAppTool`. Set in `_meta.ui.visibility`:
 | `["model", "app"]` | Both (default if omitted) |
 
 The UI tools use `["model"]`, except `view_session_replay`, which is `["model", "app"]` because
-the session list's play button calls it. The three `_` tools are `["app"]`. The app also calls
-`configure_backend`, `login_browser` and `complete_login`, which are plain `server.registerTool`
+the session list's play button calls it. The four `_` tools are `["app"]`. The app also calls
+`log_in`, which is a plain `server.registerTool`
 tools and therefore default to both. A host that enforces visibility rejects an app call to a
 `["model"]` tool, so check this whenever the UI starts calling a new tool.
 
@@ -215,7 +271,7 @@ host. Guidance reaches the model through four channels only, so keep each thing 
 
 | Channel | What goes there |
 |---------|-----------------|
-| Server `instructions` (`lib/prompts.ts`) | Cross-tool workflow: login, project, dates, which tool for what. Not every host uses it, so nothing critical lives only here |
+| Server `instructions` (`lib/instructions.ts`) | Cross-tool workflow: login, project, dates, which tool for what. Built from the listed tools, so it never names a hidden one. Not every host uses it, so nothing critical lives only here |
 | Tool `description` | What it does, when to use it, what comes back, one or two inline example calls for the hard shapes. No "PREFERRED/MUST/ALWAYS", no orders about what to tell the user (directory review rejects those) |
 | Param `.describe()` | Format and allowed values |
 | `.meta({examples})` on a schema | Lands in the JSON schema. Schemas are inlined per tool, so put examples on one tool, not on a shared piece |
@@ -225,19 +281,29 @@ not something the model sees unprompted.
 
 ### Skills
 
-`skills/<name>/SKILL.md` are served through the MCP Skills extension (SEP-2640, SDK 2.4+):
-`loadSkills(SKILLS_DIR, { prefix: "openreplay" })` + `skills.attach(server)` in `server.ts`,
-before connecting. That declares the `io.modelcontextprotocol/skills` capability and serves
-`skills/list`, `skills/get` and `skill://openreplay/<name>/SKILL.md`. A host that supports
-the extension loads a skill when its `description` matches the task; others never ask.
+`skills/<name>/SKILL.md` (plus optional `references/*.md`) are served through the MCP Skills
+extension (SEP-2640). `server.ts` loads them with `loadSkills(SKILLS_DIR, { prefix: "openreplay" })`
+before the server is built and passes the catalog in `new McpServer(info, { extensions: [skills] })`
+(SDK 2.6; `attach()` is deprecated). That declares the `io.modelcontextprotocol/skills`
+capability and serves `skills/list`, `skills/get`, `resources/directory/read` and
+`skill://openreplay/<name>/<file>`; every `SKILL.md` is also in `resources/list`. A host that
+supports the extension loads a skill when its `description` matches the task.
 
-Skills hold what doesn't fit a tool description: multi-step workflows
-(`investigate-session`, `investigate-user`, `analytics-questions`) and the filter cookbook
-with worked examples (`session-filters`). Frontmatter needs `name` (the folder name) and
-`description`; a skill that fails validation is skipped with a log line, and a failed load
-never stops the server. When a tool's arguments or result shape changes, check the skills
-that mention it. The folder ships next to `server.ts` / `dist-server` (the `.mcpb` packs the
-whole directory).
+| Skill | Covers |
+|-------|--------|
+| `search-sessions` | the `filters` grammar: user id, metadata, page URL, button click, errors, requests; `references/examples.md`, `references/filters.md` |
+| `session-replay` | reading a session, zooming the timeline, opening the player at a moment; `references/timeline.md` |
+| `product-analytics` | which card for which question, comparisons, drilling down to sessions; `references/cards.md` |
+| `investigate-user`, `debug-errors`, `conversion-dropoff`, `feature-adoption`, `product-digest` | workflows that chain the above |
+
+Hosts without the extension still reach the text three ways: the server instructions name the
+skill URIs, `resources/list` lists them, and each prompt (`registerPrompts`) leads with its
+skill's `SKILL.md` as an embedded resource. Frontmatter needs `name` (the folder name) and
+`description` (what it covers and when to use it: that is all a host matches on); a skill that
+fails validation is skipped with a log line, and a failed load leaves the server without
+skills. Every example in a skill is a real tool call: when a tool's arguments, name or result
+shape changes, grep `skills/` for it. The folder ships next to `server.ts` / `dist-server`
+(the `.mcpb` packs the whole directory).
 
 Results are compact JSON (`jsonResult`), never pretty-printed, and report what was used:
 `project`, `range`, `total`, `warnings`.
@@ -249,7 +315,7 @@ Results are compact JSON (`jsonResult`), never pretty-printed, and report what w
 ### Base URL
 
 Default: the persisted URL, else `https://app.openreplay.com`, overridden by the `OPENREPLAY_URL`
-env var (set by the host from `user_config.app_url` in `manifest.json`) or the `configure_backend`
+env var (set by the host from `user_config.app_url` in `manifest.json`) or `log_out` with `appUrl`
 tool. The manifest has no `default` for `app_url` on purpose: a default makes the env always set,
 so every reinstall (which wipes user_config) would reset the instance and drop the JWT.
 Env wins over the persisted value on every launch; if they disagree the stored JWT is
@@ -258,10 +324,10 @@ dropped, since it was minted against a different instance.
 One URL only — the address the user types in their browser. `buildApiUrl` derives the API
 host from it: `app.openreplay.com` -> `api.openreplay.com` with the `/api` path segment
 stripped, anything else -> `<host>/api`. It rejects endpoints that aren't a plain `/path` and
-checks the final host, since the JWT goes wherever the URL points (`fetch_chart_data` takes
+checks the final host, since the JWT goes wherever the URL points (`read_api` takes
 the endpoint from the model).
 
-Switching instance (`configure_backend` only — `login_browser` takes no URL, so the model
+Switching instance (`log_out` with `appUrl` only — `log_in` takes no URL, so the model
 can't silently swap the configured instance while logging in) goes through
 `setAppUrl`, which drops the JWT and the project/filter caches — a token is only valid
 for the instance that minted it.
@@ -373,7 +439,7 @@ Log lines are large (stack traces, dozens of attributes), so the model never get
   service; with count, first/last time, attribute values every line of it shares, and an example
   line id), and the 10 latest lines in one line each. The widget's lines (up to 200, values
   clipped) and the full timeline go in `_meta.logs`.
-- `get_log_lines` returns whole lines by id, up to 10, within 40k characters. Lines go unclipped
+- `get_log_lines` returns whole lines by id, up to 10, within 20k characters. Lines go unclipped
   when they fit; otherwise long values are clipped (stack traces and lead keys kept first under the
   attribute cap) and the hint says to ask for one id. The API has no
   lookup by id, but its ids are `<unix ns>-<block>-<offset>`, so each line is found by searching
@@ -420,8 +486,22 @@ Log lines are large (stack traces, dozens of attributes), so the model never get
 
 - **Session search**: top-level `searchPayload.filters` array
 - **All /cards/try tools**: `series[0].filter.filters` array
-- **Funnel**: steps go as LOCATION filters first, then user-provided filters are appended after
-- **Web Vitals**: a LOCATION event filter is always required (added automatically), user filters appended
+- **Funnel**: steps go as event filters first, then the user's filters. Every event in a funnel's
+  series is a step, so `view_funnel` refuses event filters (segments and features included) in
+  `filters` with `unsupported_filter`; attributes only
+- **Web Vitals**: exactly one event, a LOCATION (the frontend sets `maxEvents: 1`): the caller's
+  LOCATION if given, else `urlPath isAny`. Any other event filter, or a second LOCATION, is refused
+- **Table** (`view_chart` with `rankBy`): `eventsOrder: "then"`, the frontend's default for table
+  cards (it used to send "and", so the same filters matched other sessions than search and the
+  trend). `jsException` goes to the errors table (`{total, errors}`, `sortBy: "sessions"`) and is
+  mapped onto the usual `values` rows
+
+Filter names are checked against a scope, like the frontend's `useCatalogue(scope)`: session search
+and cards take `sessions`, `list_events` takes `events` (`inScope` in `lib/api.ts`; the category's
+`scope` wins over the entry's, none = everywhere, event properties always pass). The scopes come
+from `backend/pkg/analytics/filters_catalog`: session attributes and metadata are sessions-only,
+identified-user properties (`$user_id`, `$city`) events/users-only, events and segments both.
+`get_available_filters` takes the same `scope`.
 
 ### Filter caching
 
@@ -435,7 +515,7 @@ Event-level nested filters (e.g. filtering sessions with 4xx network requests) r
 
 ## Project Name -> ID Resolution
 
-Tools that take `siteId` or `projectName` resolve them with `resolveSiteId(args)` (`lib/api.ts`).
+Tools take `projectName` (a name or an id; only the app-only `_refresh_replay_urls` takes `siteId`) and resolve it with `resolveSiteId(args)` (`lib/api.ts`).
 A `siteId` wins (digits only, since it goes into the path); a name (or an id passed as the
 name) is looked up in `state.projects`, and the list is reloaded once on a miss. With
 neither, the last project used is taken (`state.lastProjectId`, persisted), else the
@@ -519,15 +599,15 @@ passes a retry thunk into `handleToolResult`. Host-driven results (`ontoolresult
 none, since those calls aren't ours to replay.
 
 With `isAuthError` the notice is a sign-in prompt. The normal login path is the chat (the
-model calls `login_browser` and shows the link); the widget's button is the same flow for a
+model calls `log_in` and shows the link); the widget's button is the same flow for a
 user who is looking at a logged-out widget:
-1. `login_browser` (never `configure_backend`: the widget must not switch instance)
+1. `log_in` without a code (never `log_out`: the widget must not switch instance)
 2. `app.openLink(authorizeUrl)`, with the URL also shown as text
-3. The user approves and types the approval code the page shows into the notice; `complete_login`
+3. The user approves and types the approval code the page shows into the notice; `log_in`
    is called with it (a rejected code leaves the prompt open)
 4. Retry the failed call if there is one
 
-(The `login_jwt` tool still exists for service-account use, but the UI does not expose it.)
+(Service accounts use `OPENREPLAY_TOKEN`; no tool takes a token as an argument.)
 
 ---
 
@@ -752,7 +832,7 @@ Every handler is wrapped in `guard()` (`lib/tools.ts`), so a handler just throws
   frontend assumes), 404 on a session `session_not_found`, 400/422 `bad_request`, 429, 5xx.
 - No token: `NotAuthenticatedError` -> `not_logged_in`. An approved browser login is not
   picked up on its own: the token is only handed out with the approval code, which the user
-  has to give (`complete_login`).
+  has to give (`log_in` with `code`).
 - HTML instead of JSON: `EndpointMissingError` -> `not_available`.
 - An HTML page with 401/403/407/429/451: `ProxyBlockedError` -> `blocked_by_proxy`, not an
   auth error. That is a WAF or access proxy in front of the instance (Cloudflare's block
@@ -765,12 +845,12 @@ a transport timeout.
 
 ### Login state
 
-The link has to reach the user before anything else happens, so `login_browser` says to
+The link has to reach the user before anything else happens, so `log_in` says to
 write it first and end the turn. Approving the link shows the user an approval code on the
 page, and `/v1/mcp/auth-status` hands the token only to a request carrying it: the state and
 client id are in the link, so anyone who wrote a link knows them, and before the code existed
 an attacker's link approved by a signed-in user gave the attacker that user's token.
-`complete_login` therefore needs `code` and cannot be chained behind `login_browser`. The link
+Finishing therefore needs `code` and cannot be chained behind starting. The link
 carries `app_version`; the approval page refuses a link without it or below 1.2.0 (an app
 that cannot send the code) and tells the user to update, instead of approving a login that
 can never be collected. A 404
@@ -778,11 +858,11 @@ or 422 from the check is final (`login_code_rejected`: wrong or used code), as i
 (`login_link_expired`: collected too late). A login's first request (`projectsOverview`) is its first proof that
 the API takes the token: if it fails, `auth_success` carries a `warning`.
 
-`login_browser` adds its code to `state.pendingAuthCodes` (the model and the widget can each
+Starting a login adds its code to `state.pendingAuthCodes` (the model and the widget can each
 have a login out). A token from a login check is adopted only while the instance is the one
 the check was made against and the code is still pending (`loginStillWanted`), and no
 sign-out or instance switch happened while it waited (`state.authEpoch`); both also abort
-every poll. `login_jwt` checks its token with a request that
+every poll. `listProjects` can check a candidate token with a request that
 carries the token and the instance it is for (`TokenCheck`), and stores it only on success. `savePersistedState` queues its writes
 and replaces the file with a rename: overlapping writes used to leave unparseable JSON, which
 dropped the token and the instance URL on the next launch. State codes, approval codes and auth-status
@@ -807,13 +887,13 @@ for the player position. Nothing a recorded page controls goes into an automatic
 
 4. **Country filter values must be ISO 2-letter codes**, not full names. `resolveCountryValue` handles this mapping.
 
-5. **Funnel steps go as LOCATION event filters** with `eventsOrder: "then"`. User-provided filters are appended after the step filters.
+5. **Funnel steps go as event filters** with `eventsOrder: "then"`. User-provided filters are appended after the step filters and may only be attributes.
 
-6. **Web Vitals requires a LOCATION event filter** in `series[0].filter.filters` even when filtering all pages — the API endpoint requires it. `fetchWebVitals` adds this automatically.
+6. **Web Vitals requires exactly one LOCATION event filter** in `series[0].filter.filters`, even when filtering all pages. `fetchWebVitals` adds `urlPath isAny` when the caller gave none.
 
 7. **Session search defaults to the last 24 hours**, analytics to 7 days. `view_recent_sessions` returns only `SESSION_FIELDS` (`lib/api.ts`) per session plus `total`, since the whole result goes into the model's context. Zero sessions is a normal result (`total: 0` with a hint), not an error.
 
-8. **JWT tokens expire.** The persisted token in `~/.openreplay-mcp/config.json` may go stale; the next call answers `login_expired` and `get_auth_status` reports it, since it checks the token against the API.
+8. **JWT tokens expire.** The persisted token in `~/.openreplay-mcp/config.json` may go stale; the next call answers `login_expired` and `list_projects` reports it, since it checks the token against the API.
 
 16. **Unknown filter names are rejected** (`unknown_filter`, with the closest catalog names). They used to go out as a string attribute nobody has, and the answer read as a real result. Names also match case-insensitively and by display name. Event property names only produce a `warnings` entry: custom event properties aren't all in the catalog.
 
@@ -825,7 +905,7 @@ for the player position. Nothing a recorded page controls goes into an automatic
 
 12. **Replay CSS uses a separate proxy, `_fetch_css`**, not `_fetch_mob_file`. Stylesheet hrefs come from the recorded page rather than from our API, so they get the stricter SSRF guard. Don't collapse the two tools back together.
 
-13. **`_refresh_replay_urls`, `_fetch_mob_file` and `_fetch_css` are app-only** (`visibility: ["app"]`), so the model never sees them. Hosts that predate visibility still list them, which is what the `_` prefix is for.
+13. **`_refresh_replay_urls`, `_fetch_mob_file`, `_fetch_css` and `_widget_data` are app-only** (`visibility: ["app"]`), so the model never sees them. Hosts that predate visibility still list them, which is what the `_` prefix is for.
 
 14. **Version lives in `package.json` and `manifest.json`; bump both when releasing.** `lib/version.ts` reads `package.json` at runtime for the MCP `serverInfo`; `vite.config.ts` injects it as `__APP_VERSION__` for the app's `appInfo`.
 

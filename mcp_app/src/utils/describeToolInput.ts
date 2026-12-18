@@ -7,7 +7,6 @@ const TITLES: Record<string, string> = {
   view_chart: 'Loading sessions chart',
   view_user_journey: 'Mapping user journeys',
   view_web_vitals: 'Measuring web vitals',
-  view_table_chart: 'Ranking',
   view_funnel: 'Building funnel',
   view_logs: 'Searching logs',
   view_session_replay: 'Opening session replay',
@@ -16,10 +15,10 @@ const TITLES: Record<string, string> = {
 const METRIC_LABELS: Record<string, string> = {
   LOCATION: 'pages',
   REQUEST: 'network requests',
+  jsException: 'JS errors',
   referrer: 'referrers',
   userId: 'users',
   userBrowser: 'browsers',
-  userOs: 'operating systems',
   userCountry: 'countries',
   userDevice: 'devices',
   screenResolution: 'screen resolutions',
@@ -74,12 +73,13 @@ export function describeToolInput(tool: string | undefined, args: Record<string,
   const details: string[] = [];
 
   let title = (tool && TITLES[tool]) || 'Loading';
-  if (tool === 'view_table_chart') {
-    const metric = text(a.metricOf);
-    title = metric ? `Ranking ${METRIC_LABELS[metric] ?? metric}` : 'Ranking';
+  if (tool === 'view_chart' && text(a.rankBy)) {
+    const metric = text(a.rankBy);
+    title = `Ranking ${METRIC_LABELS[metric] ?? metric}`;
   }
 
-  const project = text(a.projectName) || (text(a.siteId) ? `project ${text(a.siteId)}` : '');
+  const name = text(a.projectName);
+  const project = name ? (/^\d+$/.test(name) ? `project ${name}` : name) : '';
   if (project) details.push(project);
 
   if (tool === 'view_session_replay') {

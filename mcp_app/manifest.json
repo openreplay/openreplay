@@ -18,7 +18,10 @@
         "${__dirname}/dist-server/server.mjs"
       ],
       "env": {
-        "OPENREPLAY_URL": "${user_config.app_url}"
+        "OPENREPLAY_URL": "${user_config.app_url}",
+        "OPENREPLAY_TOKEN": "${user_config.token}",
+        "OPENREPLAY_TOOLSETS": "${user_config.toolsets}",
+        "OPENREPLAY_READ_ONLY": "${user_config.read_only}"
       }
     }
   },
@@ -33,6 +36,26 @@
       "title": "OpenReplay URL",
       "description": "Your OpenReplay instance URL — the address you visit in your browser. Leave empty to keep the last used instance (OpenReplay Cloud on first run).",
       "required": false
+    },
+    "token": {
+      "type": "string",
+      "title": "Access token (optional)",
+      "description": "For service accounts: an OpenReplay token used instead of the browser login. Only used when OpenReplay URL is set too (the instance it belongs to). Kept by the host, never written to disk by this app.",
+      "sensitive": true,
+      "required": false
+    },
+    "toolsets": {
+      "type": "string",
+      "title": "Toolsets (optional)",
+      "description": "Comma list of sessions, analytics, logs, agents, raw. Empty = all.",
+      "required": false
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only",
+      "description": "Hide tools that change something on the instance (starting a Smart Test run).",
+      "required": false,
+      "default": false
     }
   }
 }
