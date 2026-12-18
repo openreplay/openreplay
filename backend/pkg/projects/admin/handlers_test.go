@@ -74,10 +74,14 @@ func TestProjectWritesRequireAdmin(t *testing.T) {
 	vars := map[string]string{"projectId": "5", "project": "5"}
 
 	calls := map[string]func(*api.RequestContext) (any, int, error){
-		"create":      h.createProject,
-		"update":      h.updateProject,
-		"delete":      h.deleteProject,
-		"sample rate": h.updateCaptureRate,
+		"create":          h.createProject,
+		"update":          h.updateProject,
+		"delete":          h.deleteProject,
+		"sample rate":     h.updateCaptureRate,
+		"gdpr":            h.updateGDPR,
+		"add metadata":    h.addMetadata,
+		"rename metadata": h.renameMetadata,
+		"delete metadata": h.deleteMetadata,
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -87,7 +91,7 @@ func TestProjectWritesRequireAdmin(t *testing.T) {
 			}
 		})
 	}
-	if svc.created != nil || svc.updated != nil {
+	if svc.created != nil || svc.updated != nil || svc.renamed != 0 {
 		t.Fatalf("service must not be called for members")
 	}
 }
@@ -180,7 +184,7 @@ func TestErrorStatusMapping(t *testing.T) {
 }
 
 func TestMetadataHandlers(t *testing.T) {
-	u := &user.User{Role: "member"}
+	u := &user.User{Role: "admin"}
 	h := newHandlers(&fakeService{})
 
 	resp, code, err := h.addMetadata(newRequest(u, map[string]string{"project": "3"}, `{"key":" plan ","index":4}`))

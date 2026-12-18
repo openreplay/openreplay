@@ -207,6 +207,9 @@ func (h *handlersImpl) getGDPR(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) updateGDPR(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	projectID, err := api.GetProject(r.Request)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -238,6 +241,9 @@ func (h *handlersImpl) listMetadata(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) addMetadata(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	projectID, err := api.GetProject(r.Request)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -257,6 +263,9 @@ func (h *handlersImpl) addMetadata(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) renameMetadata(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	projectID, err := api.GetProject(r.Request)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -280,6 +289,9 @@ func (h *handlersImpl) renameMetadata(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) deleteMetadata(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	projectID, err := api.GetProject(r.Request)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
