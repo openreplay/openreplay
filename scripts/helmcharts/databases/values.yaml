@@ -229,5 +229,5 @@ kafka:
 # Enterprise dbs
 clickhouse:
   image:
-    tag: "26.8-alpine"
+    tag: "26.10.13-alpine"
   enabled: false

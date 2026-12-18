@@ -527,6 +527,33 @@ function check_clickhouse_password() {
     rm -f "$tmp"
 }
 
+# OSS never upgrades the databases chart after install, so a release upgrade
+# moves the ClickHouse server to the release image on the statefulset
+# directly. Run from scripts/helmcharts, after vars.yaml is merged: a tag
+# pinned in vars.yaml wins, like on install. Never downgrades.
+function upgrade_clickhouse_image() {
+    local repo tag image sts s current
+    repo=$(yq '.image.repository' databases/charts/clickhouse/values.yaml)
+    tag=$(yq '.clickhouse.image.tag // ""' vars.yaml)
+    [[ -n $tag ]] || tag=$(yq '.clickhouse.image.tag' databases/values.yaml)
+    image="${repo}:${tag}"
+    sts=$(kubectl get statefulset -n "$DB_NS" -l app.kubernetes.io/name=clickhouse -o name)
+    [[ -z $sts ]] && log warn "No ClickHouse statefulset in ${DB_NS}. Upgrade your ClickHouse server to ${tag} yourself."
+    for s in $sts; do
+        current=$(kubectl get "$s" -n "$DB_NS" -o jsonpath='{.spec.template.spec.containers[?(@.name=="clickhouse")].image}')
+        [[ $current == "$image" ]] && continue
+        if [[ $(printf '%s\n' "${current##*:}" "$tag" | sort -V | tail -1) != "$tag" ]]; then
+            log warn "ClickHouse on ${s} runs ${current}, newer than ${image}. Keeping it."
+            continue
+        fi
+        log info "Upgrading ClickHouse on ${s} from ${current} to ${image}"
+        kubectl set image "$s" -n "$DB_NS" clickhouse="$image" >/dev/null ||
+            log err "Cannot set the ClickHouse image on ${s}. Fix the error and rerun the same command."
+        kubectl rollout status "$s" -n "$DB_NS" --timeout=10m ||
+            log err "ClickHouse did not come back on ${image}. Check ${BWHITE}kubectl get pods -n ${DB_NS}${RED}, then rerun the same command."
+    done
+}
+
 function version_specific_checks() {
     # TODO: Add support for check till a specific version
     version=$(sem_to_int "$1")
@@ -702,6 +729,8 @@ function upgrade() {
     yq '(load("old_vars.yaml") | .. | select(tag != "!!map" and tag != "!!seq")) as $i ireduce(.; setpath($i | path; $i))' vars.yaml >new_vars.yaml
     mv new_vars.yaml vars.yaml
     templater -i vars.yaml -o vars.yaml
+
+    [[ $RELEASE_UPGRADE -eq 1 ]] && upgrade_clickhouse_image
 
     # Apply new ingress-nginx CRDs if migrating (Helm doesn't update CRDs on upgrade)
     if [[ $INGRESS_MIGRATION_NEEDED -eq 1 ]]; then

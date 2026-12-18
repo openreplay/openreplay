@@ -128,7 +128,7 @@ clickhouse: &clickhouse
   image:
     registry: docker.io
     repository: clickhouse/clickhouse-server
-    tag: 26.8-alpine
+    tag: 26.10.13-alpine
 
 global:
   clickhouse: *clickhouse
