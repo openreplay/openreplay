@@ -2,8 +2,9 @@
 Startup verification of secret env vars (keys, passwords, passphrases, tokens).
 
 Called once from the app lifespan. The rest of the code keeps reading values with decouple.config().
-- REQUIRED secrets must be present, non-empty and at least MIN_LENGTHS[name] characters long.
-- OPTIONAL secrets are only checked when set (non-empty): they must then reach the minimum length.
+- REQUIRED secrets must be present and non-empty.
+- A secret shorter than MIN_LENGTHS[name] only logs a warning: installs from v1.28.0 and older
+  have 20-char JWT secrets, and an upgrade keeps them.
 """
 import logging
 
@@ -69,12 +70,12 @@ def _check(name: str, required: bool) -> str | None:
             return f"env var {name} is required and must be at least {min_length} characters long"
         return None
     if len(value) < min_length:
-        return f"env var {name} is too short: {len(value)} characters, minimum is {min_length}"
+        logger.warning(f"env var {name} is too short: {len(value)} characters, recommended minimum is {min_length}")
     return None
 
 
 def check() -> None:
-    """Fail fast at startup if a required secret is missing/too short or a set optional secret is too short."""
+    """Fail fast at startup if a required secret is missing. Warn about short secrets."""
     errors = [e for e in (_check(n, required=True) for n in REQUIRED) if e]
     errors += [e for e in (_check(n, required=False) for n in OPTIONAL) if e]
     if errors:
