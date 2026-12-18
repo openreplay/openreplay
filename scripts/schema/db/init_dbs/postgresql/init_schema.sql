@@ -136,6 +136,7 @@ CREATE TABLE public.users
       ]
     }'::jsonb
 );
+CREATE INDEX users_name_gin_idx ON public.users USING GIN (name gin_trgm_ops);
 
 CREATE TABLE public.basic_authentication
 (

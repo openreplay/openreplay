@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.28.0-ee', 'Current version does not match v1.28.0-ee') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 0, 'Previous step is not done') AS check;
 CREATE TABLE IF NOT EXISTS product_analytics.events_v2
 (

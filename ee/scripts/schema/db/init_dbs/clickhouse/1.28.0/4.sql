@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.28.0-ee', 'Current version does not match v1.28.0-ee') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 3, 'Previous step is not done') AS check;
 ALTER TABLE experimental.sessions
     ADD INDEX IF NOT EXISTS user_id_idx (user_id) TYPE bloom_filter(0.01) GRANULARITY 4;

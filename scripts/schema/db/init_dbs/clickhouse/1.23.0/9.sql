@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.23.0', 'Current version does not match v1.23.0') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 8, 'Previous step is not done') AS check;
 
 CREATE TABLE IF NOT EXISTS experimental.parsed_errors
