@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS otel.logs
     ScopeAttributes        Map(LowCardinality(String), String) CODEC (ZSTD(1)),
     LogAttributes          Map(LowCardinality(String), String) CODEC (ZSTD(1)),
     EventName              String CODEC (ZSTD(1)),
-    ProjectId              UInt32 MATERIALIZED toUInt32OrZero(LogAttributes['openreplay.project_id']),
+    ProjectId              UInt16 MATERIALIZED toUInt16OrZero(LogAttributes['openreplay.project_id']),
     TenantId               UInt32 MATERIALIZED toUInt32OrZero(LogAttributes['openreplay.tenant_id']),
     _retention_days        UInt16 MATERIALIZED toUInt16OrZero(LogAttributes['openreplay.retention_days']),
     `__otel_materialized_k8s.cluster.name` LowCardinality(String) MATERIALIZED ResourceAttributes['k8s.cluster.name'] CODEC (ZSTD(1)),
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS otel.logs
 
 CREATE TABLE IF NOT EXISTS otel.logs_kv_rollup_15m
 (
-    ProjectId        UInt32,
+    ProjectId        UInt16,
     Timestamp        DateTime,
     ColumnIdentifier LowCardinality(String),
     Key              LowCardinality(String),
