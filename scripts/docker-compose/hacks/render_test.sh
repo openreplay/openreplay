@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # ${COMMON_*} must stay literal
 # Tests for the compose render: hacks/vars.yaml must replace every
 # {{ randAlphaNum }} placeholder with a ${COMMON_*} variable.
 # Writes only to a temp dir. Run: bash render_test.sh
 set -uo pipefail
-# shellcheck disable=SC2016 # ${COMMON_*} must stay literal
 
 HACKS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELM_DIR="$HACKS/../../helmcharts"
@@ -65,6 +65,26 @@ if grep -qx 'COMMON_CH_PASSWORD=change_me_ch_password' "$COMMON_ENV"; then
 	pass "common.env has COMMON_CH_PASSWORD placeholder"
 else
 	fail "common.env has no COMMON_CH_PASSWORD=change_me_ch_password"
+fi
+
+# T6: install.sh, upgrade.sh and run.sh source common.env, so each key
+#     must be a valid shell name (no "-").
+bad="$(grep -vE '^[[:space:]]*(#|$)' "$COMMON_ENV" | grep -vE '^[A-Za-z_][A-Za-z0-9_]*=')"
+if [ -z "$bad" ]; then
+	pass "common.env keys are valid shell names"
+else
+	fail "common.env has keys that are not valid: $bad"
+fi
+
+# T7: each image version that docker-compose.yaml uses is in common.env.
+missing="$(grep -oE '\$\{[A-Za-z0-9_]+_VERSION\}' "$HACKS/../docker-compose.yaml" |
+	tr -d '${}' | sort -u | while read -r v; do
+		grep -q "^$v=" "$COMMON_ENV" || echo "$v"
+	done)"
+if [ -z "$missing" ]; then
+	pass "common.env has each *_VERSION that docker-compose.yaml uses"
+else
+	fail "common.env has no value for: $missing"
 fi
 
 echo

@@ -30,7 +30,7 @@ extract-versions: create-yamls ## Extract per-service image versions from helm y
 		svc=$$(basename $$f -openreplay.yaml); \
 		ver=$$(grep -oP 'image:\s*"[^:]+:\K[^"]+' $$f 2>/dev/null || true); \
 		if [ -n "$$ver" ]; then \
-			key=$$(echo $$svc | tr '[:lower:]' '[:upper:]')_VERSION; \
+			key=$$(echo $$svc | tr '[:lower:]-' '[:upper:]_')_VERSION; \
 			if grep -q "^$$key=" ../common.env; then \
 				sed -i "s|^$$key=.*|$$key=$$ver|" ../common.env; \
 			else \
