@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.23.0-ee', 'Current version does not match v1.23.0-ee') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 6, 'Previous step is not done') AS check;
 
 DROP TABLE IF EXISTS product_analytics.property_dvalues_sampler_mv;

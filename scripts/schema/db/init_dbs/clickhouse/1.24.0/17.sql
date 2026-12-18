@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.24.0', 'Current version does not match v1.24.0') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 16, 'Previous step is not done') AS check;
 DROP TABLE IF EXISTS product_analytics.user_properties;
 CREATE TABLE IF NOT EXISTS product_analytics.user_properties

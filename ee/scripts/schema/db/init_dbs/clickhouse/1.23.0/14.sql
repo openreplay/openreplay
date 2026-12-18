@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.23.0-ee', 'Current version does not match v1.23.0-ee') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 13, 'Previous step is not done') AS check;
 
 -- Autocomplete for all values not related to events (browser/metadata/country/...)

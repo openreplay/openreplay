@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v2.0.0', 'Current version does not match v2.0.0') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 0, 'Previous step is not done') AS check;
 DROP TABLE product_analytics.autocomplete_simple_sessions_mv;
 CREATE MATERIALIZED VIEW IF NOT EXISTS product_analytics.autocomplete_simple_sessions_mv
@@ -40,4 +41,4 @@ FROM experimental.sessions
 WHERE isNotNull(t.2)
   AND notEmpty(toString(t.2))
 GROUP BY ALL;
-CREATE OR REPLACE FUNCTION openreplay_migration_state AS() -> -1;
+CREATE OR REPLACE FUNCTION openreplay_migration_state AS() -> 1;

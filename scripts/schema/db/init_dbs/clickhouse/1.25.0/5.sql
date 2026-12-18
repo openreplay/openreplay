@@ -1,3 +1,4 @@
+SELECT throwIf((SELECT openreplay_version()) != 'v1.25.0', 'Current version does not match v1.25.0') AS check;
 SELECT throwIf((SELECT openreplay_migration_state()) != 4, 'Previous step is not done') AS check;
 DROP TABLE IF EXISTS experimental.autocomplete;
 
