@@ -231,3 +231,22 @@ clickhouse:
   image:
     tag: "26.10.13-alpine"
   enabled: false
+
+# NetworkPolicies (templates/networkpolicy.yaml). Turn on only where the CNI
+# enforces them: k3s (kube-router) or EKS VPC CNI with enableNetworkPolicy.
+networkPolicy:
+  enabled: false
+  # Namespace of the openreplay chart.
+  appNamespace: app
+  # Namespace of the Prometheus that scrapes the exporters.
+  monitoringNamespace: observability
+  # Pods in appNamespace (by app.kubernetes.io/name) that can call each store.
+  # Pods in this namespace can always call each store.
+  clients:
+    postgresql: [api, canvases, chalice, connector, db, ender, http, images, otlp, sink, spot, tasks, databases-migrate]
+    redis: [api, assets, assist, canvases, chalice, connector, db, ender, http, images, otlp, sink, spot, storage]
+    # otel-collector-writer runs only with otel-collector.kafka.enabled=true.
+    clickhouse: [api, chalice, db, otel-collector, otel-collector-writer, tasks, databases-migrate]
+    kafka: [api, assets, canvases, chalice, connector, db, ender, http, images, otel-collector, otel-collector-writer, sink, spot, storage, databases-migrate]
+    # ingress-nginx: pods reach minio through the public domain (hairpin).
+    minio: [ingress-nginx, sourcemapreader, databases-migrate]

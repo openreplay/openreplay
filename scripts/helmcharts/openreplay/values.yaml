@@ -147,3 +147,10 @@ chalice:
   env:
     CH_COMPRESSION: "false"
 
+# NetworkPolicies (templates/networkpolicy.yaml). Turn on only where the CNI
+# enforces them: k3s (kube-router) or EKS VPC CNI with enableNetworkPolicy.
+networkPolicy:
+  enabled: false
+  # Namespace of the Prometheus that scrapes the metrics port 8888.
+  monitoringNamespace: observability
+
