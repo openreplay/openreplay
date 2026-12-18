@@ -3,6 +3,7 @@ ARG ARCH=amd64
 FROM --platform=linux/$ARCH ubuntu:24.04
 LABEL Maintainer="Zavorotynskiy Alexander <zavorotynskiy@pm.me>"
 RUN apt-get update && \
+    apt-get upgrade -y && \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
     mkdir -p /etc/apt/keyrings && \
     curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg && \
@@ -23,7 +24,8 @@ ENV ENTERPRISE_BUILD=${envarg} \
 WORKDIR /work
 COPY package.json .
 COPY package-lock.json .
-RUN npm install
+RUN npm install && \
+    rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx
 COPY . .
 
 RUN useradd -u 1001 -m openreplay
@@ -31,4 +33,4 @@ USER 1001
 ADD --chown=1001 https://static.openreplay.com/geoip/dbip-city-lite.mmdb  $MAXMINDDB_FILE
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD npm start
+CMD ["node", "server.js"]

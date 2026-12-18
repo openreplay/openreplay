@@ -1,6 +1,6 @@
 FROM node:26-alpine
 LABEL Maintainer="Zavorotynskiy Alexander <zavorotynskiy@pm.me>"
-RUN apk add --no-cache tini
+RUN apk upgrade --no-cache && apk add --no-cache tini
 
 ARG envarg
 ARG GIT_SHA
@@ -14,7 +14,8 @@ ENV ENTERPRISE_BUILD=${envarg} \
 WORKDIR /work
 COPY package.json .
 COPY package-lock.json .
-RUN npm install
+RUN npm install && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY . .
 
 RUN adduser -u 1001 openreplay -D
@@ -22,4 +23,4 @@ USER 1001
 ADD --chown=1001 https://static.openreplay.com/geoip/dbip-city-lite.mmdb  $MAXMINDDB_FILE
 
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD npm start
+CMD ["node", "server.js"]
