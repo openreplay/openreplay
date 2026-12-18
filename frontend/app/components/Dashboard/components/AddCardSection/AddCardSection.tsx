@@ -167,30 +167,31 @@ export const tabItems: (t: TFunction) => Record<string, TabItem[]> = (t) => ({
   ],
 });
 
+const mobileKinds: Record<string, string[]> = {
+  [CATEGORIES.product_analytics]: [TIMESERIES, FUNNEL, RETENTION, FEATURE_USAGE],
+  [CATEGORIES.monitors]: [
+    FilterKey.FETCH,
+    `${TIMESERIES}_4xx_requests`,
+    `${TIMESERIES}_slow_network_requests`,
+  ],
+  [CATEGORIES.web_analytics]: [
+    FilterKey.USERID,
+    FilterKey.USER_COUNTRY,
+    FilterKey.USER_DEVICE,
+  ],
+};
+
 export const mobileTabItems: (t: TFunction) => Record<string, TabItem[]> = (
   t,
-) => ({
-  [CATEGORIES.web_analytics]: [
-    {
-      icon: <Users width={16} />,
-      title: t('Top Users'),
-      type: FilterKey.USERID,
-      description: t('Identify the users with the most interactions.'),
-    },
-    {
-      icon: <Globe width={16} />,
-      title: t('Top Countries'),
-      type: FilterKey.USER_COUNTRY,
-      description: t('Track the geographical distribution of your audience.'),
-    },
-    {
-      icon: <MonitorSmartphone width={16} />,
-      title: t('Top Devices'),
-      type: FilterKey.USER_DEVICE,
-      description: t('Explore the devices used by your users.'),
-    },
-  ],
-});
+) => {
+  const all = tabItems(t);
+  return Object.fromEntries(
+    Object.entries(mobileKinds).map(([cat, kinds]) => [
+      cat,
+      all[cat].filter((item) => kinds.includes(item.type)),
+    ]),
+  );
+};
 
 const AddCardSection = observer(
   ({
@@ -207,19 +208,15 @@ const AddCardSection = observer(
     const { dashboardStore, projectsStore } = useStore();
     const navigate = useNavigate();
     const { isMobile } = projectsStore;
-    const [tab, setTab] = React.useState(
-      isMobile ? 'web_analytics' : 'product_analytics',
-    );
+    const [tab, setTab] = React.useState('product_analytics');
     const [ownQuery, setQuery] = React.useState('');
     const query = step ? step.query : ownQuery;
 
-    const labels: Record<string, string> = isMobile
-      ? { web_analytics: t('Mobile Analytics') }
-      : {
-          product_analytics: t('Product Analytics'),
-          monitors: t('Monitors'),
-          web_analytics: t('Web Analytics'),
-        };
+    const labels: Record<string, string> = {
+      product_analytics: t('Product Analytics'),
+      monitors: t('Monitors'),
+      web_analytics: isMobile ? t('Mobile Analytics') : t('Web Analytics'),
+    };
     const groups = isMobile ? mobileTabItems(t) : tabItems(t);
     const q = query.trim().toLowerCase();
     const shown = q
