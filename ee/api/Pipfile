@@ -7,28 +7,28 @@ name = "pypi"
 cryptography = "==50.0.2"
 elasticsearch = "==9.5.1"
 certifi = "==2026.11.20"
-urllib3 = "==2.8.0"
+urllib3 = "==2.8.1"
 requests = "==2.34.2"
-boto3 = "==1.44.16"
+boto3 = "==1.45.3"
 pyjwt = "==2.15.1"
 psycopg2-binary = "==2.9.13"
-clickhouse-connect = "==1.13.0"
+clickhouse-connect = "==1.14.0"
 jira = "==3.10.5"
-cachetools = "==8.0.4"
-fastapi = "==0.165.0"
+cachetools = "==8.0.5"
+fastapi = "==0.168.3"
 python-decouple = "==3.8"
-redis = "==8.2.0"
+redis = "==8.2.1"
 gunicorn = "==27.0.1"
 apscheduler = "==3.11.3"
 python3-saml = "==1.16.0"
-python-multipart = "==0.0.34"
+python-multipart = "==0.0.36"
 scim2-models = "==0.12.7"
 scim2-server = "==0.11.0"
 scim2-filter-parser = "==0.7.0"
 werkzeug = "==3.1.9"
 azure-storage-blob = "==12.31.1"
-psycopg = {extras = ["pool", "binary"], version = "==3.3.9"}
-uvicorn = {extras = ["standard"], version = "==0.55.0"}
+psycopg = {extras = ["binary", "pool"], version = "==3.3.10"}
+uvicorn = {extras = ["standard"], version = "==0.58.0"}
 pydantic = {extras = ["email"], version = "==2.14.4"}
 
 [dev-packages]
