@@ -30,7 +30,7 @@ services:
           - clickhouse-openreplay-clickhouse.db.svc.cluster.local
     environment:
       CLICKHOUSE_USER: "default"
-      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_PASSWORD: "${COMMON_CH_PASSWORD}"
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]

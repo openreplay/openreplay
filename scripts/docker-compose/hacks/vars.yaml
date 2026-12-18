@@ -1,5 +1,7 @@
 postgresql: &postgres
   postgresqlPassword: '${COMMON_PG_PASSWORD}'
+clickhouse: &clickhouse
+  password: '${COMMON_CH_PASSWORD}'
 minio:
   global:
     minio:
@@ -8,6 +10,7 @@ minio:
 global:
   pg_connection_string: "postgres://postgres:${COMMON_PG_PASSWORD}@postgresql.db.svc.cluster.local:5432/postgres?sslmode=disable"
   postgresql: *postgres
+  clickhouse: *clickhouse
   assistKey: '${COMMON_ASSIST_KEY}'
   assistJWTSecret: '${COMMON_ASSIST_JWT_SECRET}'
   jwtSecret: '${COMMON_JWT_SECRET}'
@@ -17,6 +20,7 @@ global:
   ORSecureAccess: false
   jwtRefreshSecret: "${COMMON_JWT_REFRESH_SECRET}"
   jwtSpotRefreshSecret: "${COMMON_JWT_SPOT_REFRESH_SECRET}"
+  jwtMcpSecret: "${COMMON_JWT_MCP_SECRET}"
   s3:
     accessKey: *accessKey
     secretKey: *secretKey
