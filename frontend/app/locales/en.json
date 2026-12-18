@@ -3332,5 +3332,7 @@
   "User property": "User property",
   "Event property": "Event property",
   "Could not load properties": "Could not load properties",
-  "Read the docs": "Read the docs"
+  "Read the docs": "Read the docs",
+  "Your team has no cards yet": "Your team has no cards yet",
+  "Cards your teammates make show up here.": "Cards your teammates make show up here."
 }

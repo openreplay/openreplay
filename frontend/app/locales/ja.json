@@ -1571,5 +1571,7 @@
   "Send a new code": "新しいコードを送信",
   "User property": "ユーザープロパティ",
   "Event property": "イベントプロパティ",
-  "Could not load properties": "プロパティを読み込めませんでした"
+  "Could not load properties": "プロパティを読み込めませんでした",
+  "Your team has no cards yet": "チームのカードはまだありません",
+  "Cards your teammates make show up here.": "チームメンバーが作成したカードがここに表示されます。"
 }

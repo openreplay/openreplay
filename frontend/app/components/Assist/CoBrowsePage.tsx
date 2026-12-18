@@ -410,7 +410,7 @@ export const RecordingsSection = observer(() => {
     recordingsStore.order,
     recordingsStore.period,
     recordingsStore.search,
-    recordingsStore.currentUser,
+    recordingsStore.scope,
   ]);
 
   const rows = React.useMemo(
@@ -424,12 +424,12 @@ export const RecordingsSection = observer(() => {
   );
   const narrowed =
     !!recordingsStore.search ||
-    recordingsStore.currentUser ||
+    recordingsStore.scope !== 'all' ||
     recordingsStore.period.rangeName !== LAST_7_DAYS;
   const resetQuery = () => {
     setQuery('');
     recordingsStore.updateSearch('');
-    recordingsStore.setCurrUser(false);
+    recordingsStore.setScope('all');
     recordingsStore.updateTimestamps(Period({ rangeName: LAST_7_DAYS }));
   };
 
@@ -552,14 +552,24 @@ export const RecordingsSection = observer(() => {
                 count: recordingsStore.counts?.all,
               },
               {
+                key: 'team',
+                label: t('Team'),
+                icon: OWNER_ICON.team,
+                count: recordingsStore.counts
+                  ? recordingsStore.counts.all - recordingsStore.counts.mine
+                  : undefined,
+              },
+              {
                 key: 'mine',
                 label: t('Mine'),
                 icon: OWNER_ICON.mine,
                 count: recordingsStore.counts?.mine,
               },
             ]}
-            selected={[recordingsStore.currentUser ? 'mine' : 'all']}
-            onSelect={(k) => recordingsStore.setCurrUser(k === 'mine')}
+            selected={[recordingsStore.scope]}
+            onSelect={(k) =>
+              recordingsStore.setScope(k as 'all' | 'team' | 'mine')
+            }
           />
           <span className="m-page__controls">
             <SearchField

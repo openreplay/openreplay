@@ -35,7 +35,7 @@ import { saveBlob } from 'App/utils/download';
 import CountryFlagIcon from 'Shared/CountryFlagIcon';
 
 import { getRunScreenshot } from '../../api';
-import { useProjectId, useRunHar, useTriggerRun } from '../../queries';
+import { useProjectId, useRunHar, useTest, useTriggerRun } from '../../queries';
 import { LiveDuration } from '../shared/LiveDuration';
 import { harToNetworkRequests } from '../shared/adapters';
 import { ConsoleLog, NetworkRequest, RunData, TestStep } from '../shared/types';
@@ -48,6 +48,7 @@ import {
   relativeTime,
   resolutionLabel,
   resultSummary,
+  stepsToLines,
 } from '../shared/utils';
 import { DrawerFooter, EntityDrawer, Section } from './EntityDrawer';
 import NetworkPanel from './NetworkPanel';
@@ -325,6 +326,9 @@ function RunDrawer({ run, open, onClose }: Props) {
     () => (harText ? harToNetworkRequests(harText) : []),
     [harText],
   );
+  // the runner reports steps only once it is done; until then list the test's own
+  const awaitingSteps = run?.status === 'running' && run.steps.length === 0;
+  const { data: test } = useTest(awaitingSteps ? run.testId : undefined);
   const downloadHar = () => {
     if (!harText) return;
     saveBlob(new Blob([harText], { type: 'application/json' }), 'network.har');
@@ -369,7 +373,13 @@ function RunDrawer({ run, open, onClose }: Props) {
 
   const running = run.status === 'running';
   const failed = run.status === 'failed';
-  const total = run.steps.length;
+  const steps: TestStep[] =
+    awaitingSteps &&
+    test &&
+    (run.version == null || run.version === test.activeVersion)
+      ? stepsToLines(test.steps).map((step) => ({ step, status: 'pending' }))
+      : run.steps;
+  const total = steps.length;
 
   const ResIcon = RESOLUTION_ICON[run.resolution ?? 'desktop'];
   const consoleErrors = (run.console ?? []).filter(
@@ -612,7 +622,10 @@ function RunDrawer({ run, open, onClose }: Props) {
       <Section
         title={
           <>
-            {t('Steps')} <span className="m-dsec__count">{total}</span>
+            {t('Steps')}{' '}
+            {running && total === 0 ? null : (
+              <span className="m-dsec__count">{total}</span>
+            )}
           </>
         }
         action={getRunResult(run.status, t)}
@@ -623,7 +636,7 @@ function RunDrawer({ run, open, onClose }: Props) {
           className={`m-rd__steps${running ? ' is-live' : ''}`}
           style={{ maxHeight: '46vh', overflowY: 'auto' }}
         >
-          {run.steps.map(renderStep)}
+          {steps.map(renderStep)}
         </ol>
       </Section>
 

@@ -14,7 +14,7 @@ export default class SpotStore {
 
   page: number = 1;
 
-  filter: 'all' | 'own' = 'all';
+  filter: 'all' | 'shared' | 'own' = 'all';
 
   query: string = '';
 
@@ -71,7 +71,7 @@ export default class SpotStore {
     this.currentSpot = spot;
   }
 
-  setFilter(filter: 'all' | 'own') {
+  setFilter(filter: 'all' | 'shared' | 'own') {
     this.filter = filter;
   }
 

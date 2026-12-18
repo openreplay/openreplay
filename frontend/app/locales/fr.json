@@ -3377,5 +3377,7 @@
   "User property": "Propriété utilisateur",
   "Event property": "Propriété de l'événement",
   "Could not load properties": "Impossible de charger les propriétés",
-  "Read the docs": "Lire la documentation"
+  "Read the docs": "Lire la documentation",
+  "Your team has no cards yet": "Votre équipe n'a pas encore de cartes",
+  "Cards your teammates make show up here.": "Les cartes créées par vos coéquipiers apparaissent ici."
 }

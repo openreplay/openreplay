@@ -3230,5 +3230,7 @@
   "User property": "用户属性",
   "Event property": "事件属性",
   "Could not load properties": "无法加载属性",
-  "Read the docs": "阅读文档"
+  "Read the docs": "阅读文档",
+  "Your team has no cards yet": "您的团队还没有卡片",
+  "Cards your teammates make show up here.": "团队成员创建的卡片会显示在这里。"
 }

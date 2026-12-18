@@ -234,6 +234,15 @@ function SpotsList() {
         count: spotStore.counts?.all,
       },
       {
+        // the API's "shared" is everyone's but yours
+        key: 'shared',
+        label: t('Team'),
+        icon: OWNER_ICON.team,
+        count: spotStore.counts
+          ? spotStore.counts.all - spotStore.counts.mine
+          : undefined,
+      },
+      {
         key: 'own',
         label: t('Mine'),
         icon: OWNER_ICON.mine,
@@ -242,7 +251,7 @@ function SpotsList() {
     ],
     selected: [spotStore.filter],
     onSelect: (key) => {
-      spotStore.setFilter(key as 'all' | 'own');
+      spotStore.setFilter(key as 'all' | 'shared' | 'own');
       refetchFromStart();
     },
   };

@@ -1612,5 +1612,7 @@
   "Send a new code": "Yeni kod gönder",
   "User property": "Kullanıcı özelliği",
   "Event property": "Olay özelliği",
-  "Could not load properties": "Özellikler yüklenemedi"
+  "Could not load properties": "Özellikler yüklenemedi",
+  "Your team has no cards yet": "Ekibinizin henüz kartı yok",
+  "Cards your teammates make show up here.": "Ekip arkadaşlarınızın oluşturduğu kartlar burada görünür."
 }
