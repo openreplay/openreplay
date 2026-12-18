@@ -95,6 +95,10 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() => _recording = false);
   }
 
+  ORAnalytics get _analytics => OpenReplay.instance.analytics;
+
+  void _refreshAnalytics() => setState(() {});
+
   void _toast(String message) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message)));
 
@@ -158,6 +162,57 @@ class _HomePageState extends State<HomePage> {
             _Chip('Log line',
                 () => OpenReplay.instance.log('info', 'hello from example')),
           ]),
+
+          _Section('Analytics', [
+            _Chip('Track', () {
+              _analytics.track('product_viewed', properties: {
+                'product_id': 'sku_42',
+                'price': 19.99,
+                'tags': ['shoes', 'sale'],
+              });
+              _refreshAnalytics();
+            }),
+            _Chip('Track now', () {
+              _analytics.track(
+                'checkout_started',
+                properties: {'cart_size': 3, 'currency': 'EUR'},
+                sendImmediately: true,
+              );
+              _refreshAnalytics();
+            }),
+            _Chip('Register', () {
+              _analytics.events.register({'ab_group': 'B', 'theme': 'indigo'});
+              _refreshAnalytics();
+            }),
+            _Chip('Register once', () {
+              _analytics.events.registerOnce({'first_screen': 'home'});
+              _refreshAnalytics();
+            }),
+            _Chip('Unregister ab_group', () {
+              _analytics.events.unregister(['ab_group']);
+              _refreshAnalytics();
+            }),
+            _Chip('Identify', () {
+              _analytics.identify('flutter-analytics-tester');
+              _refreshAnalytics();
+            }),
+            _Chip('Profile set', () => _analytics.people.set({
+                  'email': 'tester@example.com',
+                  'name': 'Flutter Tester',
+                  'plan': 'pro',
+                })),
+            _Chip('Set once', () => _analytics.people
+                .setOnce({'signup_source': 'flutter_example'})),
+            _Chip('Increment', () => _analytics.people.increment('purchases', 2)),
+            _Chip('Logout (reset)', () {
+              _analytics.reset();
+              _refreshAnalytics();
+            }),
+          ]),
+          Text(
+            'User: ${_analytics.people.userId ?? '-'}  '
+            'Super: ${_analytics.events.superProperties}',
+          ),
 
           _Section('Overlays — check they appear in the replay', [
             _Chip('Dialog', () => _showDialog(context)),
