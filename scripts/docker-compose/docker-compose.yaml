@@ -30,7 +30,7 @@ services:
           - clickhouse-openreplay-clickhouse.db.svc.cluster.local
     environment:
       CLICKHOUSE_USER: "default"
-      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_PASSWORD: "${COMMON_CH_PASSWORD}"
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]
@@ -176,7 +176,7 @@ services:
       CH_PORT: "9000"
       CH_PORT_HTTP: "8123"
       CH_USERNAME: "default"
-      CH_PASSWORD: ""
+      CH_PASSWORD: "${COMMON_CH_PASSWORD}"
     entrypoint:
       - /bin/bash
       - -c
@@ -190,6 +190,32 @@ services:
 
           echo "clickhouse is up - executing command"
           clickhouse-client -h clickhouse-openreplay-clickhouse.db.svc.cluster.local --user default --port 9000 --multiquery < /tmp/init_schema.sql || true
+  
+  frontend-openreplay:
+    image: public.ecr.aws/p1t3u8a3/frontend:${FRONTEND_VERSION}
+    domainname: app.svc.cluster.local
+    container_name: frontend
+    networks:
+      openreplay-net:
+        aliases:
+          - frontend-openreplay
+          - frontend-openreplay.app.svc.cluster.local
+    volumes:
+      - shared-volume:/mnt/efs
+    env_file:
+      - docker-envs/frontend.env
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment: {}  # Fallback empty environment if env_file is missing
+    restart: unless-stopped
+  
   
   api-openreplay:
     image: public.ecr.aws/p1t3u8a3/api:${API_VERSION}
@@ -217,19 +243,45 @@ services:
     restart: unless-stopped
   
   
-  images-openreplay:
-    image: public.ecr.aws/p1t3u8a3/images:${IMAGES_VERSION}
+  otel-collector-openreplay:
+    image: public.ecr.aws/p1t3u8a3/otel-collector:${OTEL_COLLECTOR_VERSION}
     domainname: app.svc.cluster.local
-    container_name: images
+    container_name: otel-collector
     networks:
       openreplay-net:
         aliases:
-          - images-openreplay
-          - images-openreplay.app.svc.cluster.local
+          - otel-collector-openreplay
+          - otel-collector-openreplay.app.svc.cluster.local
     volumes:
       - shared-volume:/mnt/efs
     env_file:
-      - docker-envs/images.env
+      - docker-envs/otel-collector.env
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment: {}  # Fallback empty environment if env_file is missing
+    restart: unless-stopped
+  
+  
+  otlp-openreplay:
+    image: public.ecr.aws/p1t3u8a3/otlp:${OTLP_VERSION}
+    domainname: app.svc.cluster.local
+    container_name: otlp
+    networks:
+      openreplay-net:
+        aliases:
+          - otlp-openreplay
+          - otlp-openreplay.app.svc.cluster.local
+    volumes:
+      - shared-volume:/mnt/efs
+    env_file:
+      - docker-envs/otlp.env
     depends_on:
       postgresql:
         condition: service_healthy
@@ -334,6 +386,32 @@ services:
       - shared-volume:/mnt/efs
     env_file:
       - docker-envs/storage.env
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment: {}  # Fallback empty environment if env_file is missing
+    restart: unless-stopped
+  
+  
+  tasks-openreplay:
+    image: public.ecr.aws/p1t3u8a3/tasks:${TASKS_VERSION}
+    domainname: app.svc.cluster.local
+    container_name: tasks
+    networks:
+      openreplay-net:
+        aliases:
+          - tasks-openreplay
+          - tasks-openreplay.app.svc.cluster.local
+    volumes:
+      - shared-volume:/mnt/efs
+    env_file:
+      - docker-envs/tasks.env
     depends_on:
       postgresql:
         condition: service_healthy
@@ -503,32 +581,6 @@ services:
     restart: unless-stopped
   
   
-  frontend-openreplay:
-    image: public.ecr.aws/p1t3u8a3/frontend:${FRONTEND_VERSION}
-    domainname: app.svc.cluster.local
-    container_name: frontend
-    networks:
-      openreplay-net:
-        aliases:
-          - frontend-openreplay
-          - frontend-openreplay.app.svc.cluster.local
-    volumes:
-      - shared-volume:/mnt/efs
-    env_file:
-      - docker-envs/frontend.env
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      clickhouse:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    environment: {}  # Fallback empty environment if env_file is missing
-    restart: unless-stopped
-  
-  
   http-openreplay:
     image: public.ecr.aws/p1t3u8a3/http:${HTTP_VERSION}
     domainname: app.svc.cluster.local
@@ -542,6 +594,32 @@ services:
       - shared-volume:/mnt/efs
     env_file:
       - docker-envs/http.env
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment: {}  # Fallback empty environment if env_file is missing
+    restart: unless-stopped
+  
+  
+  images-openreplay:
+    image: public.ecr.aws/p1t3u8a3/images:${IMAGES_VERSION}
+    domainname: app.svc.cluster.local
+    container_name: images
+    networks:
+      openreplay-net:
+        aliases:
+          - images-openreplay
+          - images-openreplay.app.svc.cluster.local
+    volumes:
+      - shared-volume:/mnt/efs
+    env_file:
+      - docker-envs/images.env
     depends_on:
       postgresql:
         condition: service_healthy
