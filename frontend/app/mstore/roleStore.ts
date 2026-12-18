@@ -16,6 +16,7 @@ const permissions = (t: TFunction) => [
   { text: t('Data Management'), value: 'DATA_MANAGEMENT' },
   { text: t('Session Export'), value: 'SESSION_EXPORT' },
   { text: t('AI testing'), value: 'BROWSER_TESTS' },
+  { text: t('Audits'), value: 'AUDITS' },
 ];
 
 export default class UserStore {
