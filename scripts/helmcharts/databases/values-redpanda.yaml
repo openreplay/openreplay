@@ -8,7 +8,7 @@ kafka:
   image:
     repository: docker.redpanda.com/redpandadata/redpanda
     pullPolicy: IfNotPresent
-    tag: "v25.3.6"
+    tag: "v25.3.18"
 
   # Override startup: use 'rpk redpanda start' instead of Kafka env vars.
   # --kafka-addr etc. are rpk flags (not redpanda binary flags).
