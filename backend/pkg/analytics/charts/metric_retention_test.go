@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/go-playground/validator/v10"
 
 	"openreplay/backend/pkg/analytics/cards"
@@ -330,8 +331,159 @@ func TestRetentionLineChartQuery(t *testing.T) {
 		"countIf(is_uuid) AS uuid_users_count",
 		"countIf(NOT is_uuid AND has(days, first_day + 1)) AS day_1",
 		"countIf(is_uuid AND has(days, first_day + 6)) AS u_day_6",
-		"FROM per_user;",
+		"SELECT first_day,",
+		"FROM per_user\nGROUP BY first_day",
 	)
-	// one row for the whole range
+	// a row per first day, not per active day
 	mustNotContain(t, q, "ARRAY JOIN", "GROUP BY day", "day_7", "has(days, day +")
+}
+
+// retentionSeen is a group of users who were all active on the same days,
+// counted from the start of the range; the first one is their day 0.
+type retentionSeen struct {
+	users, uuidUsers uint64
+	on               []int
+}
+
+// retentionFirstDays is what the lineChart query returns for these users.
+func retentionFirstDays(start uint64, density int, groups []retentionSeen) map[string]retentionRow {
+	found := map[string]retentionRow{}
+	for _, g := range groups {
+		date := time.UnixMilli(int64(start + uint64(g.on[0])*dayMs)).UTC().Format(time.DateOnly)
+		row, ok := found[date]
+		if !ok {
+			row = retentionRow{days: make([]uint64, density), uuidDays: make([]uint64, density)}
+		}
+		row.users += g.users
+		row.uuidUsers += g.uuidUsers
+		for _, d := range g.on[1:] {
+			if n := d - g.on[0]; n <= density {
+				row.days[n-1] += g.users
+				row.uuidDays[n-1] += g.uuidUsers
+			}
+		}
+		found[date] = row
+	}
+	return found
+}
+
+func TestRetentionPool(t *testing.T) {
+	const start = uint64(1700006400000) // 2023-11-15 00:00 UTC
+	at := func(day int, ms int64) time.Time { return time.UnixMilli(int64(start) + int64(day)*int64(dayMs) + ms) }
+	// a new user a day for 7 days, each of them back every day up to day 7
+	daily, notToday := []retentionSeen{}, []retentionSeen{}
+	for first := 0; first < 7; first++ {
+		g := retentionSeen{users: 1}
+		for d := first; d <= 7; d++ {
+			g.on = append(g.on, d)
+		}
+		daily = append(daily, g)
+		notToday = append(notToday, retentionSeen{users: 1, on: g.on[:len(g.on)-1]})
+	}
+	// 10 users from day 0: 4 back on day 1, 2 on day 2; 20 from day 1: 10 back on day 2
+	mixed := []retentionSeen{
+		{users: 4, on: []int{0, 1}}, {users: 2, on: []int{0, 2}}, {users: 4, on: []int{0}},
+		{users: 10, on: []int{1, 2}}, {users: 10, on: []int{1}},
+	}
+	for _, c := range []struct {
+		name          string
+		density, span int
+		now           time.Time
+		groups        []retentionSeen
+		want          string // users: back/eligible of each day, then the anonymous ones
+	}{
+		{"everyone comes back every day", 7, 8, at(7, 1), daily,
+			"7: 7/7 6/6 5/5 4/4 3/3 2/2 1/1 | 0: null/0 null/0 null/0 null/0 null/0 null/0 null/0"},
+		// today counts as soon as it starts: 100% only once everyone is back today
+		{"nobody is back yet today", 7, 8, at(7, 1), notToday,
+			"7: 6/7 5/6 4/5 3/4 2/3 1/2 0/1 | 0: null/0 null/0 null/0 null/0 null/0 null/0 null/0"},
+		{"some come back", 2, 3, at(30, 0), mixed, "30: 14/30 2/10 | 0: null/0 null/0"},
+		{"nobody comes back", 2, 3, at(30, 0), []retentionSeen{{users: 5, on: []int{0}}, {users: 3, on: []int{1}}},
+			"8: 0/8 0/5 | 0: null/0 null/0"},
+		{"day 2 starts now", 2, 3, at(2, 0), mixed, "30: 14/30 2/10 | 0: null/0 null/0"},
+		{"day 2 has not started", 2, 3, at(2, -1), mixed[:3], "10: 4/10 null/0 | 0: null/0 null/0"},
+		{"days after the range", 3, 2, at(30, 0), []retentionSeen{{users: 2, on: []int{0, 1}}, {users: 1, on: []int{1}}},
+			"3: 2/2 null/0 null/0 | 0: null/0 null/0 null/0"},
+		{"range longer than the window", 2, 5, at(30, 0), []retentionSeen{{users: 2, on: []int{0, 4}}, {users: 1, on: []int{2, 4}}, {users: 1, on: []int{3, 4}}},
+			"4: 1/4 1/3 | 0: null/0 null/0"},
+		{"first seen on the last day", 2, 3, at(30, 0), []retentionSeen{{users: 3, on: []int{2}}},
+			"3: null/0 null/0 | 0: null/0 null/0"},
+		{"identified and anonymous users apart", 2, 3, at(30, 0), []retentionSeen{{users: 3, on: []int{1, 2}}, {uuidUsers: 5, on: []int{0, 2}}},
+			"3: 3/3 null/0 | 5: 0/5 5/5"},
+		{"no users", 2, 3, at(30, 0), nil, "0: null/0 null/0 | 0: null/0 null/0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rb := &RetentionQueryBuilder{now: func() time.Time { return c.now }}
+			res := rb.pool(start, start+uint64(c.span)*dayMs, c.density, retentionFirstDays(start, c.density, c.groups))
+			group := func(users uint64, days []*uint64, eligible []uint64) string {
+				out := fmt.Sprintf("%d:", users)
+				for i := range eligible {
+					out += fmt.Sprintf(" %s/%d", retentionVal(days[i]), eligible[i])
+				}
+				return out
+			}
+			got := group(res.UsersCount, res.Days, res.Eligible) + " | " + group(res.UuidUsersCount, res.UuidDays, res.UuidEligible)
+			if got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+}
+
+// retentionRows serves rows of the query: a date, then the counts.
+type retentionRows struct {
+	driver.Rows
+	rows [][]any
+	next int
+}
+
+func (r *retentionRows) Next() bool   { r.next++; return r.next <= len(r.rows) }
+func (r *retentionRows) Err() error   { return nil }
+func (r *retentionRows) Close() error { return nil }
+func (r *retentionRows) Scan(dest ...any) error {
+	row := r.rows[r.next-1]
+	if len(dest) != len(row) {
+		return fmt.Errorf("%d columns scanned, the query has %d", len(dest), len(row))
+	}
+	for i, v := range row {
+		switch d := dest[i].(type) {
+		case *time.Time:
+			*d = v.(time.Time)
+		case *uint64:
+			*d = uint64(v.(int))
+		}
+	}
+	return nil
+}
+
+type retentionConn struct {
+	driver.Conn
+	rows [][]any
+}
+
+func (c retentionConn) Query(context.Context, string, ...any) (driver.Rows, error) {
+	return &retentionRows{rows: c.rows}, nil
+}
+
+func TestRetentionLineChartResponse(t *testing.T) {
+	const start = uint64(1700006400000) // 2023-11-15 00:00 UTC
+	date := func(d int) time.Time { return time.Date(2023, 11, d, 0, 0, 0, 0, time.UTC) }
+	p := retentionPayload()
+	p.ViewType = model.ViewTypeLineChart
+	p.Density = 2
+	p.StartTimestamp, p.EndTimestamp = start, start+3*dayMs
+	rb := &RetentionQueryBuilder{Logger: logger.New(), now: func() time.Time { return date(17).Add(10 * time.Hour) }}
+	// first_day, users_count, uuid_users_count, day_1, u_day_1, day_2, u_day_2
+	res, err := rb.Execute(context.Background(), p, retentionConn{rows: [][]any{
+		{date(15), 10, 0, 4, 0, 2, 0},
+		{date(16), 20, 6, 10, 3, 0, 0},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(res)
+	want := `{"series":{"s1":{"usersCount":30,"uuidUsersCount":6,"days":[14,2],"uuidDays":[3,null],"eligible":[30,10],"uuidEligible":[6,0]}}}`
+	if string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
 }
