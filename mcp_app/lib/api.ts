@@ -829,13 +829,20 @@ export async function pollForAuth(
     appUrl: string,
     authCode: string,
     clientId: string,
+    approvalCode: string,
     timeoutMs: number = 60_000,
     intervalMs: number = 2_000,
 ): Promise<PollAuthResult> {
     const abortController = createPollAbortController();
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
-    const statusUrl = `${buildApiUrl(appUrl, '/v1/mcp/auth-status')}?state=${authCode}&client_id=${clientId}`;
+    // The backend hands the token only to a request that carries the approval code,
+    // which it shows to the user on the page where they approved. The state alone
+    // is known to whoever wrote the link, so it proves nothing.
+    // `statusUrl` is reported back without its query: state and code together take the token.
+    const statusUrl = buildApiUrl(appUrl, '/v1/mcp/auth-status');
+    const requestUrl = `${statusUrl}?state=${encodeURIComponent(authCode)}` +
+        `&client_id=${encodeURIComponent(clientId)}&code=${encodeURIComponent(approvalCode)}`;
     const trace: PollAttempt[] = [];
 
     console.error(`[POLL] Starting auth polling`);
@@ -852,11 +859,14 @@ export async function pollForAuth(
 
         const attemptStart = Date.now();
         try {
-            const res = await fetch(statusUrl, {signal: abortController.signal});
+            const res = await fetch(requestUrl, {signal: abortController.signal});
             const elapsedMs = Date.now() - attemptStart;
             const bodyText = await res.text().catch(() => "");
             const remaining = Math.max(0, deadline - Date.now());
-            const truncatedBody = bodyText.length > 200 ? bodyText.slice(0, 200) + "...(truncated)" : bodyText;
+            // a successful answer carries the token, so its body is never logged or kept
+            const truncatedBody = res.ok
+                ? "<not logged>"
+                : bodyText.length > 200 ? bodyText.slice(0, 200) + "...(truncated)" : bodyText;
 
             console.error(
                 `[POLL] [#${attempt}] status=${res.status} elapsed=${elapsedMs}ms remaining=${remaining}ms ` +
@@ -879,6 +889,11 @@ export async function pollForAuth(
                 }
 
                 console.error(`[POLL] [#${attempt}] no jwt in response yet, continuing`);
+            } else if (res.status === 404 || res.status === 408 || res.status === 422) {
+                // The user only has a code once the approval exists, so these are final:
+                // wrong or already used code (404), collected too late (408), refused (422).
+                console.error(`[POLL] [#${attempt}] final answer, not polling further`);
+                return { jwt: null, statusUrl, summary: summarize(trace), durationMs: Date.now() - startedAt, aborted: false, timedOut: false };
             } else {
                 console.error(`[POLL] [#${attempt}] non-OK response, will keep polling`);
             }

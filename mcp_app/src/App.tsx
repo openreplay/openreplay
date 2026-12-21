@@ -17,6 +17,8 @@ function App() {
   const [appReady, setAppReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appUrl, setAppUrl] = useState('https://app.openreplay.com');
+  // Login the widget started: its authorize link, and the state the approval code is redeemed against.
+  const [pendingLogin, setPendingLogin] = useState<{ authorizeUrl: string; state: string } | null>(null);
 
   const { app, isConnected, error: appError } = useApp({
     appInfo: {
@@ -113,53 +115,63 @@ function App() {
         arguments: { appUrl: browserAppUrl },
       });
 
-      // Step 1 — start the flow. login_browser opens the browser and returns immediately.
+      // Start the flow. login_browser returns the authorize link; approving it
+      // shows the user a code, which they enter here (submitLoginCode) to finish.
       const startResult = await app.callServerTool({
         name: 'login_browser',
         arguments: { appUrl: browserAppUrl },
       });
 
       const startData = parseToolResult(startResult);
-      if (!startData || startData.type === 'error') {
+      if (!startData || startData.type === 'error' || !startData.authorizeUrl || !startData.state) {
         throw new Error(startData?.error || 'login_browser did not return a valid response');
       }
 
-      await logger.info(`Browser opened. Polling for approval...`);
+      setPendingLogin({ authorizeUrl: startData.authorizeUrl, state: startData.state });
+      setState(prev => ({ ...prev, authError: null }));
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Browser login failed';
+      await logger.error(`Browser login failed: ${errorMsg}`);
+      setState(prev => ({
+        ...prev,
+        authError: errorMsg,
+      }));
+    }
+  };
 
-      // Step 2 — poll complete_login. Each call waits up to 60s on the server.
-      // Loop here in case the user is slow to confirm; pollForAuth is short-lived
-      // so we re-issue rather than blocking for 5 minutes inside one tool call.
-      const overallDeadline = Date.now() + 5 * 60_000;
-      while (Date.now() < overallDeadline) {
-        const completeResult = await app.callServerTool({
-          name: 'complete_login',
-          arguments: { state: startData.state },
-        });
+  // The approval page shows a code once the user approves; entering it here
+  // finishes the login. A code that is not accepted leaves the prompt open.
+  const submitLoginCode = async (code: string) => {
+    try {
+      if (!app) throw new Error('App not initialized');
+      if (!pendingLogin) throw new Error('No login in progress');
 
-        const completeData = parseToolResult(completeResult);
-        if (completeData?.type === 'auth_success') {
-          await logger.info('Browser login successful');
+      const completeResult = await app.callServerTool({
+        name: 'complete_login',
+        arguments: { state: pendingLogin.state, code },
+      });
 
-          setState(prev => ({
-            ...prev,
-            showAuthOverlay: false,
-            authError: null,
-          }));
-
-          if (state.lastFailedRequest) {
-            await state.lastFailedRequest();
-            setState(prev => ({ ...prev, lastFailedRequest: null }));
-          }
-          return;
-        }
-
-        if (completeData?.type === 'error') {
-          throw new Error(completeData.error);
-        }
-        // auth_pending — loop and poll again
+      const completeData = parseToolResult(completeResult);
+      if (completeData?.type !== 'auth_success') {
+        throw new Error(
+          completeData?.type === 'error' && completeData.error
+            ? completeData.error
+            : 'The sign-in could not be finished. Try the code again.',
+        );
       }
 
-      throw new Error('Browser login timed out after 5 minutes');
+      await logger.info('Browser login successful');
+      setPendingLogin(null);
+      setState(prev => ({
+        ...prev,
+        showAuthOverlay: false,
+        authError: null,
+      }));
+
+      if (state.lastFailedRequest) {
+        await state.lastFailedRequest();
+        setState(prev => ({ ...prev, lastFailedRequest: null }));
+      }
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Browser login failed';
       await logger.error(`Browser login failed: ${errorMsg}`);
@@ -217,6 +229,8 @@ function App() {
           appUrl={appUrl}
           setAppUrl={setAppUrl}
           onBrowserLogin={handleBrowserLogin}
+          authorizeUrl={pendingLogin?.authorizeUrl ?? null}
+          onSubmitCode={submitLoginCode}
         />
       )}
 
