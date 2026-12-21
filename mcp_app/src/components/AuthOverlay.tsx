@@ -8,6 +8,10 @@ interface AuthOverlayProps {
   setAppUrl: (url: string) => void;
   onSubmit: (e: React.FormEvent) => void;
   onBrowserLogin: (appUrl: string) => Promise<void>;
+  // Set once a browser login was started: the link to approve it.
+  authorizeUrl: string | null;
+  // Finishes the login with the approval code the page showed after approving.
+  onSubmitCode: (code: string) => Promise<void>;
 }
 
 function AuthOverlay({
@@ -18,7 +22,11 @@ function AuthOverlay({
   setAppUrl,
   onSubmit,
   onBrowserLogin,
+  authorizeUrl,
+  onSubmitCode,
 }: AuthOverlayProps) {
+  const [approvalCode, setApprovalCode] = useState('');
+  const [codePending, setCodePending] = useState(false);
   const [browserLoginPending, setBrowserLoginPending] = useState(false);
   const [showJwtForm, setShowJwtForm] = useState(false);
 
@@ -28,6 +36,16 @@ function AuthOverlay({
       await onBrowserLogin(appUrl);
     } finally {
       setBrowserLoginPending(false);
+    }
+  };
+
+  const handleSubmitCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCodePending(true);
+    try {
+      await onSubmitCode(approvalCode.trim());
+    } finally {
+      setCodePending(false);
     }
   };
 
@@ -86,13 +104,47 @@ function AuthOverlay({
           disabled={browserLoginPending}
           onClick={handleBrowserLogin}
         >
-          {browserLoginPending ? 'Waiting for approval...' : 'Login with Browser'}
+          {browserLoginPending ? 'Preparing login...' : authorizeUrl ? 'Get a new login link' : 'Login with Browser'}
         </button>
 
-        {browserLoginPending && (
-          <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary, #6b7280)', textAlign: 'center', marginBottom: '12px' }}>
-            A browser tab should open. Log in and approve access, then return here.
-          </p>
+        {authorizeUrl && (
+          <form onSubmit={handleSubmitCode} style={{ marginBottom: '12px' }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary, #6b7280)', marginBottom: '8px' }}>
+              Open this link in your browser, log in and click Authorize. The page then shows an approval code: enter it below.
+            </p>
+            <p
+              style={{
+                fontFamily: 'var(--font-mono, monospace)',
+                fontSize: '0.75rem',
+                wordBreak: 'break-all',
+                userSelect: 'all',
+                marginBottom: '12px',
+              }}
+            >
+              {authorizeUrl}
+            </p>
+            <div className="form-group" style={{ marginBottom: '12px' }}>
+              <label htmlFor="approvalCode">Approval code</label>
+              <input
+                id="approvalCode"
+                type="text"
+                value={approvalCode}
+                onChange={(e) => setApprovalCode(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                required
+                style={{ width: '100%', fontFamily: 'var(--font-mono, monospace)' }}
+              />
+            </div>
+            <button
+              type="submit"
+              className="play-button"
+              style={{ width: '100%', justifyContent: 'center' }}
+              disabled={codePending || !approvalCode.trim()}
+            >
+              {codePending ? 'Finishing login...' : 'Finish login'}
+            </button>
+          </form>
         )}
 
         <div style={{ textAlign: 'center', marginBottom: '12px' }}>

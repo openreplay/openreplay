@@ -18,6 +18,7 @@ export const LoginBrowserSchema = z.object({
 });
 
 export const CompleteLoginSchema = z.object({
+    code: z.string().min(1).describe("Approval code the page showed the user after they approved the link. Ask the user for it; never guess one."),
     state: z.string().optional().describe("Auth state code returned from login_browser. Defaults to the most recent pending code."),
     timeoutMs: z.number().optional().describe("How long to wait for approval before returning still-pending. Default 60000."),
 });

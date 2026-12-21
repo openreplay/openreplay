@@ -136,6 +136,10 @@ export async function savePersistedState() {
   }
 }
 
+// Sent on the authorize link so the approval page knows this app takes the
+// approval code. Keep in sync with package.json and manifest.json.
+export const APP_VERSION = "1.0.4";
+
 // Generate a random auth code for browser-based login
 export function generateAuthCode(): string {
   return crypto.randomBytes(32).toString("hex");
