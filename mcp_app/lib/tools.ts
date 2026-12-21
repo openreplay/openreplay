@@ -4,6 +4,7 @@ import net from "node:net";
 import dns from "node:dns/promises";
 import { state, savePersistedState, clearPersistedState, clearInstanceCaches, setAppUrl, generateAuthCode, assertHttpsUrl, allowMobUrls, isMobUrlAllowed } from "./state.js";
 import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, resolveFunnelSteps, parseDateRange, resolveSiteId, DAY_MS, getOrFetchFilters, fetchEvents, fetchUsers, pollForAuth } from "./api.js";
+import { APP_VERSION } from "./version.js";
 import {
   ConfigureBackendSchema,
   LoginJwtSchema,
@@ -1222,8 +1223,8 @@ export function registerInternalTools(server: McpServer) {
       annotations: { readOnlyHint: false, openWorldHint: false },
       description:
         "PREFERRED login method. RETURNS IMMEDIATELY with an authorize URL — show the URL to the user " +
-        "and ask them to open it in their browser and click 'Authorize' in the OpenReplay tab, " +
-        "then call complete_login to finish the flow. " +
+        "and ask them to open it in their browser and click 'Authorize' in the OpenReplay tab. " +
+        "The page then shows them an approval code: ask them for it and pass it to complete_login. " +
         "Use this whenever the user needs to log in. The only alternative is login_jwt for a raw token. " +
         "Logs in to the configured instance; call configure_backend first only if the user explicitly names a different one.",
     },
@@ -1232,11 +1233,11 @@ export function registerInternalTools(server: McpServer) {
 
       const authCode = generateAuthCode();
       state.pendingAuthCode = authCode;
-      const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}`;
+      const authorizeUrl = `${appUrl}/mcp/authorize?state=${authCode}&client_id=${state.clientId}&app_name=${encodeURIComponent("OpenReplay MCP")}&app_version=${encodeURIComponent(APP_VERSION)}`;
 
       // The authorize URL is built from the validated instance host, so it is
       // guaranteed same-origin with the configured backend.
-      console.error(`[SERVER] login_browser: authorize URL ${authorizeUrl}`);
+      console.error(`[SERVER] login_browser: authorize URL issued for ${appUrl}`);
 
       // We do NOT launch a browser process here — instead we hand the URL back
       // for the user to open. (Spawning a shell to "open" a model-influenced URL
@@ -1252,7 +1253,8 @@ export function registerInternalTools(server: McpServer) {
               appUrl,
               message:
                 "Share this authorize URL with the user and ask them to open it in their browser " +
-                "and click 'Authorize'. Then call complete_login to finish.",
+                "and click 'Authorize'. The page then shows them an approval code: ask them for it " +
+                "and call complete_login with it.",
             }),
           },
         ],
@@ -1268,9 +1270,9 @@ export function registerInternalTools(server: McpServer) {
     {
       annotations: { readOnlyHint: false, openWorldHint: true },
       description:
-        "Finalize browser-based login started by login_browser. Polls OpenReplay for approval. " +
-        "Call this AFTER the user confirms they clicked 'Authorize' in the browser. " +
-        "Returns auth_success on approval, or auth_pending if not yet approved (call again to keep waiting).",
+        "Finish the login started by login_browser, with the approval code the page showed the user after they " +
+        "clicked 'Authorize'. Only call it with a code the user gave you; never guess one. " +
+        "Returns auth_success, or an error when the code is not accepted.",
       inputSchema: CompleteLoginSchema,
     },
     async (parsed) => {
@@ -1292,9 +1294,29 @@ export function registerInternalTools(server: McpServer) {
       }
 
       const timeoutMs = parsed.timeoutMs ?? 60_000;
-      console.error(`[SERVER] complete_login: polling for state=${authCode} timeoutMs=${timeoutMs}`);
+      console.error(`[SERVER] complete_login: polling timeoutMs=${timeoutMs}`);
 
-      const result = await pollForAuth(state.appUrl, authCode, state.clientId!, timeoutMs);
+      const result = await pollForAuth(state.appUrl, authCode, state.clientId!, parsed.code.trim(), timeoutMs);
+
+      const { lastStatus } = result.summary;
+      if (!result.jwt && (lastStatus === 404 || lastStatus === 408 || lastStatus === 422)) {
+        if (lastStatus === 408) state.pendingAuthCode = null;
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                type: "error",
+                error: lastStatus === 408
+                  ? "The approval code was entered too late and the login expired. Call login_browser for a new link."
+                  : "That approval code was not accepted: it doesn't match this login, or it was already used. " +
+                    "Ask the user to read the code again from the approval page. If it still fails, call login_browser for a new link.",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
 
       if (!result.jwt) {
         return {
@@ -1310,9 +1332,9 @@ export function registerInternalTools(server: McpServer) {
                 timedOut: result.timedOut,
                 summary: result.summary,
                 message:
-                  "Still waiting for approval. summary.statusCounts shows the HTTP statuses observed across all polls. " +
-                  "If every attempt is 4xx/5xx, the backend isn't storing the authorization — check the OpenReplay UI's " +
-                  "network tab when clicking 'Authorize'. Otherwise call complete_login again to keep waiting.",
+                  "The login check did not finish. summary.statusCounts shows the HTTP statuses observed across all polls. " +
+                  "If every attempt is 5xx or a fetch error, the instance isn't answering — check the instance URL. " +
+                  "Otherwise call complete_login again with the same code.",
               }),
             },
           ],
