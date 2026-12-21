@@ -21,9 +21,8 @@ fi
 # Passed from env
 # PREVIOUS_APP_VERSION
 # CHART_APP_VERSION
-# Converting alphaneumeric to number.
-PREVIOUS_APP_VERSION=$(echo $PREVIOUS_APP_VERSION | cut -d "v" -f2)
-CHART_APP_VERSION=$(echo $CHART_APP_VERSION | cut -d "v" -f2)
+PREVIOUS_APP_VERSION=${PREVIOUS_APP_VERSION#v}
+CHART_APP_VERSION=${CHART_APP_VERSION#v}
 
 function migration() {
     ls -la /opt/openreplay/openreplay
@@ -50,18 +49,18 @@ function migration() {
     # Checking migration versions
     cd /opt/openreplay/openreplay/scripts/schema
 
-    # We need to remove version dots
-    function normalise_version {
-        version=$1
-        version=${version#v} # Remove leading 'v' if it exists
-        echo ${version} | tr -d '.'
-    }
-    all_versions=($(ls -l db/init_dbs/$db | grep -E ^d | grep -v create | awk '{print $NF}'))
-    migration_versions=($(for ver in ${all_versions[*]}; do
-        if [[ $(normalise_version $ver) -gt $(normalise_version "${PREVIOUS_APP_VERSION}") ]]; then
-            echo $ver
-        fi
-    done | sort -V))
+    # Include the installed version as a boundary even if it has no migration directory.
+    migration_versions=()
+    while IFS= read -r ver; do
+        migration_versions+=("$ver")
+    done < <(
+        {
+            echo "$PREVIOUS_APP_VERSION"
+            for dir in db/init_dbs/"$db"/[0-9]*/; do
+                [[ -d "$dir" ]] && basename "$dir"
+            done
+        } | sort -Vu | awk -v prev="$PREVIOUS_APP_VERSION" '$0 == prev { found=1; next } found'
+    )
     echo "Migration version: ${migration_versions[*]}"
     # Can't pass the space seperated array to ansible for migration. So joining them with ,
     joined_migration_versions=$(
@@ -112,19 +111,6 @@ function init() {
 
     esac
 }
-
-# Check if the openreplay version is set.
-# This will take precedence over the .Values.fromVersion variable
-# Because its created by installation programatically.
-if [[ -n $OPENREPLAY_VERSION ]]; then
-    is_migrate=true
-    PREVIOUS_APP_VERSION=$OPENREPLAY_VERSION
-    echo "$OPENREPLAY_VERSION set"
-fi
-
-if [[ $FORCE_MIGRATION == "true" ]]; then
-    is_migrate=true
-fi
 
 # dbops.sh true(upgrade) clickhouse
 case "$is_migrate" in
