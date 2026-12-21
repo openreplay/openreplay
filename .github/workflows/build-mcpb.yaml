@@ -26,7 +26,8 @@ on:
         required: true
 
 concurrency:
-  group: build-mcpb-${{ github.ref }}
+  # dispatches all run on main: group them by release tag so builds for different tags don't cancel each other
+  group: build-mcpb-${{ github.event.inputs.tag_name || github.event.release.tag_name || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -74,7 +75,8 @@ jobs:
         run: yarn install --frozen-lockfile
 
       - name: Build UI, server and pack MCPB
-        run: sh pack.sh
+        # -e also covers older refs whose pack.sh still packs and uploads after a failed build
+        run: sh -e pack.sh
 
       - name: Upload MCPB artifact
         uses: actions/upload-artifact@v4
