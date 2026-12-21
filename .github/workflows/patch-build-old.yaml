@@ -46,6 +46,17 @@ jobs:
         BRANCH_NAME=${{ github.event.inputs.branch }}
         TAG_NAME=${{ github.event.inputs.tag }}
         
+        # Build from the branch if it exists on origin. Else build from the tag.
+        # ls-remote exits 2 when no ref matches; other errors stop the job.
+        rc=0
+        git ls-remote --exit-code --heads origin "refs/heads/$BRANCH_NAME" >/dev/null || rc=$?
+        if [ $rc -eq 2 ]; then
+          echo "::warning::Branch '$BRANCH_NAME' not found on origin. Building from tag '$TAG_NAME'."
+          echo "BUILD_REF=refs/tags/$TAG_NAME" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        [ $rc -eq 0 ] || exit $rc
+
         # Fetch the branch to ensure we have the latest
         # Explicit refspec: branch and tag can share a name (e.g. v1.27.0)
         git fetch origin "refs/heads/$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME"
@@ -61,6 +72,7 @@ jobs:
         fi
         
         echo "Validation passed: All commits in tag are present in branch"
+        echo "BUILD_REF=refs/heads/$BRANCH_NAME" >> "$GITHUB_ENV"
 
     - name: Create backup tag with timestamp
       run: |
@@ -124,7 +136,7 @@ jobs:
         set -exo pipefail
         git config --local user.email "action@github.com"
         git config --local user.name "GitHub Action"
-        git checkout $BRANCH_NAME
+        git fetch origin "$BUILD_REF" && git checkout FETCH_HEAD
         working_dir=$(pwd)
         function image_version(){
           local service=$1
@@ -138,8 +150,8 @@ jobs:
           [ -d $MSAAS_REPO_FOLDER ] || {
           git clone -b $INPUT_TAG --recursive https://x-access-token:$MSAAS_REPO_CLONE_TOKEN@$MSAAS_REPO_URL $MSAAS_REPO_FOLDER
           cd $MSAAS_REPO_FOLDER
-          # Build from the patch branch; INPUT_TAG still points to the old commit until the last step.
-          cd openreplay && git fetch origin $BRANCH_NAME && git checkout FETCH_HEAD
+          # Build from BUILD_REF (patch branch or tag); INPUT_TAG still points to the old commit until the last step.
+          cd openreplay && git fetch origin "$BUILD_REF" && git checkout FETCH_HEAD
           git log -1
           cd $MSAAS_REPO_FOLDER
           bash git-init.sh
