@@ -74,6 +74,16 @@ const ENV_APP_URL =
 
 const DEFAULT_URL = "https://app.openreplay.com";
 
+// A token for service accounts and headless setups, given by the launcher
+// (manifest user_config `token`) rather than through a tool argument. Never
+// written to disk. It belongs to the instance the launcher names, so it is only
+// used together with OPENREPLAY_URL: with the URL from disk it would follow
+// whatever instance was last saved there (log_out with appUrl saves one).
+const ENV_TOKEN_RAW = (process.env.OPENREPLAY_TOKEN || "").trim();
+const ENV_TOKEN = ENV_TOKEN_RAW && !ENV_TOKEN_RAW.includes("${") ? ENV_TOKEN_RAW : null;
+// Remembers "the user logged in in the browser over this env token" without storing it.
+const ENV_TOKEN_ID = ENV_TOKEN ? crypto.createHash("sha256").update(ENV_TOKEN).digest("hex").slice(0, 16) : null;
+
 // In-memory state for configuration and authentication
 export const state = {
   clientId: null as string | null,
@@ -84,12 +94,23 @@ export const state = {
   projectFilters: {} as Record<string, any>,
   // Project the last successful call used; tools fall back to it when none is named.
   lastProjectId: null as string | null,
-  // Logins started by login_browser and not finished yet, newest last (the
+  // Logins started by log_in and not finished yet, newest last (the
   // model and the widget can each have one out). Not persisted — short-lived.
   pendingAuthCodes: [] as string[],
   // Bumped by every sign-out and instance switch. A login that started under
   // an earlier value was cancelled while it waited on the network.
   authEpoch: 0,
+  // The account plan's feature keys (`/account` -> plan.features), which decide
+  // whether the Smart Issues / Smart Tests tools are listed. null = not known
+  // yet for this instance. Persisted so a restart lists the same tools.
+  planFeatures: null as string[] | null,
+  // The token came from OPENREPLAY_TOKEN; it is not persisted.
+  tokenFromEnv: false,
+  // While the env token is in use, the browser login saved on disk, written back as is.
+  savedLogin: null as { jwt: string; userData: any } | null,
+  // ENV_TOKEN_ID of an env token the user replaced with a browser login: that
+  // login is used on later starts until the env token changes.
+  envTokenReplaced: null as string | null,
 };
 
 const MAX_PENDING_LOGINS = 3;
@@ -128,6 +149,9 @@ export async function setAppUrl(appUrl: string): Promise<boolean> {
   state.userData = null;
   state.lastProjectId = null;
   state.pendingAuthCodes = [];
+  state.planFeatures = null;
+  state.tokenFromEnv = false;
+  state.savedLogin = null;
   state.authEpoch++;
   // A poll still running would hand the old instance's token to the new one.
   abortAllPolls();
@@ -170,6 +194,8 @@ export async function loadPersistedState() {
       );
     } else {
       state.lastProjectId = config.lastProjectId || null;
+      state.planFeatures = Array.isArray(config.planFeatures) ? config.planFeatures : null;
+      state.envTokenReplaced = typeof config.envTokenReplaced === "string" ? config.envTokenReplaced : null;
       if (config.jwt) {
         state.jwt = config.jwt;
         state.userData = config.userData || null;
@@ -186,6 +212,18 @@ export async function loadPersistedState() {
     `[SERVER] startup pid=${process.pid} env=${JSON.stringify(process.env.OPENREPLAY_URL)} ` +
     `accepted=${!!ENV_APP_URL} disk=${diskAppUrl ?? "-"} appUrl=${state.appUrl}`
   );
+
+  if (ENV_TOKEN && !ENV_APP_URL) {
+    console.error("[SERVER] OPENREPLAY_TOKEN ignored: it is only used with OPENREPLAY_URL, the instance it belongs to");
+  } else if (ENV_TOKEN && state.envTokenReplaced === ENV_TOKEN_ID && state.jwt) {
+    console.error("[SERVER] Keeping the browser login that replaced the OPENREPLAY_TOKEN token");
+  } else if (ENV_TOKEN) {
+    if (state.jwt) state.savedLogin = { jwt: state.jwt, userData: state.userData };
+    state.jwt = ENV_TOKEN;
+    state.userData = { authenticated: true };
+    state.tokenFromEnv = true;
+    console.error("[SERVER] Using the token from OPENREPLAY_TOKEN");
+  }
 
   // Generate and persist a client_id if one doesn't exist yet
   if (!state.clientId) {
@@ -214,10 +252,12 @@ async function writeConfig() {
       tmpFile,
       JSON.stringify({
         clientId: state.clientId,
-        jwt: state.jwt,
+        jwt: state.tokenFromEnv ? state.savedLogin?.jwt ?? null : state.jwt,
         appUrl: state.appUrl,
-        userData: state.userData,
+        userData: state.tokenFromEnv ? state.savedLogin?.userData ?? null : state.userData,
         lastProjectId: state.lastProjectId,
+        planFeatures: state.planFeatures,
+        envTokenReplaced: state.envTokenReplaced,
       }, null, 2),
       { mode: 0o600 }
     );
@@ -227,6 +267,13 @@ async function writeConfig() {
     console.error("[SERVER] Failed to save state:", err);
     await fs.unlink(tmpFile).catch(() => {});
   }
+}
+
+// A browser login while an env token is configured replaces it, also on later starts.
+export function noteBrowserLogin() {
+  state.tokenFromEnv = false;
+  state.savedLogin = null;
+  if (ENV_TOKEN_ID) state.envTokenReplaced = ENV_TOKEN_ID;
 }
 
 // Generate a random auth code for browser-based login
@@ -254,9 +301,14 @@ export function assertHttpsUrl(raw: string): string {
 // send a self-hosted setup back to the SaaS default on the next launch.
 export async function signOut() {
   state.jwt = null;
+  state.tokenFromEnv = false;
+  state.savedLogin = null;
+  // The configured token applies again on the next start.
+  state.envTokenReplaced = null;
   state.userData = null;
   state.pendingAuthCodes = [];
   state.lastProjectId = null;
+  state.planFeatures = null;
   state.authEpoch++;
   abortAllPolls();
   clearInstanceCaches();

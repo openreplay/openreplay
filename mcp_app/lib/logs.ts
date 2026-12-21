@@ -304,7 +304,7 @@ function fitLines(logs: any[], tiers: Caps[], budget: number, lift: boolean) {
 
 const WIDGET_LINES = 200;
 const WIDGET_CHARS = 300_000;
-const DETAIL_CHARS = 40_000;
+const DETAIL_CHARS = 20_000;
 
 // For the widget only (result _meta): the model gets digestLogs.
 export const widgetLines = (logs: any[]) => fitLines(logs.slice(0, WIDGET_LINES), [NORMAL, TIGHT], WIDGET_CHARS, true);

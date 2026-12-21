@@ -1,4 +1,4 @@
-import {state, createPollAbortController, releasePollAbortController, savePersistedState, clearInstanceCaches, setLastProject} from "./state.js";
+import {state, createPollAbortController, releasePollAbortController, savePersistedState, clearInstanceCaches, setLastProject, noteBrowserLogin } from "./state.js";
 import {resolveCountryValue} from "./countries.js";
 import {ApiError, EndpointMissingError, NotAuthenticatedError, ProxyBlockedError, UsageError, apiErrorDetail, looksLikeHtml, htmlTitle} from "./errors.js";
 
@@ -226,10 +226,24 @@ function closestNames(wanted: string, candidates: {name: string; label: string}[
 // `isEvent` flag. Event filters can carry `properties`, which we render
 // into the API's nested `filters` array (sub-filters), looking up each
 // property's dataType in the `event` (Event Properties) category.
+// Which list a filter set is for. The catalog marks each category (or entry)
+// with the lists it works in, like the frontend's useCatalogue(scope): session
+// search and cards take "sessions", the events feed "events".
+export type FilterScope = "sessions" | "events";
+
+// The category's scope wins over the entry's; none = every list. Event
+// properties are picked per event, so their scope doesn't apply.
+export function inScope(categoryName: string, category: any, def: any, scope: FilterScope): boolean {
+    if (categoryName === "event") return true;
+    const allowed = category?.scope ?? def?.scope;
+    return !Array.isArray(allowed) || allowed.includes(scope);
+}
+
 export async function resolveFilters(
     siteId: string,
     modelFilters: ModelFilter[],
     warnings: string[] = [],
+    scope: FilterScope = "sessions",
 ): Promise<any[]> {
     if (modelFilters.length === 0) return [];
     const filterDefs = await getFiltersForQuery(siteId);
@@ -237,10 +251,16 @@ export async function resolveFilters(
     // Index defs by name, remembering which category they came from.
     // First-seen wins so events take precedence over same-named entries
     // elsewhere (e.g. session-level "duration" vs event property "duration").
+    // A name outside this scope can't be used at the top level here.
     const defsByName: Record<string, { def: any; category: string }> = {};
+    const otherScope = new Set<string>();
     for (const [categoryName, category] of Object.entries(filterDefs) as [string, any][]) {
         if (!category?.list) continue;
         for (const def of category.list) {
+            if (categoryName !== "event" && !inScope(categoryName, category, def, scope)) {
+                otherScope.add(def.name);
+                continue;
+            }
             if (!defsByName[def.name]) {
                 defsByName[def.name] = { def, category: categoryName };
             }
@@ -261,7 +281,14 @@ export async function resolveFilters(
     // has, and the answer (nothing, or everything) would read as a real result.
     const known = Object.keys(defsByName);
     const canonical = (name: string): string => {
-        if (defsByName[name] || name === "duration") return name;
+        if (defsByName[name] || (name === "duration" && scope === "sessions")) return name;
+        if (otherScope.has(name)) {
+            throw new UsageError(
+                `"${name}" isn't a filter for ${scope === "events" ? "the events feed" : "sessions and cards"}.`,
+                `get_available_filters with scope "${scope}" lists the names that work here. The query was not run.`,
+                "unknown_filter",
+            );
+        }
         const lower = name.toLowerCase();
         const match = known.find((k) => k.toLowerCase() === lower)
             ?? known.find((k) => String(defsByName[k].def.displayName ?? "").toLowerCase() === lower);
@@ -530,6 +557,7 @@ export async function fetchRecentSessions(
     limit: number,
     filters: any[],
     range: DateRange,
+    page: number = 1,
 ) {
     console.error(`[SERVER] Fetching recent sessions for site ${siteId}...`);
 
@@ -545,7 +573,7 @@ export async function fetchRecentSessions(
         order: "desc",
         eventsOrder: "then",
         limit,
-        page: 1,
+        page,
     };
 
     const {data} = await makeApiRequest(`/v2/api/${siteId}/sessions/search`, {
@@ -797,6 +825,9 @@ export async function fetchTableData(
     console.error(`[SERVER] Fetching table data for site ${siteId}, metricOf=${metricOf}...`);
 
 
+    // A table card's series keeps the Filter default, "then", as in the frontend
+    // (metricStore.changeType leaves it alone), so the same filters match the
+    // same sessions as in session search and the trend chart.
     const payload = {
         startTimestamp,
         endTimestamp,
@@ -807,13 +838,15 @@ export async function fetchTableData(
         metricFormat: "sessionCount",
         viewType: "table",
         name: `Top ${metricOf}`,
+        // Only the errors table reads it: most sessions first, for "top errors".
+        ...(metricOf === "jsException" ? {sortBy: "sessions"} : {}),
         series: [
             {
                 name: "Series 1",
                 filter: {
                     filters: filters,
                     excludes: [],
-                    eventsOrder: "and",
+                    eventsOrder: "then",
                     startTimestamp: 0,
                     endTimestamp: 0,
                     page: 1,
@@ -845,6 +878,18 @@ function normalizeTableData(data: any, metricOf: string) {
     if (data?.series && typeof data.series === "object") {
         const first: any = Object.values(data.series)[0];
         table = first?.$overall ?? first;
+    }
+    // The errors table answers {total, errors: [...]} (TableErrorsQueryBuilder); one row per error.
+    if (metricOf === "jsException") {
+        const values = (table?.errors ?? []).map((e: any) => ({
+            name: [e.name, e.message].filter(Boolean).join(": ").slice(0, 200) || "(unnamed error)",
+            total: e.sessions ?? 0,
+            users: e.users,
+            occurrences: e.total,
+            lastOccurrence: e.lastOccurrence ? new Date(e.lastOccurrence).toISOString() : undefined,
+            errorId: e.errorId,
+        }));
+        return {values, total: table?.total ?? values.length, count: values.length};
     }
     const values = (table?.values ?? []).map((v: any) => metricOf === "screenResolution"
         ? {...v, name: `${v.centerWidth}x${v.centerHeight}`, total: v.totalInGroup || v.total || 0}
@@ -1039,12 +1084,6 @@ export async function fetchEvents(
     return data;
 }
 
-// One event with all its properties (the frontend's event details drawer).
-export async function fetchEvent(siteId: string, eventId: string) {
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/events/${encodeURIComponent(eventId)}`);
-    return data;
-}
-
 // Fetch users (data management / analytics)
 export async function fetchUsers(
     siteId: string,
@@ -1166,9 +1205,14 @@ function summarize(trace: PollAttempt[]): PollSummary {
 // Adopt a token: caches and the default project belong to the previous account, so they go.
 export async function storeLogin(jwt: string) {
     state.jwt = jwt;
+    noteBrowserLogin();
+    // Anything still in flight for the previous token (the startup plan read) is stale now.
+    state.authEpoch++;
     state.userData = {authenticated: true};
     state.pendingAuthCodes = [];
     state.lastProjectId = null;
+    // The plan was the previous account's: unknown until this one's is read.
+    state.planFeatures = null;
     clearInstanceCaches();
     await savePersistedState();
 }

@@ -89,13 +89,13 @@ cd "<INSTALL_DIR>/mcp_app"
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; sleep 3) \
   | node dist-server/server.mjs 2>/dev/null \
-  | grep -oE '"(openreplay-mcp-app|login_browser|view_recent_sessions)"' | sort -u
+  | grep -oE '"(openreplay-mcp-app|log_in|view_recent_sessions)"' | sort -u
 ```
 
 Expected output — all three lines:
 
 ```
-"login_browser"
+"log_in"
 "openreplay-mcp-app"
 "view_recent_sessions"
 ```
@@ -247,15 +247,15 @@ Most hosts load new MCP servers only on restart, so you usually can't use the to
 current session. Tell the user:
 
 1. Restart the host (exact steps from step 7).
-2. Ask it to **"Log in to OpenReplay"**. The `login_browser` tool returns an authorize URL,
+2. Ask it to **"Log in to OpenReplay"**. The `log_in` tool returns an authorize URL,
    which the agent writes to the user; the user opens it in their own browser, approves
    access and gives the agent the approval code the page shows, which the agent passes to
-   `complete_login`. Don't open or approve that URL for them. The token is saved to
+   `log_in` again. Don't open or approve that URL for them. The token is saved to
    `~/.openreplay-mcp/config.json` (owner-only permissions) and survives restarts.
 3. Try it: "Show me recent sessions", "Show me sessions over the last 7 days", "What are
    the top pages this week?".
 
-If your host does pick up the new server without a restart, call `get_auth_status` to
+If your host does pick up the new server without a restart, call `list_projects` to
 confirm it is connected, then start the login.
 
 ## Updating
@@ -286,4 +286,4 @@ Then restart the host. The paths don't change, so the host config stays as it is
 | `Cannot find package '@modelcontextprotocol/...'` | `server.mjs` was moved out of `mcp_app/`, or `yarn install` didn't run. |
 | Tools don't appear | Restart the host fully; check its MCP logs or status panel. |
 | "Not authenticated" | Log in (step 8). Saved tokens expire; log in again. |
-| Data comes from the wrong instance | Fix `OPENREPLAY_URL`, or ask the agent to "Configure OpenReplay to use `<url>`" (`configure_backend` tool). Use the browser URL, not the API host. |
+| Data comes from the wrong instance | Fix `OPENREPLAY_URL`, or ask the agent to "Switch OpenReplay to `<url>`" (`log_out` with `appUrl`). Use the browser URL, not the API host. |
