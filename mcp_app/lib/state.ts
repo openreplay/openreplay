@@ -308,6 +308,7 @@ export async function signOut() {
   state.userData = null;
   state.pendingAuthCodes = [];
   state.lastProjectId = null;
+  state.planFeatures = null;
   state.authEpoch++;
   abortAllPolls();
   clearInstanceCaches();

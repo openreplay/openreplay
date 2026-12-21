@@ -202,6 +202,9 @@ test("toolsets and read-only narrow the list, the instructions and the prompts",
           assert.ok(got.result, `prompt ${p.name}: ${JSON.stringify(got.error)}`);
           const text = got.result.messages.filter((m) => m.content.type === "text").map((m) => m.content.text).join("\n");
           for (const name of hidden) assert.ok(!new RegExp(`\\b${name}\\b`).test(text), `prompt ${p.name} names hidden ${name}`);
+          if (["daily_digest", "feature_adoption"].includes(p.name)) {
+            assert.equal(/Session tools aren't enabled/.test(text), !listed.includes("view_recent_sessions"), `${p.name} (${JSON.stringify(mode.env)})`);
+          }
         }
       } finally {
         await srv.stop();
@@ -240,6 +243,23 @@ test("the account plan decides the agent tools", async () => {
       await again.stop();
       await mock.close();
     }
+  }
+});
+
+test("signing out forgets the previous account's plan", async () => {
+  const mock = await startMock({ features: [] });
+  const srv = await startServer(mock);
+  try {
+    await srv.waitFor(() => mock.hits.some((h) => h.includes("/v2/api/account")), "the account read");
+    await srv.waitFor(() => srv.notifications.includes("notifications/tools/list_changed"), "list_changed");
+    const smart = async () => (await srv.listTools()).map((t) => t.name).filter((n) => /smart/.test(n));
+    assert.deepEqual(await smart(), []);
+    await srv.call("log_out", {});
+    // The next account's plan is unknown until read: its agent tools are listed meanwhile.
+    assert.equal((await smart()).length, 7);
+  } finally {
+    await srv.stop();
+    await mock.close();
   }
 });
 
@@ -291,6 +311,13 @@ test("results are capped and read_api refuses GETs that change data", async () =
     assert.equal(details.data.nextOffset, details.data.timeline.length, "nextOffset points right after the last line shown");
     const next = await srv.call("get_session_details", { sessionId: SESSION, limit: 300, offset: details.data.nextOffset });
     assert.ok(next.data.timeline.length > 0);
+
+    // A list nested in the result is capped too.
+    const user = await srv.call("get_user", { userId: "jane@acme.com", limit: 200 });
+    assert.ok(user.text.length <= 24_000, `${user.text.length}`);
+    assert.equal(user.data.truncated?.field, "activity.events", user.text.slice(-300));
+    assert.equal(user.data.activity.events.length, user.data.truncated.returned);
+    assert.match(user.data.truncated.hint, /limit/);
 
     for (const endpoint of ["/v2/api/1/sessions/1/favorite", "/api/logout", "/api/notifications/5/view", "/api/client/members/3/reset"]) {
       const r = await srv.call("read_api", { endpoint });
@@ -442,6 +469,13 @@ test("read_api checks the decoded path and refuses credentials; cut pages keep p
       ["/api/integrations/slack", "not_allowed"],
       ["/api/client", "not_allowed"],
       ["/v2/api/1/%E0%A4%A", "invalid_endpoint"],
+      // The URL parser drops tabs, newlines and trailing spaces and turns a backslash into "/".
+      ["/api/log\tout", "invalid_endpoint"],
+      ["/api/log\nout", "invalid_endpoint"],
+      ["/api/logout ", "invalid_endpoint"],
+      ["/v2/api/1/browser-tests/environments\t", "invalid_endpoint"],
+      ["/api\\logout", "invalid_endpoint"],
+      ["/api/x/../logout", "not_read_only"],
     ]) {
       const r = await srv.call("read_api", { endpoint });
       assert.equal(r.data?.code, code, `${endpoint}: ${r.text}`);

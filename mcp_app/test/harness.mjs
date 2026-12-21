@@ -92,7 +92,12 @@ function mockRoutes(mock, method, url, body) {
   if (p === "/v2/api/1/events") return json({ data: { total: 1, events: [{ eventId: "ev1", name: "CLICK", created_at: START_TS }] } });
   if (p === "/v2/api/1/users") return json({ data: { total: 1, users: [{ $user_id: "jane@acme.com", $name: "Jane" }] } });
   if (p === "/v2/api/1/users/jane%40acme.com" || p === "/v2/api/1/users/jane@acme.com") return json({ data: { $user_id: "jane@acme.com", $name: "Jane" } });
-  if (/^\/v2\/api\/1\/users\/[^/]+\/activity$/.test(p)) return json({ data: { total: 1, events: [{ name: "LOCATION", created_at: START_TS }] } });
+  if (/^\/v2\/api\/1\/users\/[^/]+\/activity$/.test(p)) {
+    const events = mock.manySessions
+      ? Array.from({ length: 200 }, (_, i) => ({ name: "CLICK", created_at: START_TS + i, properties: { label: `Button ${i} ${"z".repeat(300)}` } }))
+      : [{ name: "LOCATION", created_at: START_TS }];
+    return json({ data: { total: events.length, events } });
+  }
   if (p === "/v2/api/1/logs/search") {
     return json({ data: { logs: [{ id: `${START_TS}000000-1-0`, timestamp: START_TS, severityText: "error", serviceName: "checkout", body: "payment failed 42", attributes: { "http.route": "/pay" } }], nextCursor: null } });
   }

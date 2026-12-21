@@ -13,6 +13,9 @@ const inProject = (project?: string) => (project ? ` in project "${project}"` : 
 export function registerPrompts(server: McpServer, readSkill: SkillReader) {
   const needs = (...tools: string[]) => tools.every(isNamed);
   const issues = isNamed("list_smart_issues");
+  // The guides end in sessions to watch; without the session tools that step is left out.
+  const sessions = needs("view_recent_sessions", "get_session_details", "view_session_replay");
+  const noSessions = " Session tools aren't enabled here: skip the guide's steps that list, read or play sessions.";
   const withSkill = async (skill: string, text: string) => {
     const resource = await readSkill(skill);
     return {
@@ -75,7 +78,7 @@ export function registerPrompts(server: McpServer, readSkill: SkillReader) {
     ({ project, period }) => withSkill("product-digest",
       `Give me an OpenReplay digest${inProject(project)} for the last ${period || "24h"}: the session trend compared with the range before (view_chart), ` +
       `top pages (view_chart with rankBy LOCATION), web vitals (view_web_vitals), errors and failing requests${issues ? ", and the most impactful Smart Issues (list_smart_issues)" : ""}. ` +
-      `Finish with the three things that most deserve attention and a session to watch for each.`
+      `Finish with the three things that most deserve attention${sessions ? " and a session to watch for each." : "." + noSessions}`
     )
   );
 
@@ -130,7 +133,8 @@ export function registerPrompts(server: McpServer, readSkill: SkillReader) {
     ({ feature, project, period }) => withSkill("feature-adoption",
       `Measure how "${feature}" is used in OpenReplay${inProject(project)} over the last ${period || "30d"}: ` +
       `sessions using it over time and as a share of all sessions (view_chart), who uses it (view_chart with rankBy userId and userCountry), ` +
-      `whether they complete the task (view_funnel), and one typical session and one that went wrong to watch.`
+      `whether they complete the task (view_funnel)` +
+      (sessions ? `, and one typical session and one that went wrong to watch.` : `.${noSessions}`)
     )
   );
 }

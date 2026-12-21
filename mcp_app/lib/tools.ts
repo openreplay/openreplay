@@ -360,26 +360,48 @@ export const MAX_RESULT_CHARS = 24_000;
 // null fields are boilerplate to the model; leaving them out loses nothing.
 const dropNulls = (_key: string, value: unknown) => (value === null ? undefined : value);
 
+type Rec = Record<string, unknown>;
+const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
+
+// The largest array anywhere in the result (get_user's activity.events, a ranking's data.values).
+function longestArray(node: Rec, path: string[] = []): { path: string[]; size: number } | undefined {
+  let best: { path: string[]; size: number } | undefined;
+  for (const [key, value] of Object.entries(node)) {
+    const found = Array.isArray(value)
+      ? { path: [...path, key], size: JSON.stringify(value, dropNulls)?.length ?? 0 }
+      : isRecord(value) ? longestArray(value, [...path, key]) : undefined;
+    if (found && (!best || found.size > best.size)) best = found;
+  }
+  return best;
+}
+
+const setIn = (node: Rec, path: string[], value: Rec): Rec =>
+  path.length === 0 ? value : { ...node, [path[0]]: setIn(node[path[0]] as Rec, path.slice(1), value) };
+
 export function fitResult(data: unknown, max = MAX_RESULT_CHARS, hint?: string): string {
   const text = JSON.stringify(data, dropNulls);
-  if (text.length <= max || !data || typeof data !== "object" || Array.isArray(data)) return text;
-  const record = data as Record<string, unknown>;
-  const longest = Object.keys(record)
-    .filter((k) => Array.isArray(record[k]))
-    .sort((a, b) => JSON.stringify(record[b]).length - JSON.stringify(record[a]).length)[0];
-  if (!longest) return text;
-  const items = record[longest] as unknown[];
+  if (text.length <= max || !isRecord(data)) return text;
+  const found = longestArray(data);
+  if (!found) return text;
+  const parentPath = found.path.slice(0, -1);
+  const key = found.path[found.path.length - 1];
+  const record = parentPath.reduce((node, k) => node[k] as Rec, data);
+  const items = record[key] as unknown[];
+  const field = found.path.join(".");
   // A paged list cut here would make "next page" skip the rows that didn't fit,
   // so the page hints go and the way to page without gaps is a smaller limit.
   const paged = typeof record.limit === "number" || typeof record.page === "number" || "nextPage" in record;
   const withCut = (n: number) => {
     const { nextPage: _next, ...rest } = record;
-    return JSON.stringify({
+    const cut = {
       ...(paged ? rest : record),
-      [longest]: items.slice(0, n),
+      [key]: items.slice(0, n),
       ...("returned" in record ? { returned: n } : {}),
+    };
+    return JSON.stringify({
+      ...setIn(data, parentPath, cut),
       truncated: {
-        field: longest, returned: n, of: items.length,
+        field, returned: n, of: items.length,
         hint: hint ?? (paged
           ? `Only ${n} of these ${items.length} fit the context. To page through without gaps, ask again with limit ${Math.max(n, 1)}.`
           : "Cut to fit the context. Narrow the request (filters, period, limit)."),
@@ -1038,10 +1060,24 @@ const MUTATING_GET = /\/(favorite|logout|signup|reset|view|delete|remove|revoke|
 // returns), ingest keys, webhooks, Assist TURN credentials, the account's keys.
 const SECRET_GET = /\/(integrations?|environments|ingest-keys|webhooks|credentials|client)(\/|$)/i;
 
+// What a URL path may hold (RFC 3986 pchar and "/"). The URL parser in fetch()
+// drops or rewrites anything else (tab, newline, trailing space, "\" -> "/")
+// after the guards have read the string, so such an endpoint is refused.
+const PATH_CHARS = /^[A-Za-z0-9\-._~%!$&'()*+,;=:@/]*$/;
+
 // The API routes on the decoded path, so the guards look at it decoded too:
 // "/sessions/1/%66avorite" is "/sessions/1/favorite" to the router.
 function routedPath(endpoint: string): string {
   let path = endpoint.split(/[?#]/, 1)[0];
+  if (!PATH_CHARS.test(path)) {
+    throw new UsageError(
+      `${JSON.stringify(endpoint)} has characters a URL path can't hold.`,
+      "Pass the path with letters, digits, / and - . _ ~ only.",
+      "invalid_endpoint",
+    );
+  }
+  // Dot segments resolved as the request will resolve them.
+  path = new URL(path, "http://path.invalid").pathname;
   for (let i = 0; i < 4; i++) {
     let decoded: string;
     try {
@@ -1238,6 +1274,7 @@ export function registerInternalTools(server: McpServer) {
     guard(async (parsed) => {
       if (!parsed.appUrl) {
         await signOut();
+        applyScope(server);
         return jsonResult({ loggedOut: true, appUrl: state.appUrl });
       }
       const switched = await setAppUrl(assertHttpsUrl(parsed.appUrl));
@@ -1336,6 +1373,7 @@ export function registerInternalTools(server: McpServer) {
         throw new UsageError("That login was cancelled while waiting.", "Call log_in without a code to start again.", "login_cancelled");
       }
       await storeLogin(result.jwt);
+      applyScope(server);
       void refreshPlanFeatures(server);
       return loggedIn();
     }

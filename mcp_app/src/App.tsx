@@ -86,12 +86,25 @@ function App() {
             handleToolResult(result, createdApp);
             // A journey's nodes and links travel in _meta.view. A host that dropped
             // _meta gets them from the app-only _widget_data instead.
+            // A failure shows as any other failed call, with Retry.
             if (!result?._meta?.view && resultType(result) === 'user_journey') {
-              const again = await createdApp.callServerTool({
-                name: '_widget_data',
-                arguments: { tool: 'view_user_journey', arguments: lastInput.current },
-              });
-              if (!again?.isError) handleToolResult(again, createdApp);
+              const args = lastInput.current;
+              const fetchView = async () => {
+                try {
+                  const again = await createdApp.callServerTool({
+                    name: '_widget_data',
+                    arguments: { tool: 'view_user_journey', arguments: args },
+                  });
+                  handleToolResult(again, createdApp, fetchView);
+                } catch (err) {
+                  handleToolResult(
+                    { isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }] },
+                    createdApp,
+                    fetchView,
+                  );
+                }
+              };
+              await fetchView();
             }
           } catch (err) {
             await debugLogger.error(`Tool result processing failed: ${err instanceof Error ? err.message : 'Unknown error'}`);

@@ -1211,6 +1211,8 @@ export async function storeLogin(jwt: string) {
     state.userData = {authenticated: true};
     state.pendingAuthCodes = [];
     state.lastProjectId = null;
+    // The plan was the previous account's: unknown until this one's is read.
+    state.planFeatures = null;
     clearInstanceCaches();
     await savePersistedState();
 }
