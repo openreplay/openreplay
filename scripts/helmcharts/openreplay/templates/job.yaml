@@ -357,7 +357,8 @@ spec:
               echo "[error] ClickHouse password is empty. Set clickhouse.password in vars.yaml (or the existingSecret key) and upgrade again."
               exit 100
             }
-            lowVersion=26.1
+            # The 2.0.0 logs migration uses the keyValuePairs text index tokenizer.
+            lowVersion=26.9
             highVersion=27
             # clickhouse-client reads CLICKHOUSE_PASSWORD, so the password is not in the log or the args
             export CLICKHOUSE_PASSWORD="${CH_PASSWORD}"
@@ -382,7 +383,7 @@ spec:
                 exit 100
               }
             }' || {
-              echo "[error] Clickhouse server version $ch_version which is not within the allowed range >${lowVersion} - ${highVersion}.x Exiting."
+              echo "[error] ClickHouse $ch_version is outside the supported range ${lowVersion} - ${highVersion}.x. The logs migration requires the keyValuePairs tokenizer introduced in ${lowVersion}."
               echo For upgrade steps, refer: https://docs.openreplay.com/en/deployment/openreplay-admin/#upgrade-clickhouse
               exit 101
             }
