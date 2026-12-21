@@ -1,4 +1,4 @@
-const glob = require('glob-promise');
+const { glob } = require('glob');
 const readFile = require('./readFile');
 
 module.exports = (sourcemap_dir_path, js_dir_url) => {
@@ -7,14 +7,15 @@ module.exports = (sourcemap_dir_path, js_dir_url) => {
     // replace will break schema
     js_dir_url += '/';
   }
-  return glob(sourcemap_dir_path + '**/*.map').then((sourcemap_file_paths) =>
-    Promise.all(
-      sourcemap_file_paths.map((sourcemap_file_path) =>
-        readFile(
-          sourcemap_file_path,
-          js_dir_url + sourcemap_file_path.slice(sourcemap_dir_path.length, -4),
+  return glob('**/*.map', { cwd: sourcemap_dir_path, posix: true }).then(
+    (relative_paths) =>
+      Promise.all(
+        relative_paths.map((relative_path) =>
+          readFile(
+            sourcemap_dir_path + relative_path,
+            js_dir_url + relative_path.slice(0, -4),
+          ),
         ),
       ),
-    ),
   );
 };
