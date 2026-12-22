@@ -27,6 +27,8 @@ export class Rec {
   us = 0
   /** placements into this parent other than its own stale children */
   pc = 0
+  /** batch in which its stale children were parked at the end */
+  pk = -1
   slot = 0
   constructor(
     public readonly id: number,

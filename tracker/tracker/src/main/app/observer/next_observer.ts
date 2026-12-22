@@ -645,6 +645,7 @@ export default class NextObserver
       if (op.us >= 2 || op.pc > 0) {
         this.app.send(MoveNode(r.id, op.id, op.n - 1))
         op.mut++
+        op.pk = this.batch
       }
     }
   }
@@ -770,7 +771,7 @@ export default class NextObserver
   /** Index among the parent's current player-side children, walking out from `n`. */
   private indexOf(n: Node, pr: Rec): number {
     // an unparked stale child may still sit left of a memoized sibling player-side
-    const memo = !(pr.b === this.batch && pr.us > 0)
+    const memo = !(pr.b === this.batch && pr.us > 0 && pr.pk !== this.batch)
     let left = 0
     let right = 0
     let l: Node | null = previousSibling(n)
@@ -788,7 +789,10 @@ export default class NextObserver
         return pr.n - stale - right
       }
       const rs = this.nodes.rec(rt)
-      if (rs !== undefined && this.positioned(rs, pr)) right++
+      if (rs !== undefined && this.positioned(rs, pr)) {
+        if (memo && rs.ixMut === pr.mut) return rs.ix - right
+        right++
+      }
       rt = nextSibling(rt)
     }
   }

@@ -1,3 +1,7 @@
+## 20.0.2
+
+- sorting or reversing a long list no longer blocks the page: the default DOM core spent time quadratic to the number of children (about 300 ms for 5,000 rows, now about 10 ms)
+
 ## 20.0.1
 
 - `start({ sessionHash })` (and the deprecated `sessionToken` option) started a new session in a tab that had no session of its own, because the hash didn't carry the tracker version a session is tied to; the hash now carries it, and a hash from another tracker version (or from a tracker before 20.0.1 or 19.2.1) still starts a new session. Older trackers read the new hash as before (#5395)
