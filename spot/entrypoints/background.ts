@@ -4,7 +4,7 @@ import {
   getFinalRequests,
   stopTrackingNetwork,
 } from "~/utils/networkTracking";
-import { mergeRequests } from "~/utils/networkTrackingUtils";
+import { capBodies, mergeRequests } from "~/utils/networkTrackingUtils";
 import type { SpotNetworkRequest } from "~/utils/networkTrackingUtils";
 import { safeApiUrl, webappUrl } from "~/utils/smallUtils";
 import { videoTime, toVideoClock } from "~/utils/timeline";
@@ -330,7 +330,7 @@ export default defineBackground(() => {
     }
     stopNetworkCapture();
     injectNetworkRequests = [];
-    return network;
+    return capBodies(network);
   }
 
   async function setPending(next: PendingSpot | null): Promise<void> {

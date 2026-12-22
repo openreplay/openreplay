@@ -212,6 +212,8 @@ export function filterBody(body: any): string {
   if (isJSON) {
     obscureSensitiveData(parsedBody);
     return JSON.stringify(parsedBody);
+  } else if (typeof body === "string" && !body.includes("=")) {
+    return body;
   } else {
     const params = new URLSearchParams(body);
     for (const key of params.keys()) {
@@ -257,6 +259,35 @@ export function tryFilterUrl(url: string) {
   }
 }
 
+const MAX_BODY_CHARS = 200_000;
+/** Keeps the events well under the 64 MB an extension message can carry. */
+const MAX_ALL_BODIES_CHARS = 5_000_000;
+const CUT_NOTE = "... [truncated by Spot]";
+
+/** Call it on masked bodies only: a cut JSON can't be parsed to be masked. */
+export function capBody(body: string, max = MAX_BODY_CHARS): string {
+  if (!body || body.length <= max) return body;
+  return body.slice(0, Math.max(0, max - CUT_NOTE.length)) + CUT_NOTE;
+}
+
+/** The newest requests keep their bodies first: the bug is usually at the end. */
+export function capBodies(requests: SpotNetworkRequest[]): SpotNetworkRequest[] {
+  let left = MAX_ALL_BODIES_CHARS;
+  const take = (body: string) => {
+    const kept = capBody(body, Math.min(left, MAX_BODY_CHARS));
+    left = Math.max(0, left - (kept?.length ?? 0));
+    return kept;
+  };
+  return [...requests]
+    .sort((a, b) => b.time - a.time)
+    .map((r) => ({
+      ...r,
+      responseBody: take(r.responseBody),
+      body: take(r.body),
+    }))
+    .reverse();
+}
+
 /** How far apart the two captures of one request may complete. */
 const MERGE_WINDOW_MS = 2000;
 
@@ -274,9 +305,10 @@ export function mergeRequests(
     else byKey.set(key, [proxyReq]);
   }
 
+  const isIngest = (r: SpotNetworkRequest) => r.url.includes("ingest/v1/web/i");
   const merged: SpotNetworkRequest[] = [];
   for (const original of webTrackedRequests) {
-    if (original.url.includes("ingest/v1/web/i")) continue;
+    if (isIngest(original)) continue;
     const webReq = { ...original };
     const candidates = byKey.get(makeKey(webReq));
     let best = -1;
@@ -290,6 +322,8 @@ export function mergeRequests(
     });
     const found = best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
     if (found) {
+      // webRequest only gives us POST bodies
+      webReq.body ||= found.body;
       if (
         found.responseBody &&
         found.responseBody.length > 0 &&
@@ -307,6 +341,15 @@ export function mergeRequests(
       });
     }
     merged.push(webReq);
+  }
+
+  // Answered by the site's service worker, so webRequest never saw them. One it
+  // did see but that was not paired above is already in the list.
+  const seen = new Set(webTrackedRequests.map(makeKey));
+  for (const r of proxyNetworkRequests) {
+    if (r.url.startsWith("http") && !isIngest(r) && !seen.has(makeKey(r))) {
+      merged.push(r);
+    }
   }
 
   return merged;
