@@ -3456,5 +3456,6 @@
   "Could not load properties": "Не удалось загрузить свойства",
   "Read the docs": "Читать документацию",
   "Your team has no cards yet": "У вашей команды пока нет карточек",
-  "Cards your teammates make show up here.": "Здесь появятся карточки, созданные вашими коллегами."
+  "Cards your teammates make show up here.": "Здесь появятся карточки, созданные вашими коллегами.",
+  "Could not load the call servers. Calls may not connect.": "Не удалось загрузить серверы звонков. Звонки могут не подключаться."
 }

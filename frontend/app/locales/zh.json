@@ -3232,5 +3232,6 @@
   "Could not load properties": "无法加载属性",
   "Read the docs": "阅读文档",
   "Your team has no cards yet": "您的团队还没有卡片",
-  "Cards your teammates make show up here.": "团队成员创建的卡片会显示在这里。"
+  "Cards your teammates make show up here.": "团队成员创建的卡片会显示在这里。",
+  "Could not load the call servers. Calls may not connect.": "无法加载通话服务器。通话可能无法接通。"
 }
