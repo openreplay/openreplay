@@ -168,6 +168,7 @@ export default class Assist {
   private calls: Map<string, RTCPeerConnection> = new Map();
   private canvasPeers: Map<string, RTCPeerConnection> = new Map();
   private canvasNodeCheckers: Map<number, any> = new Map();
+  private canvasCallbacksAttached = false;
   private assistDemandedRestart = false;
   private userStopped = false;
   private pendingStart: (() => void) | null = null;
@@ -246,9 +247,27 @@ export default class Assist {
         false,
       );
     }
-    this.tabBus =
-      "BroadcastChannel" in window ? new BroadcastChannel("or-assist") : null;
-    this.tabBus?.addEventListener("message", this.handleTabStateMessage);
+    if ("BroadcastChannel" in window) {
+      const openTabBus = () => {
+        this.tabBus = new BroadcastChannel("or-assist");
+        this.tabBus.addEventListener("message", this.handleTabStateMessage);
+      };
+      openTabBus();
+      // older trackers don't restart after the back-forward cache, which opens a new socket
+      if (app.checkRequiredVersion("20.0.2")) {
+        window.addEventListener("pagehide", () => {
+          // a message to an open channel evicts the page from the cache
+          this.tabBus?.close();
+          this.tabBus = null;
+          // a cached page's socket would keep this tab's place in the room; its handler would
+          // restart the tracker in the page being left (singleStream)
+          this.socket?.off("disconnect").disconnect();
+        });
+        window.addEventListener("pageshow", (e) => {
+          if (e.persisted) openTabBus();
+        });
+      }
+    }
 
     this.titleNode = document.querySelector("title");
     this.titleObserver = this.titleNode
@@ -1440,16 +1459,20 @@ export default class Assist {
           await peer.setLocalDescription(offer);
 
           // Send offer via signaling server
-          socket.emit("webrtc_canvas_offer", { offer, id: uniqueId });
+          this.socket?.emit("webrtc_canvas_offer", { offer, id: uniqueId });
         }
       }
     };
 
     const isMaskedCanvas = (id: number) =>
       app.sanitizer.isHidden(id) || app.sanitizer.isObscured(id);
-    const captureCanvas = (node: Node) => {
+    // safe: captureStream() throws on a canvas with cross-origin content
+    const captureCanvas = app.safe((node: Node) => {
+      // an agent joining restarts the tracker, which calls this for every canvas again
+      if (!this.socket?.connected || !this.agentsConnected || !this.sessionApproved) return;
       const id = app.nodes.getID(node);
       if (id && hasTag(node, "canvas") && !isMaskedCanvas(id)) {
+        this.stopCanvasStream(id);
         app.debug.log(`Creating stream for canvas ${id}`);
         const canvasHandler = new Canvas(
           node as unknown as HTMLCanvasElement,
@@ -1461,9 +1484,6 @@ export default class Assist {
           app.debug.error,
         );
         this.canvasMap.set(id, canvasHandler);
-        if (this.canvasNodeCheckers.has(id)) {
-          clearInterval(this.canvasNodeCheckers.get(id));
-        }
         const int = setInterval(() => {
           const isPresent = node.ownerDocument.defaultView && node.isConnected;
           if (!isPresent || app.nodes.getID(node) !== id || isMaskedCanvas(id)) {
@@ -1473,8 +1493,10 @@ export default class Assist {
         }, 1000);
         this.canvasNodeCheckers.set(id, int);
       }
-    };
-    if (!app.options.canvas?.disableCanvas) {
+    });
+    // the tracker keeps node callbacks for good, and onStart runs again after every stop
+    if (!app.options.canvas?.disableCanvas && !this.canvasCallbacksAttached) {
+      this.canvasCallbacksAttached = true;
       app.nodes.attachNodeCallback(captureCanvas);
       app.attachResanitizeCallback?.((node, id) => {
         if (!hasTag(node, "canvas")) return;
@@ -1534,16 +1556,16 @@ export default class Assist {
       this.socket.disconnect();
       this.app.debug.log("Socket disconnected");
     }
-    this.canvasMap.clear();
-    this.canvasPeers.clear();
-    this.canvasNodeCheckers.forEach((int) => clearInterval(int));
-    this.canvasNodeCheckers.clear();
     this.iceCandidatesBuffer.clear();
   }
 
   private cleanCanvasConnections() {
     this.canvasPeers.forEach((pc) => pc.close());
     this.canvasPeers.clear();
+    this.canvasMap.forEach((canvas) => canvas.stop());
+    this.canvasMap.clear();
+    this.canvasNodeCheckers.forEach((int) => clearInterval(int));
+    this.canvasNodeCheckers.clear();
     // canvas signalling bypasses emit(); gate it explicitly so nothing is
     // announced to agents before the user approved session viewing
     if (this.sessionApproved) {

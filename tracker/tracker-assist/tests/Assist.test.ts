@@ -17,6 +17,8 @@ const makeApp = () => ({
   attachStartCallback: jest.fn(),
   attachStopCallback: jest.fn(),
   attachCommitCallback: jest.fn(),
+  safe: (fn: any) => fn,
+  checkRequiredVersion: () => true,
   debug: { log: jest.fn(), warn: jest.fn(), error: jest.fn(), },
 })
 
@@ -1165,6 +1167,8 @@ describe('Assist — call consent and masking', () => {
     beforeEach(() => {
       jest.useFakeTimers()
       startAssist()
+      fakeSocket.connected = true
+      assist.agents = { a1: {}, }
       const canvas = document.createElement('canvas')
       ;(canvas as any).captureStream = jest.fn(() => ({ getTracks: () => [], }))
       document.body.appendChild(canvas)
@@ -1185,6 +1189,32 @@ describe('Assist — call consent and masking', () => {
       jest.advanceTimersByTime(1000)
       expect(assist.canvasMap.has(5)).toBe(false)
     })
+  })
+
+  test('canvases are streamed only while an agent watches, one stream each', () => {
+    const track = () => ({ stop: jest.fn(), })
+    const tracks: Array<ReturnType<typeof track>> = []
+    const canvas = document.createElement('canvas')
+    ;(canvas as any).captureStream = jest.fn(() => {
+      const t = track()
+      tracks.push(t)
+      return { getTracks: () => [t,], }
+    })
+    const live = () => tracks.filter((t) => t.stop.mock.calls.length === 0).length
+    const snapshot = () => nodeCallbacks.forEach((cb) => cb(canvas))
+    startAssist()
+    assist.onStart() // a tracker stop and start
+    fakeSocket.connected = true
+    snapshot()
+    expect(live()).toBe(0)
+
+    assist.agents = { a1: {}, }
+    snapshot()
+    snapshot() // another agent joined
+    expect(live()).toBe(1)
+
+    handlers['NO_AGENT']()
+    expect(live()).toBe(0)
   })
 
   test('disableCanvas turns canvas streaming off', () => {

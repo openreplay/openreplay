@@ -1,3 +1,9 @@
+## 11.0.27
+
+- canvases are streamed only while an agent is connected: every canvas was captured at 30 fps from the start, and each agent visit or tracker restart added another capture that never stopped
+- a canvas with cross-origin content no longer keeps the whole recording from starting
+- pages with Assist can use the browser's back-forward cache (needs tracker 20.0.2+); Assist reconnects when the page is restored
+
 ## 11.0.26
 
 - remote control: typing into a masked input or textarea no longer overwrites it with stars. The agent's copy of a masked field shows stars (or nothing for hidden fields and passwords), and that text replaced the real value; the agent's edit is now applied to the real value instead, at the same place. In a hidden field, what the agent types replaces the value
