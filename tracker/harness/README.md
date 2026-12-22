@@ -35,7 +35,7 @@ where the page posts them to the worker.
 | `e2e` | correctness scenarios through the real `Tracker`, replayed by the player; `--wire` also decodes the batches the worker sent to the ingest and checks them against the posted messages (order per stream, batch headers, visual split) |
 | `bytes` | encoded bytes per scenario and per message type |
 | `modules` | inputs, select, checkbox, clicks, element scroll, late fields, same-origin iframe |
-| `leaks` | images, inputs and shadow hosts added and removed; memory after GC |
+| `leaks` | images, inputs, shadow hosts and iframes added and removed; memory after GC |
 | `features` | module checks in a real browser (WebGL capture, `adoptedStyleSheets`) |
 
 `list` prints the scenarios and the impls each tree can run; `clean` removes baseline

@@ -343,6 +343,25 @@ export function deleteEventListener(
   }
 }
 
+/**
+ * Wraps a method other libraries may wrap too. The returned function turns the wrapper off, and
+ * takes it out unless something was put on top of it since.
+ */
+export function patchMethod<T extends object, K extends keyof T>(
+  owner: T,
+  name: K,
+  wrap: (original: T[K], isOn: () => boolean) => T[K],
+): () => void {
+  const original = owner[name]
+  let on = true
+  const wrapper = wrap(original, () => on)
+  owner[name] = wrapper
+  return () => {
+    on = false
+    if (owner[name] === wrapper) owner[name] = original
+  }
+}
+
 class FIFOTaskScheduler {
   taskQueue: any[]
   isRunning: boolean

@@ -33,6 +33,7 @@ import {
   createMutationObserver,
   throttleWithTrailing,
   hasOpenreplayAttribute,
+  patchMethod,
   IN_BROWSER,
 } from '../../utils.js'
 import {
@@ -83,8 +84,6 @@ const isStylesheetLink = (el: Element) => 'rel' in el && (el as HTMLLinkElement)
 type Context = Window & typeof globalThis
 type ContextCallback = (context: Context) => void
 
-const nativeAttachShadow = IN_BROWSER ? Element.prototype.attachShadow : null
-
 export default class NextObserver
   implements
     Pick<
@@ -109,6 +108,7 @@ export default class NextObserver
   /** marks a window global whose context callbacks already ran (a new global after navigation has none) */
   private readonly contextMark = Symbol('openreplay-context')
   private readonly closedShadows = new WeakMap<Element, ShadowRoot>()
+  private unpatchShadow: (() => void) | null = null
   private readonly frameDocs = new WeakMap<Element, Document>()
   private listened: Array<{ ref: { deref(): EventTarget | undefined }; type: string; fn: EventListener }> = []
   private listenedPruneAt = 1024
@@ -213,7 +213,8 @@ export default class NextObserver
   disconnect(): void {
     this.active = false
     this.mo.disconnect()
-    if (nativeAttachShadow) Element.prototype.attachShadow = nativeAttachShadow
+    this.unpatchShadow?.()
+    this.unpatchShadow = null
     for (const l of this.listened) {
       l.ref.deref()?.removeEventListener(l.type, l.fn, true)
     }
@@ -289,8 +290,9 @@ export default class NextObserver
   }
 
   private patchShadow() {
-    if (!nativeAttachShadow) return
-    Element.prototype.attachShadow = this.shadowPatch(nativeAttachShadow)
+    this.unpatchShadow ??= patchMethod(Element.prototype, 'attachShadow', (native, isOn) =>
+      this.shadowPatch(native, isOn),
+    )
   }
 
   /** a same-origin iframe has its own Element.prototype; its patch stays and idles while stopped */
@@ -301,14 +303,14 @@ export default class NextObserver
     }
   }
 
-  private shadowPatch(native: Element['attachShadow']) {
+  private shadowPatch(native: Element['attachShadow'], isOn = () => true) {
     const self = this
     return function (this: Element, init: ShadowRootInit) {
       const sr = native.call(this, init)
       if (init && init.mode === 'closed') self.closedShadows.set(this, sr)
       // re-entrant calls (custom element constructors run by our own cloneNode) are
       // picked up when the host gets placed
-      if (self.active && !self.inBatch) {
+      if (self.active && isOn() && !self.inBatch) {
         self.app.safe(() => {
           const host = self.nodes.live(this)
           if (host === undefined) return
