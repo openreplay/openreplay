@@ -111,6 +111,8 @@ export default class DOMManager extends ListWalker<Message> {
   public readonly time: number;
   private virtualMode = false;
   private hasSlots = false;
+  /** Messages were applied to the virtual tree but not flushed to the DOM yet */
+  private dirty = false;
   private showVModeBadge?: () => void;
   /** Subtree roots removed during the current batch; their descendants get forgotten after it. */
   private removedRoots: VElement[] = [];
@@ -402,6 +404,7 @@ export default class DOMManager extends ListWalker<Message> {
   }
 
   private applyMessage = (msg: Message): Promise<any> | undefined => {
+    this.dirty = true;
     switch (msg.tp) {
       case MType.CreateDocument: {
         const doc = this.screen.document;
@@ -999,8 +1002,11 @@ export default class DOMManager extends ListWalker<Message> {
 
   async moveReady(t: number): Promise<void> {
     this.moveApply(t, this.applyMessage);
-    this.forgetRemovedSubtrees();
-    this.olVRoots.forEach((rt) => rt.applyChanges());
+    if (this.dirty) {
+      this.dirty = false;
+      this.forgetRemovedSubtrees();
+      this.olVRoots.forEach((rt) => rt.applyChanges());
+    }
     // applyChanges() mutates the DOM on a microtask; reconcile dialogs after it (macrotask).
     if (this.dialogModes.size > 0 && !this.dialogFlushScheduled) {
       this.dialogFlushScheduled = true;

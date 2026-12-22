@@ -314,3 +314,37 @@ describe('autocomplete on recorded fields', () => {
     expect(vElem.node.getAttribute('autocomplete')).toBe('new-password');
   });
 });
+
+describe('replay DOM changed outside the recording', () => {
+  it('is left alone on idle frames and restored by the next message', async () => {
+    const at = (time: number, msg: any) => manager.append({ ...msg, time });
+    const el = (id: number, parentID: number, index: number, tag: string) => ({
+      tp: MType.CreateElementNode,
+      id,
+      parentID,
+      index,
+      tag,
+      svg: false,
+    });
+    at(0, { tp: MType.CreateDocument });
+    at(0, el(1, 0, 0, 'HEAD'));
+    at(0, el(2, 0, 1, 'BODY'));
+    at(0, el(3, 2, 0, 'DIV'));
+    ['P', 'UL', 'H1'].forEach((tag, i) => at(0, el(4 + i, 3, i, tag)));
+    at(100, el(7, 3, 1, 'H2'));
+    const editor = () => [...frameDoc.querySelector('div')!.children];
+    const tags = () => editor().map((e) => e.tagName);
+    for (const t of [0, 10, 20]) await manager.moveReady(t);
+    expect(tags()).toEqual(['P', 'UL', 'H1']);
+
+    // an agent with remote control edits a contenteditable
+    editor()[1].remove();
+    editor()[0].after(frameDoc.createElement('BR'));
+    editor()[0].before(editor()[2]);
+    for (const t of [30, 40]) await manager.moveReady(t);
+    expect(tags()).toEqual(['H1', 'P', 'BR']);
+
+    await manager.moveReady(100);
+    expect(tags()).toEqual(['P', 'H2', 'UL', 'H1']);
+  });
+});
