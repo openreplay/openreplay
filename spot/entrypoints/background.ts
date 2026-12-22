@@ -570,6 +570,17 @@ export default defineBackground(() => {
   });
 
   onMessage("popup:start", async ({ data }) => {
+    const pageId = await resolveTabId();
+    // refused at once where extensions can't run: chrome://, the web store
+    const allowed = await browser.scripting
+      .executeScript({
+        target: { tabId: pageId! },
+        func: () => {},
+        injectImmediately: true,
+      })
+      .catch(() => null);
+    if (!allowed) return false;
+
     lastStartReq = {
       area: data.area,
       mic: data.mic,
@@ -601,6 +612,7 @@ export default defineBackground(() => {
       await resetRecState();
       notifyPopup("popup:stopped");
     }
+    return mounted;
   });
 
   onMessage("ort:countend", async ({ data, sender }) => {

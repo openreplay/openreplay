@@ -59,7 +59,7 @@ export interface ProtocolMap {
     mic: boolean;
     audioId: string;
     permissions: boolean;
-  }): void;
+  }): boolean;
   "popup:stop"(data: { mic: boolean; audioId: string }): void;
   "popup:check-status"(): void;
   "popup:get-audio-perm"(): void;
