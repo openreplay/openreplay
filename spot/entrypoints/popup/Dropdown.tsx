@@ -17,7 +17,9 @@ function Dropdown(props: {
 
   return (
     <div class="relative">
-      <div
+      <button
+        type="button"
+        aria-expanded={isOpen()}
         class="max-w-64 block leading-tight cursor-pointer whitespace-nowrap overflow-hidden font-normal"
         onClick={toggleDropdown}
       >
@@ -27,7 +29,7 @@ function Dropdown(props: {
         >
           {props.options.find((option) => option.id === props.selected)?.label}
         </Show>
-      </div>
+      </button>
       <Show when={isOpen()}>
         <div
           style="width:260px;max-height:120px;overflow:scroll;"
@@ -35,12 +37,13 @@ function Dropdown(props: {
         >
           <For each={props.options}>
             {(option) => (
-              <div
-                class="px-4 py-2 hover:bg-gray-100 cursor-pointer"
+              <button
+                type="button"
+                class="block w-full text-start px-4 py-2 hover:bg-gray-100 cursor-pointer"
                 onClick={() => selectOption(option)}
               >
                 {option.label}
-              </div>
+              </button>
             )}
           </For>
         </div>

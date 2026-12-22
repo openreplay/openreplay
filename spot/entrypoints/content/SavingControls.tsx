@@ -95,6 +95,7 @@ function SavingControls({
       e.key !== ' ' ||
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLTextAreaElement ||
+      e.composedPath()[0] instanceof HTMLButtonElement ||
       isTyping()
     ) {
       return;
@@ -205,6 +206,10 @@ function SavingControls({
     void onClose(false);
   };
 
+  const onDiscard = () => {
+    if (window.confirm('Discard this recording?')) onCancel();
+  };
+
   const pause = () => {
     videoRef.pause();
     setPlaying(false);
@@ -310,10 +315,9 @@ function SavingControls({
 
   createEffect(() => {
     if (dialogRef) {
-      // the X button and Esc close the dialog natively: that is a cancel
-      dialogRef.addEventListener('close', onCancel);
-      // Esc must not throw the recording away
+      // Esc must not throw the recording away; a second Esc skips `cancel`
       dialogRef.addEventListener('cancel', (e) => e.preventDefault());
+      dialogRef.addEventListener('close', () => dialogRef.showModal());
       dialogRef.showModal();
     }
   });
@@ -334,6 +338,7 @@ function SavingControls({
     <dialog
       ref={(el) => (dialogRef = el)}
       id="editRecording"
+      aria-label="New Spot"
       class="modal save-controls"
     >
       <div class="modal-box bg-slate-50 p-0 max-w-[82%]">
@@ -388,29 +393,16 @@ function SavingControls({
                 <div class={'relative w-full h-4'} />
               ) : null}
               <div class={'flex items-center gap-2'}>
-                <div
+                <button
+                  type="button"
+                  aria-label={playing() ? 'Pause' : 'Play'}
                   class={`${playing() ? '' : 'bg-indigo-100'} cursor-pointer btn btn-ghost btn-circle btn-sm hover:bg-indigo-lightest border border-slate-100`}
+                  onClick={() => (playing() ? pause() : resume())}
                 >
-                  {playing() ? (
-                    <div
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        pause();
-                      }}
-                      class={'pause-icon w-5'}
-                    />
-                  ) : (
-                    <div
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        resume();
-                      }}
-                      class={'play-icon ml-0.5 w-5'}
-                    />
-                  )}
-                </div>
+                  <div
+                    class={playing() ? 'pause-icon w-5' : 'play-icon ml-0.5 w-5'}
+                  />
+                </button>
 
                 <div class="flex flex-1 items-center gap-4">
                   <div class="w-11 text-sm font-medium">
@@ -464,6 +456,7 @@ function SavingControls({
                     </div>
                     <input
                       type="range"
+                      aria-label="Position in the video"
                       min="0"
                       step={0.01}
                       max={duration() - 0.1}
@@ -495,11 +488,14 @@ function SavingControls({
               <div>
                 <div class="flex justify-between items-center">
                   <h4 class="text-lg font-medium mb-4">New Spot</h4>
-                  <form method="dialog">
-                    <button class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3.5">
-                      ✕
-                    </button>
-                  </form>
+                  <button
+                    type="button"
+                    aria-label="Discard recording"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3.5"
+                    onClick={onDiscard}
+                  >
+                    ✕
+                  </button>
                 </div>
                 <div class="mb-4">
                   <label class={'text-base font-medium mb-2'}>Title</label>
@@ -537,25 +533,24 @@ function SavingControls({
 
               <div class={'flex flex-col gap-3 justify-end mt-4'}>
                 <div class="flex items-center gap-3">
-                  <div
+                  <button
+                    type="button"
+                    disabled={!name().length}
                     onClick={onSave}
-                    class={
-                      name().length
-                        ? 'btn btn-primary btn-sm text-white text-base'
-                        : 'btn-disabled btn btn-sm text-white text-base'
-                    }
+                    class="btn btn-primary btn-sm text-white text-base"
                   >
                     Save Spot
-                  </div>
+                  </button>
 
-                  <div
+                  <button
+                    type="button"
                     onClick={onCancel}
                     class={
                       'btn btn-outline btn-primary btn-sm text-base hover:bg-white'
                     }
                   >
                     Cancel
-                  </div>
+                  </button>
                 </div>
 
                 {saveError() ? (
