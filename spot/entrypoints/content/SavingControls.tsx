@@ -7,6 +7,9 @@ import type { SaveResult } from '~/utils/messaging';
 import './style.css';
 import './dragControls.css';
 
+/** The API refuses requests over 128 KB; the rest is for the title and comment. */
+const MAX_THUMBNAIL_CHARS = 120_000;
+
 interface ISavingControls {
   onClose: (
     save: boolean,
@@ -30,7 +33,9 @@ function SavingControls({
 }: ISavingControls) {
   let nameInputRef: HTMLInputElement;
   let descriptionInputRef: HTMLTextAreaElement;
-  const [name, setName] = createSignal(`Issues in — ${document.title}`);
+  const [name, setName] = createSignal(
+    `Issues in — ${document.title}`.slice(0, 64),
+  );
   const [description, setDescription] = createSignal('');
   const [currentTime, setCurrentTime] = createSignal(0);
   const [duration, setDuration] = createSignal(0);
@@ -220,14 +225,22 @@ function SavingControls({
     if (!context) return '';
     let thumbnailRes = '';
     const aspectRatio = videoRef.videoWidth / videoRef.videoHeight;
-    const width = 1080;
-    const height = width / aspectRatio;
-    canvas.width = width;
-    canvas.height = height;
 
     videoRef.currentTime = duration() ? duration() : 3;
-    context.drawImage(videoRef, 0, 0, canvas.width, canvas.height);
-    thumbnailRes = canvas.toDataURL('image/jpeg', 0.7);
+    for (const [width, quality] of [
+      [1080, 0.7],
+      [1080, 0.5],
+      [1080, 0.3],
+      [720, 0.4],
+      [480, 0.4],
+      [320, 0.4],
+    ]) {
+      canvas.width = width;
+      canvas.height = width / aspectRatio;
+      context.drawImage(videoRef, 0, 0, canvas.width, canvas.height);
+      thumbnailRes = canvas.toDataURL('image/jpeg', quality);
+      if (thumbnailRes.length <= MAX_THUMBNAIL_CHARS) break;
+    }
 
     return new Promise((res) => {
       const interval = setInterval(() => {
