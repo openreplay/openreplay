@@ -413,6 +413,44 @@ describe('MobFileParser, files mixing v1 and v2 batches', () => {
   });
 });
 
+describe('MobFileParser, half-written v2 batches', () => {
+  const T0 = 1_700_000_000_000;
+  const batch = (t: number, ids: number[]) => [
+    ...[81, 2, ...uint(1), ...uint(0), ...uint((T0 + t) * 2)],
+    ...str('https://example.com/'),
+    ...timestamp(T0 + t),
+    ...tabData('A'),
+    ...ids.flatMap(removeNode),
+  ];
+  const read = (...files: Uint8Array[]) => {
+    const p = new MobFileParser(T0, { trackerVersion: '19.0.7' });
+    const ids = files
+      .flatMap((f) => p.parse(f))
+      .filter((m) => m.tp === MType.RemoveNode)
+      .map((m) => (m as any).id);
+    return { ids, readError: p.readError };
+  };
+
+  test('a cut batch is dropped and flagged, reading goes on at the next one', () => {
+    const cut = batch(10, [1, 2, 3]);
+    for (let at = cut.length - 1; at > cut.length - removeNode(3).length; at--) {
+      expect(
+        read(bytes(V2_HEADER, batch(5, [9]), cut.slice(0, at), cut, batch(20, [4]))),
+      ).toEqual({ ids: [9, 1, 2, 3, 4], readError: true });
+    }
+  });
+
+  test('a batch split between chunks is not taken for a cut one', () => {
+    const file = bytes(V2_HEADER, batch(5, [9]), batch(10, [1, 2, 3]), batch(20, [4]));
+    for (let at = V2_HEADER.length; at < file.length; at++) {
+      expect(read(file.subarray(0, at), file.subarray(at))).toEqual({
+        ids: [9, 1, 2, 3, 4],
+        readError: false,
+      });
+    }
+  });
+});
+
 describe('JSONRawMessageReader', () => {
   test('reads across appends without losing unread messages', () => {
     const r = new JSONRawMessageReader();

@@ -39,9 +39,9 @@ export default class MobFileParser {
     private readonly options: MobFileParserOptions = {},
   ) {}
 
-  /** The v1 stream hit an unreadable message; nothing after it can be parsed. */
+  /** Part of the stream was unreadable: the rest of a v1 file, or a cut v2 batch. */
   get readError(): boolean {
-    return !!this.mfileReader?.error;
+    return !!this.mfileReader?.error || !!this.trackerReader?.cutBatch;
   }
 
   feed(rawBytes: Uint8Array): PlayerMsg[] {
