@@ -2356,6 +2356,8 @@
   "You're viewing the original recording. Processed Spot will be available here shortly.": "You're viewing the original recording. Processed Spot will be available here shortly.",
   "Your processed Spot is ready!": "Your processed Spot is ready!",
   "Loading the recording…": "Chargement de l'enregistrement…",
+  "The video isn't here yet. It may still be uploading.": "La vidéo n'est pas encore disponible. Elle est peut-être en cours d'envoi.",
+  "The video couldn't be loaded. Its upload may not have finished.": "Impossible de charger la vidéo. Son envoi n'est peut-être pas terminé.",
   "Get the extension": "Obtenir l'extension",
   "Play {{title}}": "Lire {{title}}",
   "Select {{title}}": "Sélectionner {{title}}",

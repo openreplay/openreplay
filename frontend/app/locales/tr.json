@@ -1487,6 +1487,8 @@
   "Assist (Live)": "Assist (Canlı)",
   "Assist (Call)": "Assist (Arama)",
   "Change Spot Visibility": "Nokta görünürlüğünü değiştir",
+  "The video isn't here yet. It may still be uploading.": "Video henüz hazır değil. Hâlâ yükleniyor olabilir.",
+  "The video couldn't be loaded. Its upload may not have finished.": "Video yüklenemedi. Yükleme tamamlanmamış olabilir.",
   "Clear Drilldown": "Detaylandırmayı temizle",
   "Select Series": "Seri seç",
   "Integrate Github": "GitHub'ı entegre et",

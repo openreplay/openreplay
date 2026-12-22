@@ -26,6 +26,11 @@ const isMpdFormat = (base64Str: string): boolean => {
   }
 };
 
+// polls slow down after the first minute and end with the signed video URL,
+// which lasts 15 minutes
+const MAX_POLLS = 40;
+const pollDelay = (attempt: number) => (attempt < 12 ? 5000 : 30000);
+
 enum ProcessingState {
   Unchecked,
   Processing,
@@ -51,6 +56,7 @@ function SpotVideoContainer({
     ProcessingState.Unchecked,
   );
   const [isLoaded, setLoaded] = React.useState(false);
+  const [missing, setMissing] = React.useState<'waiting' | 'gone' | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const dashRef = React.useRef<MediaPlayerClass | null>(null);
   const blobUrlRef = React.useRef<string | null>(null);
@@ -60,17 +66,35 @@ function SpotVideoContainer({
     const video = videoRef.current;
     if (!video) return;
 
-    let checkInterval: ReturnType<typeof setInterval> | undefined;
-    let checkTimeout: ReturnType<typeof setTimeout> | undefined;
-    let checkAmount = 0;
+    let readyTimeout: ReturnType<typeof setTimeout> | undefined;
+    let videoTimeout: ReturnType<typeof setTimeout> | undefined;
+    let videoAttempts = 0;
     // async steps below must not start a player or a poll after unmount
     let cancelled = false;
 
-    const onLoadedData = () => setLoaded(true);
+    const playOriginal = () => {
+      video.src = videoURL;
+    };
+    // the link is shared before the upload is over, so the file may still come
+    const onError = () => {
+      if (dashRef.current) return;
+      if (videoAttempts >= MAX_POLLS) {
+        setMissing('gone');
+        return;
+      }
+      setMissing('waiting');
+      videoTimeout = setTimeout(playOriginal, pollDelay(videoAttempts));
+      videoAttempts += 1;
+    };
+    const onLoadedData = () => {
+      setLoaded(true);
+      video.removeEventListener('error', onError);
+    };
     const onEnded = () => spotPlayerStore.onComplete();
 
     video.addEventListener('loadeddata', onLoadedData);
     video.addEventListener('ended', onEnded);
+    video.addEventListener('error', onError);
 
     // dashjs (~236KB gz) only for MPD streams
     const initDash = async (url: string) => {
@@ -94,28 +118,21 @@ function SpotVideoContainer({
         initDash(url).catch((e) => {
           // the player chunk failed to load: the original WebM still plays
           console.error('Failed to load the MPD player', e);
-          if (!cancelled) video.src = videoURL;
+          if (!cancelled) playOriginal();
         });
-      } else if (streamFile) {
-        // Old HLS format - fall back to original videoURL (WebM)
-        video.src = videoURL;
       } else {
-        const pollVideo = () => {
-          fetch(videoURL).then((r) => {
-            if (cancelled) return;
-            if (r.ok && r.status === 200) {
-              video.src = videoURL;
-            } else {
-              if (checkAmount >= 60) {
-                return;
-              }
-              checkTimeout = setTimeout(pollVideo, 1000);
-              checkAmount += 1;
-            }
-          });
-        };
-        pollVideo();
+        // not processed yet, or the old HLS format: the original WebM
+        playOriginal();
       }
+    };
+
+    const pollReady = (attempt: number) => {
+      readyTimeout = setTimeout(async () => {
+        const isReady = await checkReady();
+        if (cancelled) return;
+        if (isReady) setProcessingState(ProcessingState.Ready);
+        else if (attempt < MAX_POLLS) pollReady(attempt + 1);
+      }, pollDelay(attempt));
     };
 
     checkReady().then((isReady) => {
@@ -123,20 +140,7 @@ function SpotVideoContainer({
       if (!isReady) {
         setProcessingState(ProcessingState.Processing);
         setPrevIsProcessing(true);
-        let attempts = 0;
-        checkInterval = setInterval(() => {
-          attempts += 1;
-          if (attempts >= 12) {
-            clearInterval(checkInterval);
-            return;
-          }
-          checkReady().then((r) => {
-            if (r && !cancelled) {
-              setProcessingState(ProcessingState.Ready);
-              clearInterval(checkInterval);
-            }
-          });
-        }, 5000);
+        pollReady(0);
       } else {
         setProcessingState(ProcessingState.Ready);
       }
@@ -147,9 +151,10 @@ function SpotVideoContainer({
       cancelled = true;
       video.removeEventListener('loadeddata', onLoadedData);
       video.removeEventListener('ended', onEnded);
+      video.removeEventListener('error', onError);
       dashRef.current?.destroy();
-      clearInterval(checkInterval);
-      clearTimeout(checkTimeout);
+      clearTimeout(readyTimeout);
+      clearTimeout(videoTimeout);
       if (blobUrlRef.current) {
         URL.revokeObjectURL(blobUrlRef.current);
       }
@@ -226,12 +231,14 @@ function SpotVideoContainer({
   return (
     <>
       {processingState === ProcessingState.Processing ? (
-        <div className="m-spotp__notice" role="status">
-          <Info size={13} aria-hidden="true" />
-          {t(
-            "You're viewing the original recording. Processed Spot will be available here shortly.",
-          )}
-        </div>
+        isLoaded ? (
+          <div className="m-spotp__notice" role="status">
+            <Info size={13} aria-hidden="true" />
+            {t(
+              "You're viewing the original recording. Processed Spot will be available here shortly.",
+            )}
+          </div>
+        ) : null
       ) : prevIsProcessing ? (
         <div className="m-spotp__notice is-ready" role="status">
           <CheckCircle2 size={13} aria-hidden="true" />
@@ -244,9 +251,29 @@ function SpotVideoContainer({
       ) : null}
 
       {!isLoaded && (
-        <div className="m-spotp__loading">
-          <Loader2 size={20} className="animate-spin" aria-hidden="true" />
-          {t('Loading the recording…')}
+        // above the overlay that takes the clicks meant for the video
+        <div
+          className="m-spotp__loading relative z-20 bg-surface-canvas p-8 text-center"
+          role="status"
+        >
+          {missing === 'gone' ? (
+            <>
+              <Info size={20} aria-hidden="true" />
+              {t(
+                "The video couldn't be loaded. Its upload may not have finished.",
+              )}
+              <Button onClick={() => window.location.reload()}>
+                {t('Reload')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+              {missing === 'waiting'
+                ? t("The video isn't here yet. It may still be uploading.")
+                : t('Loading the recording…')}
+            </>
+          )}
         </div>
       )}
       <video
