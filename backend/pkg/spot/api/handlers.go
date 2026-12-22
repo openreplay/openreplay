@@ -104,6 +104,10 @@ func (e *handlersImpl) createSpot(w http.ResponseWriter, r *http.Request) {
 	previewName := fmt.Sprintf("%d/preview.jpeg", newSpot.ID)
 	if err = e.objStorage.Upload(bytes.NewReader(previewImage), previewName, "image/jpeg", objectstorage.NoContentEncoding, objectstorage.NoCompression); err != nil {
 		e.log.Error(r.Context(), "can't upload preview image: %s", err)
+		// the extension retries a failed save: don't leave an empty spot per attempt
+		if delErr := e.spots.Delete(currUser, []uint64{newSpot.ID}); delErr != nil {
+			e.log.Error(r.Context(), "can't delete spot after a failed preview upload: %s", delErr)
+		}
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, errors.New("can't upload preview image"), startTime, r.URL.Path, bodySize)
 		return
 	}
