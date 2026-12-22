@@ -1,5 +1,7 @@
 import { cityAfterCode } from '@/lib/geo';
-import { GeoCredit, GeoPlace } from '@/ui/data/GeoCredit';
+import { CopyButton } from '@/ui/actions/CopyButton';
+import { ExternalLink } from '@/ui/actions/ExternalLink';
+import { GeoCredit, GeoPlace, focusPanelOnOpen } from '@/ui/data/GeoCredit';
 import { RelativeTime } from '@/ui/data/RelativeTime';
 import { SessionAvatar } from '@/ui/data/SessionAvatar';
 import { seedFor } from '@/ui/data/avatar';
@@ -27,6 +29,30 @@ import { MetaChips } from 'Shared/SessionsTable/MetaChips';
 const UserSessionsDrawer = React.lazy(
   () => import('Shared/UserSessionsDrawer'),
 );
+
+// the recorded page sets these values, so only web links become clickable
+const WEB_URL = /^https?:\/\/\S+$/i;
+
+function MetaValue({ name, value }: { name: string; value: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="m-rs__metaval">
+      {WEB_URL.test(value) ? (
+        <ExternalLink className="m-rs__metalink" href={value}>
+          {value}
+        </ExternalLink>
+      ) : (
+        <span>{value}</span>
+      )}
+      <CopyButton
+        variant="ghost"
+        size="xs"
+        text={value}
+        label={t('Copy {{name}}', { name })}
+      />
+    </span>
+  );
+}
 
 function ReplayLead({ width, height }: { width?: number; height?: number }) {
   const { t } = useTranslation();
@@ -127,6 +153,10 @@ function ReplayLead({ width, height }: { width?: number; height?: number }) {
       `${formatTimeOrDate(startedAt, timezone, true)} ${timezone?.label ?? ''}`,
     ],
     ...(revId ? ([[t('Rev ID'), revId]] as [string, string][]) : []),
+    ...Object.entries(shownMeta).map(([k, v]): [string, React.ReactNode] => [
+      k,
+      v && <MetaValue name={k} value={v} />,
+    ]),
   ];
 
   const liveWords = active === false ? t('Live, inactive') : t('Live, active');
@@ -295,7 +325,11 @@ function ReplayLead({ width, height }: { width?: number; height?: number }) {
             <span className="m-rs__name m-truncate">{userDisplayName}</span>
           )}
           {Object.keys(shownMeta).length > 0 && (
-            <MetaChips metadata={shownMeta} max={2} />
+            <MetaChips
+              metadata={shownMeta}
+              max={2}
+              onMore={() => setDetails(true)}
+            />
           )}
         </span>
         <span className="m-rs__meta m-truncate">
@@ -313,12 +347,13 @@ function ReplayLead({ width, height }: { width?: number; height?: number }) {
             open={details}
             onOpenChange={setDetails}
             placement="bottomLeft"
+            onOpenAutoFocus={focusPanelOnOpen}
             content={
               <dl className="m-rs__details">
                 {rows
                   .filter(([, v]) => v)
-                  .map(([k, v]) => (
-                    <React.Fragment key={k}>
+                  .map(([k, v], i) => (
+                    <React.Fragment key={i}>
                       <dt>{k}</dt>
                       <dd>{v}</dd>
                     </React.Fragment>

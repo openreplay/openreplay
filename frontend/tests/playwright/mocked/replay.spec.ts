@@ -5,17 +5,24 @@ import { MOBS_HOST, PROJECT_ID, login, mockApi } from './mockApi';
 
 const recording = recordedSession.data;
 
-async function openReplay(page: any, baseURL: string) {
+async function openReplay(
+  page: any,
+  baseURL: string,
+  metadata: Record<string, string> = {},
+) {
   const api = await mockApi(page, baseURL);
   api.on('GET', new RegExp(`/sessions/${recording.sessionId}/replay$`), () => ({
     data: {
       ...recording,
+      metadata,
       domURL: [`${MOBS_HOST}/dom1.mobs`, `${MOBS_HOST}/dom2.mobe`],
       mobsUrl: [],
       devtoolsURL: [],
     },
   }));
-  api.on('GET', /\/\d+\/metadata$/, () => ({ data: [] }));
+  api.on('GET', /\/\d+\/metadata$/, () => ({
+    data: Object.keys(metadata).map((key, i) => ({ key, index: i + 1 })),
+  }));
   api.on('GET', /\/integrations$/, () => ({ data: [] }));
   api.on('POST', /\/sessions\/search\/ids$/, () => ({ data: [] }));
   api.on('GET', /\/sessions\/\d+\/events$/, () => ({
@@ -75,6 +82,38 @@ test.describe('replay', () => {
     expect(layout.playerWidth).toBe(layout.availableWidth);
     expect(layout.clipped).toBe(true);
     expect(layout.overflow).toBe('ellipsis');
+  });
+
+  test('the details panel links and copies full metadata values', async ({
+    page,
+    baseURL,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const adminUrl = `https://admin.example.com/users/${'4'.repeat(60)}/edit`;
+    await openReplay(page, baseURL!, {
+      plan: 'enterprise',
+      region: 'eu-west',
+      adminUrl,
+      script: 'javascript:alert(1)',
+    });
+    await page
+      .getByRole('button', { name: 'More details' })
+      .click({ timeout: 60_000 });
+
+    const link = page.getByRole('link', { name: adminUrl });
+    await expect(link).toHaveAttribute('href', adminUrl);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Copy adminUrl' }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(adminUrl);
+    await page.getByRole('button', { name: 'Copy script' }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe('javascript:alert(1)');
   });
 
   test('Space toggles playback exactly once', async ({ page, baseURL }) => {

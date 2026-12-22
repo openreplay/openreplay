@@ -222,6 +222,7 @@
 .m-rs__details {
   display: grid;
   grid-template-columns: auto 1fr;
+  align-items: baseline;
   gap: var(--m-space-2) var(--m-space-5);
   margin: 0;
   padding: var(--m-space-4) var(--m-space-5);
@@ -233,6 +234,21 @@
 .m-rs__details dd {
   margin: 0;
   color: var(--m-content-primary);
+}
+.m-rs__metaval {
+  display: flex;
+  align-items: center;
+  gap: var(--m-space-4);
+  max-width: 28rem;
+  overflow-wrap: anywhere;
+}
+.m-rs__metalink {
+  position: relative;
+  /* above the copy button's hit area, which reaches past its box */
+  z-index: 1;
+  color: var(--m-content-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* phone: a one-line header (back, who, the verbs, the panel toggle), and the
