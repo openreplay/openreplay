@@ -697,6 +697,7 @@ onMessage('offscr:start-recording', async ({ data: message }) => {
 onMessage('offscr:check-status', () => ({
   status: recorder.isRecording,
   time: recorder.duration,
+  hasVideo: recorder.recorded && recorder.videoBlob?.size > 0,
 }));
 
 onMessage('offscr:stop-discard', () => {

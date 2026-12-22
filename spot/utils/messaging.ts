@@ -154,7 +154,7 @@ export interface ProtocolMap {
     token: string;
     ctx: UploadContext;
   }): boolean;
-  "offscr:check-status"(): { status: boolean; time: number };
+  "offscr:check-status"(): { status: boolean; time: number; hasVideo: boolean };
   "offscr:stop-discard"(): void;
   "offscr:pause-recording"(): void;
   "offscr:resume-recording"(): void;

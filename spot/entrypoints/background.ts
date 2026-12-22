@@ -905,6 +905,13 @@ export default defineBackground(() => {
     if (!(await refreshToken())) {
       return { ok: false, error: "Log in to OpenReplay, then save again" };
     }
+    // checked first: every retry past this point would create one more Spot
+    const { hasVideo } = await sendMessage("offscr:check-status").catch(() => ({
+      hasVideo: false,
+    }));
+    if (!hasVideo) {
+      return { ok: false, error: "The recorded video is no longer available" };
+    }
 
     const crop = meta.crop ?? null;
     const onVideo = <T extends { time: number }>(events: T[]): T[] =>
