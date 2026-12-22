@@ -29,7 +29,6 @@ async def start_sso(request: Request, iFrame: bool = False):
 
 async def __process_assertion(request: Request, tenant_key=None) -> Response | dict:
     req = await SAML2_helper.prepare_request(request=request)
-    session = req["cookie"]["session"]
     auth = SAML2_helper.init_saml_auth(req)
 
     post_data = req.get("post_data")
@@ -55,15 +54,15 @@ async def __process_assertion(request: Request, tenant_key=None) -> Response | d
             relay_state = {}
         redirect_to_link2 = relay_state.get("iFrame")
 
-    request_id = None
-    if 'AuthNRequestID' in session:
-        request_id = session['AuthNRequestID']
-
-    auth.process_response(request_id=request_id)
+    # no request id to compare with: the AuthnRequest id is not kept, and IdP-initiated logins have none
+    auth.process_response()
     errors = auth.get_errors()
     if len(errors) == 0:
-        if 'AuthNRequestID' in session:
-            del session['AuthNRequestID']
+        # a valid response signs in once: without this, whoever captures it can replay it until it expires
+        if not SAML2_helper.remember_assertion(assertion_id=auth.get_last_assertion_id(),
+                                               not_on_or_after=auth.get_last_assertion_not_on_or_after()):
+            logger.warning("SAML2 assertion without id or already used, rejected")
+            return {"errors": ["SAML assertion already used, please sign in again"]}
         user_data = auth.get_attributes()
     else:
         error_reason = auth.get_last_error_reason()
@@ -206,16 +205,22 @@ async def process_sso_assertion_tk(tenantKey: str, request: Request):
 @public_app.get('/sls/', tags=["saml2"])
 async def process_sls_assertion(request: Request):
     req = await SAML2_helper.prepare_request(request=request)
-    session = req["cookie"]["session"]
+    get_data = req["get_data"]
+    # A LogoutRequest ends the sessions of the user it names, so it must come from the IdP:
+    # the library only verifies a signature that is present, it does not require one.
+    if "SAMLRequest" in get_data and "Signature" not in get_data:
+        logger.warning("Unsigned SLS-Request rejected")
+        return RedirectResponse(url=config("SITE_URL"))
     auth = SAML2_helper.init_saml_auth(req)
-    request_id = None
-    if 'LogoutRequestID' in session:
-        request_id = session['LogoutRequestID']
-
-    def dscb():
-        session.clear()
-
-    url = auth.process_slo(request_id=request_id, delete_session_cb=dscb)
+    # Without an IdP SLO URL, the library redirects to RelayState, a value chosen by the caller,
+    # and fails when there is none: the URL it returns is only used when it is the IdP's.
+    has_idp_slo_url = auth.get_slo_response_url() is not None
+    try:
+        url = auth.process_slo()
+    except AssertionError:
+        if has_idp_slo_url:
+            raise
+        url = None
 
     errors = auth.get_errors()
     if len(errors) == 0:
@@ -224,7 +229,10 @@ async def process_sls_assertion(request: Request):
             user_email = logout_request.get_nameid(auth.get_last_request_xml())
             to_logout = users.get_by_email_only(user_email)
 
-            if to_logout is not None:
+            if to_logout is not None and to_logout["origin"] is None:
+                # the IdP has no say over an account that does not sign in through it
+                logger.warning("SLS-Request By IdP for a non-SSO user, ignored")
+            elif to_logout is not None:
                 to_logout = to_logout['userId']
                 users.refresh_jwt_iat_jti(to_logout)
             else:
@@ -232,7 +240,7 @@ async def process_sls_assertion(request: Request):
         else:
             logger.info("Preprocessed SLS-Request by SP")
 
-        if url is not None:
+        if url is not None and has_idp_slo_url:
             return RedirectResponse(url=url)
 
     return RedirectResponse(url=config("SITE_URL"))

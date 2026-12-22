@@ -139,11 +139,24 @@ def create_resource(tenant_id: int, resource: Resource) -> dict:
 def update_resource(tenant_id: int, resource: Resource) -> dict | None:
     role_name = helpers.group_name_to_role_name(resource.display_name)
     admin_privilege = is_admin_priviledge(role_name)
+    user_ids = [int(x.value) for x in (resource.members or [])]
+    # the received members are the whole group: whoever is not in it anymore loses the role
+    current = get_resource(resource.id, tenant_id)
+    if current is not None:
+        removed = [int(m["value"]) for m in current["members"] if int(m["value"]) not in user_ids]
+        # an empty list would not restrict the update to these users, but apply it to the whole group
+        if len(removed) > 0:
+            args = {"tenant_id": tenant_id, "user_ids": removed,
+                    "new_role_id": None, "initial_role_id": resource.id}
+            if admin_privilege:
+                _set_users_admin_privilege(**args)
+            else:
+                _set_users_role(**args)
     item = _update_resource_sql(
         resource_id=resource.id,
         tenant_id=tenant_id,
         name=role_name,
-        user_ids=[int(x.value) for x in resource.members],
+        user_ids=user_ids,
         deleted_at=None,
         admin_privilege=admin_privilege,
     )

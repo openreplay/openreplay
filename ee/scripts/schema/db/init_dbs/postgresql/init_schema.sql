@@ -119,6 +119,15 @@ CREATE TABLE public.scim_auth_codes
     used_for_jwt bool                                        DEFAULT NULL
 );
 
+-- SAML assertions that were already used to sign in, kept until they expire, to refuse a replay
+CREATE TABLE public.saml_assertions
+(
+    assertion_id text                        NOT NULL PRIMARY KEY,
+    expires_at   timestamp without time zone NOT NULL,
+    created_at   timestamp without time zone NOT NULL DEFAULT (now() at time zone 'utc')
+);
+CREATE INDEX saml_assertions_expires_at_idx ON public.saml_assertions (expires_at);
+
 
 CREATE TABLE public.roles
 (
