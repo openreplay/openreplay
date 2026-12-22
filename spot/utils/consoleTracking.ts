@@ -95,8 +95,10 @@ const consoleMethods = ["log", "info", "warn", "error", "debug", "assert"];
 
 export const patchConsole = (console, ctx) => {
   let n = 0;
+  let errors = 0;
   const int = setInterval(() => {
     n = 0;
+    errors = 0;
   }, 1000);
   let active = true;
 
@@ -108,18 +110,31 @@ export const patchConsole = (console, ctx) => {
     window.postMessage({ type: pageMessages.injected.bumpLogs, logs }, "*");
   };
 
+  // errors have their own allowance: chatty logging must not push them out
+  const track = (level, args) => {
+    if (level === "error" ? ++errors > 50 : ++n > 10) return;
+    try {
+      sendConsoleLog(level, args);
+    } catch (e) {
+      // never let capture break the page's own logging
+    }
+  };
+
+  const onError = (e) => {
+    // browsers report this one to listeners but not to the console
+    if (e.message?.startsWith("ResizeObserver loop")) return;
+    track("error", ["Uncaught", e.error ?? e.message]);
+  };
+  const onRejection = (e) =>
+    track("error", ["Uncaught (in promise)", e.reason]);
+  ctx.addEventListener("error", onError);
+  ctx.addEventListener("unhandledrejection", onRejection);
+
   const handler = (level) => ({
     apply: function (target, thisArg, argumentsList) {
       Reflect.apply(target, ctx, argumentsList);
       // a reference to the wrapper taken during the recording keeps working after it
-      if (!active) return;
-      n = n + 1;
-      if (n > 10) return;
-      try {
-        sendConsoleLog(level, [...argumentsList]);
-      } catch (e) {
-        // never let capture break the page's own logging
-      }
+      if (active) track(level, [...argumentsList]);
     },
   });
 
@@ -135,6 +150,8 @@ export const patchConsole = (console, ctx) => {
   return () => {
     active = false;
     clearInterval(int);
+    ctx.removeEventListener("error", onError);
+    ctx.removeEventListener("unhandledrejection", onRejection);
     for (const method in patched) {
       // leave it alone if something else wrapped console after us
       if (console[method] === patched[method].proxy) {
