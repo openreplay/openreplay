@@ -194,6 +194,38 @@ describe('stop() is final for pending starts and restarts', () => {
     })
   })
 
+  describe('a refused start', () => {
+    const refused = { status: 403, text: async () => 'capture rate miss' }
+
+    test.each([
+      ['start()', async () => {}],
+      ['coldStart() and start()', () => app.coldStart()],
+    ])('%s: nothing is kept or tried again, start() can be called again', async (_, before) => {
+      fetchMock.mockImplementation(async () => refused)
+      await before()
+      const pending = app.start()
+      await jest.advanceTimersByTimeAsync(100)
+      expect((await pending).success).toBe(false)
+      app.send([27, 'late', '{}'])
+      await jest.advanceTimersByTimeAsync(5 * 60_000)
+
+      expect(app.activityState).toBe(NOT_ACTIVE)
+      expect([...app.messages, ...app.bufferedMessages1, ...app.bufferedMessages2]).toEqual([])
+      expect(startRequests()).toHaveLength(1)
+      expect(workerMsgs.at(-1)).toBe('stop')
+
+      fetchMock.mockImplementation(async () => okResponse())
+      await startActive()
+    })
+
+    test('a refused conditional start does not begin to buffer', async () => {
+      fetchMock.mockImplementation(async () => refused)
+      await app.coldStart({}, true)
+      expect(app.activityState).toBe(NOT_ACTIVE)
+      expect(app.observer.observe).not.toHaveBeenCalled()
+    })
+  })
+
   describe('worker restart (a_stop -> a_start)', () => {
     test('stop() between a_stop and a_start prevents the restart', async () => {
       await startActive()

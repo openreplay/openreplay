@@ -3,6 +3,7 @@
 - sorting or reversing a long list no longer blocks the page: the default DOM core spent time quadratic to the number of children (about 300 ms for 5,000 rows, now about 10 ms)
 - removed same-origin iframes are released from memory: the console and exception modules kept every one of them, also after `stop()` (with `nextObserver: false` they are released on `stop()`). Errors and rejections inside iframes are recorded from the first start, not only after a restart
 - `console` methods and `attachShadow` wrapped by another library stay wrapped when the tracker starts, stops or restarts
+- a start the server refuses (403 for a visitor outside the capture rate, 5xx...) no longer leaves the tracker stuck: `start()` can be called again, a cold start stops buffering, and network requests of the page no longer pile up in memory. A conditional cold start whose request fails no longer goes on buffering or raises an unhandled rejection in the page
 
 ## 20.0.1
 

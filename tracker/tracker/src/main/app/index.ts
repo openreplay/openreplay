@@ -1870,7 +1870,7 @@ export default class App {
     let conditionalStartInfo: OnStartInfo | undefined
     if (conditional) {
       conditionalStartInfo = await this.setupConditionalStart(startOpts)
-      if (epoch !== this.stopEpoch) return
+      if (!conditionalStartInfo || epoch !== this.stopEpoch) return
     }
     const cycle = () => {
       this.orderNumber += 1
@@ -1959,7 +1959,8 @@ export default class App {
     const r = await this.fetchStart(now(), true, 0, undefined, {
       width: window.screen.width,
       height: window.screen.height,
-    })
+    }).catch((e) => this._debug('conditional_start', e))
+    if (!r || r.status !== 200) return
     const {
       // this token is needed to fetch conditions and flags,
       // but it can't be used to record a session
@@ -2216,8 +2217,9 @@ export default class App {
       }
       if (r.status !== 200) {
         const error = await r.text()
+        if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
         const reason = error === CANCELED ? CANCELED : `Server error: ${r.status}. ${error}`
-        return UnsuccessfulStart(reason)
+        return this.refuseStart(reason, isColdStart)
       }
       if (!this.worker && !this.insideIframe) {
         const reason = 'no worker found after start request (this should not happen in real world)'
@@ -2259,7 +2261,7 @@ export default class App {
       ) {
         const reason = `Incorrect server response: ${JSON.stringify(r)}`
         this.signalError(reason, [])
-        return UnsuccessfulStart(reason)
+        return this.refuseStart(reason, isColdStart)
       }
 
       this.delay = delay
@@ -2375,7 +2377,9 @@ export default class App {
 
       return SuccessfulStart(onStartInfo)
     } catch (reason) {
+      if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
       this.stop()
+      this.clearBuffers()
       this.session.reset()
       if (!reason) {
         console.error('Unknown error during start')
@@ -2392,6 +2396,20 @@ export default class App {
       this.signalError(errorMessage, [])
       return UnsuccessfulStart(errorMessage)
     }
+  }
+
+  /** The server didn't start a session: back to NotActive, with nothing kept for one. */
+  private refuseStart(reason: string, isColdStart: boolean): UnsuccessfulStart {
+    if (isColdStart) {
+      this.stop()
+    } else {
+      // no start callback ran yet, so there is nothing for stop callbacks to undo
+      this.activityState = ActivityState.NotActive
+      this.messages.length = 0
+      this.worker?.postMessage('stop')
+    }
+    this.clearBuffers()
+    return UnsuccessfulStart(reason)
   }
 
   restartCanvasTracking = () => {
