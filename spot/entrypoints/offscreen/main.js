@@ -897,11 +897,18 @@ async function uploadSpot(data, video) {
     put(data.videoURL, video, 'video/webm'),
   ];
   const sent = files.map(() => false);
-  const confirm = () =>
+  const sendConfirm = () =>
     fetch(data.doneURL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${data.token}` },
     });
+  const confirm = async () => {
+    const resp = await sendConfirm();
+    if (resp.status !== 401) return resp;
+    // the token was replaced while the files were uploading
+    data.token = await sendMessage('offscr:renew-token', { rejected: data.token });
+    return sendConfirm();
+  };
   const report = (result) =>
     void sendMessage('offscr:upload-result', {
       ...result,

@@ -987,6 +987,12 @@ export default defineBackground(() => {
     return { ok: true };
   }
 
+  onMessage("offscr:renew-token", async ({ data }) => {
+    const stored = await jwtTokenStore.getValue();
+    await refreshToken(stored === data.rejected);
+    return jwtToken;
+  });
+
   onMessage("offscr:upload-result", ({ data }) => {
     const { ok, error, retrying, ctx } = data;
     if (!ok) {
