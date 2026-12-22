@@ -226,6 +226,42 @@ describe('stop() is final for pending starts and restarts', () => {
     })
   })
 
+  describe('a restart while the ingest is down', () => {
+    test('is tried again and goes on with the same session', async () => {
+      await startActive()
+      app.session.setUserID('someone')
+      fetchMock.mockImplementation(async () => {
+        throw new TypeError('Failed to fetch')
+      })
+      app.handleWorkerMsg('a_stop')
+      app.handleWorkerMsg('a_start')
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(startRequests().length).toBeGreaterThan(1)
+      expect(app.active()).toBe(false)
+
+      fetchMock.mockClear()
+      fetchMock.mockImplementation(async () => okResponse())
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(app.active()).toBe(true)
+      expect(JSON.parse(startRequests()[0][1].body)).toMatchObject({ token: 'tok', userID: 'someone' })
+    })
+
+    test('stop() ends it, also when the request in flight fails afterwards', async () => {
+      await startActive()
+      let fail!: (e: Error) => void
+      fetchMock.mockImplementation(() => new Promise((_, reject) => (fail = reject)))
+      app.handleWorkerMsg('a_stop')
+      app.handleWorkerMsg('a_start')
+      await jest.advanceTimersByTimeAsync(1000)
+      app.stop()
+      fail(new TypeError('Failed to fetch'))
+      await jest.advanceTimersByTimeAsync(5 * 60_000)
+
+      expect(startRequests()).toHaveLength(1)
+      expect(app.active()).toBe(false)
+    })
+  })
+
   describe('worker restart (a_stop -> a_start)', () => {
     test('stop() between a_stop and a_start prevents the restart', async () => {
       await startActive()

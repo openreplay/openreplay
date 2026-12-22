@@ -3,6 +3,7 @@ import type {
   Options as WebworkerOptions,
   ToWorkerData,
 } from '../../common/interaction.js'
+import { outageDelay } from '../../common/retry.js'
 import AttributeSender from '../modules/attributeSender.js'
 import { sanitizeCapture, type CaptureSanitizer } from './captureSanitizer.js'
 import ConditionsManager from '../modules/conditionsManager.js'
@@ -354,6 +355,8 @@ export default class App {
   private canStart = false
   private stopEpoch = 0
   private workerRestartEpoch: number | null = null
+  /** the last start request got no answer, or one that asks to come back later */
+  private ingestDown = false
   private rootId: number | null = null
   /** child: level of our <iframe> on the parent page, which our document inherits */
   private rootLevel: SanitizeLevel = SanitizeLevel.Plain
@@ -1300,6 +1303,7 @@ export default class App {
         }
       }
       this.attachEventListener(document.body, 'mouseleave', alertWorker, false, false)
+      this.attachEventListener(window, 'online', () => this.worker?.postMessage('online'), false, false)
       this.attachEventListener(
         window,
         'pagehide',
@@ -1346,7 +1350,7 @@ export default class App {
       // Force a brand-new session when asked (e.g. a stale bfcache restore) without
       // letting forceNew leak into later restarts through prevOpts.
       const startOpts = forceNew ? { ...this.prevOpts, forceNew: true } : this.prevOpts
-      this.start(startOpts, true)
+      this.restartSession(startOpts)
         .then((r) => {
           if (forceNew) {
             this.prevOpts = { ...this.prevOpts, forceNew: false }
@@ -1357,6 +1361,22 @@ export default class App {
           this.debug.error('Session restart failed', e)
         })
     })
+  }
+
+  /** Brings a running recording back: tried again while the ingest is down, not once it refuses. */
+  private async restartSession(opts: StartOptions, attempt = 0): Promise<StartPromiseReturn> {
+    const r = await this.start(opts, true)
+    if (
+      !('reason' in r) ||
+      r.reason === CANCELED ||
+      !this.ingestDown ||
+      this.activityState !== ActivityState.NotActive
+    ) {
+      return r
+    }
+    const epoch = this.stopEpoch
+    await delay(outageDelay(attempt))
+    return epoch === this.stopEpoch ? this.restartSession(opts, attempt + 1) : r
   }
 
   private handlePageShow = (e: PageTransitionEvent): void => {
@@ -1400,9 +1420,9 @@ export default class App {
       this.waitStatus(ActivityState.NotActive).then(() => {
         if (epoch !== this.stopEpoch) return
         this.allowAppStart()
-        this.start(this.prevOpts, true)
+        this.restartSession(this.prevOpts)
           .then((r) => {
-            this.debug.info('Worker restart, session too long', r)
+            this.debug.info('Worker restart', r)
           })
           .catch((e) => {
             this.debug.error('Worker restart failed', e)
@@ -2198,6 +2218,7 @@ export default class App {
       'session token: ',
       sessionToken,
     )
+    this.ingestDown = true
     try {
       const r = await this.fetchStart(
         timestamp,
@@ -2215,6 +2236,7 @@ export default class App {
       if (epoch !== this.stopEpoch) {
         return UnsuccessfulStart(CANCELED)
       }
+      this.ingestDown = r.status >= 500 || r.status === 429
       if (r.status !== 200) {
         const error = await r.text()
         if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
@@ -2380,7 +2402,8 @@ export default class App {
       if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
       this.stop()
       this.clearBuffers()
-      this.session.reset()
+      // a restart that can't reach the ingest is tried again and goes on with the same session
+      if (!resetByWorker) this.session.reset()
       if (!reason) {
         console.error('Unknown error during start')
         this.signalError('Unknown error', [])

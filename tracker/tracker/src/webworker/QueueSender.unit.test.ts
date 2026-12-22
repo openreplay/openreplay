@@ -185,11 +185,11 @@ describe('QueueSender', () => {
     expect(mock.mock.calls.map(seqOf)).toEqual([1, 2, 3])
   })
 
-  test('retries back off linearly (ATTEMPT_TIMEOUT * n), then give up without dropping the batch', async () => {
+  test('retries back off linearly (ATTEMPT_TIMEOUT * n), then give up on a refused batch without dropping it', async () => {
     jest.useFakeTimers()
     const onFailed = jest.fn()
     const queueSender = new QueueSender(baseURL, () => {}, onFailed, 3, 100)
-    const fetchMock = mockFetch(500)
+    const fetchMock = mockFetch(413)
     queueSender.authorise(randomToken)
     queueSender.push(sampleArray)
     queueSender.push(sampleArray)
@@ -207,13 +207,76 @@ describe('QueueSender', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(onFailed).toHaveBeenCalledTimes(1)
     expect(onFailed).toHaveBeenCalledWith('Failed to send batch after 3 attempts.')
-    expect(String(fetchMock.mock.calls[3][0])).toContain('_network:500')
+    expect(String(fetchMock.mock.calls[3][0])).toContain('_network:413')
 
     jest.advanceTimersByTime(60_000)
     await flush()
     expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(fetchMock.mock.calls.every((c) => seqOf(c) === 1)).toBe(true)
     expect(queueSender.getQueueStatus()).toBe(false)
+  })
+
+  describe('an ingest that goes down after taking a batch', () => {
+    let up: boolean
+    let fetchMock: any
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 500) {
+        jest.advanceTimersByTime(500)
+        await flush()
+      }
+    }
+    const outage = async (onUnauthorised: () => void, onFailed: () => void) => {
+      jest.useFakeTimers()
+      up = true
+      fetchMock = jest
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() => Promise.resolve({ status: up ? 200 : 503 } as unknown as Response))
+      const queueSender = new QueueSender(baseURL, onUnauthorised, onFailed, 3, 100)
+      queueSender.authorise(randomToken)
+      queueSender.push(sampleArray)
+      await flush()
+      up = false
+      queueSender.push(sampleArray)
+      await flush()
+      queueSender.push(sampleArray)
+      // the page may be closing: sent next to the failing batch, then back in line behind it
+      queueSender.flushAll()
+      await run(5000)
+      return queueSender
+    }
+
+    test('is waited for, and the backlog then goes out in order', async () => {
+      const onFailed = jest.fn()
+      const queueSender = await outage(() => {}, onFailed)
+      const before = fetchMock.mock.calls.length
+      queueSender.push(sampleArray)
+      queueSender.flushAll()
+      expect(fetchMock).toHaveBeenCalledTimes(before)
+      await run(10 * 60_000)
+      const slowTries = fetchMock.mock.calls.length - before
+      expect(slowTries).toBeGreaterThanOrEqual(8)
+      expect(slowTries).toBeLessThanOrEqual(24)
+
+      up = true
+      fetchMock.mockClear()
+      await run(60_000)
+      expect(fetchMock.mock.calls.map(seqOf)).toEqual([2, 3, 4])
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('costs the backlog past the limit; the session restarts once it answers', async () => {
+      const onUnauthorised = jest.fn()
+      const queueSender = await outage(onUnauthorised, () => {})
+      for (let i = 0; i < 11; i++) queueSender.push(new Uint8Array(1e6))
+      await run(60_000)
+      expect(onUnauthorised).not.toHaveBeenCalled()
+
+      up = true
+      fetchMock.mockClear()
+      await run(60_000)
+      expect(fetchMock.mock.calls.map(seqOf)).toEqual([2])
+      expect(onUnauthorised).toHaveBeenCalledTimes(1)
+    })
   })
 
   test('a success resets the attempt counter for the next batch', async () => {

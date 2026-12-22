@@ -237,7 +237,7 @@ Passed to `configure()` / `new Tracker()`. All optional except `projectKey`.
 | `autoResetOnWindowOpen` | `false` | Start a new session in tabs opened with `window.open`. |
 | `analytics` | `{ active: false, ingestPoint? }` | Enable `track()` / `analytics`. |
 | `assistSocketHost` | `ingestPoint` host | Assist (live) socket host. |
-| `connAttemptCount` / `connAttemptGap` | `10` / `250` ms | Upload retries; delay grows by `connAttemptGap` per attempt. |
+| `connAttemptCount` / `connAttemptGap` | `10` / `250` ms | Quick upload retries; delay grows by `connAttemptGap` per attempt. After them recording goes on and uploads are tried again every few seconds to a minute, or once the browser is back online. Up to 10 MB waits; past that it is dropped and recording continues from a fresh snapshot when the ingest answers. |
 | `localStorage` / `sessionStorage` | `window.*` | Custom `Storage` implementations. |
 
 `network` options:
