@@ -52,8 +52,11 @@ def is_scim_available():
     global __SCIM_USED
     if not __SCIM_USED:
         with pg_client.PostgresClient() as cur:
+            # a code is only marked as used by /token, which requires the tenant secret:
+            # /authorize is public, the codes it creates do not count
             cur.execute("""SELECT EXISTS(SELECT *
-                                         FROM public.scim_auth_codes);""")
+                                         FROM public.scim_auth_codes
+                                         WHERE used);""")
             __SCIM_USED = cur.fetchone()["exists"]
     return __SCIM_USED
 

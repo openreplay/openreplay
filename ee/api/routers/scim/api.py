@@ -145,7 +145,8 @@ async def post_token(r: Request):
                 cur.mogrify(
                     """ \
                     UPDATE public.scim_auth_codes
-                    SET used= TRUE
+                    SET used= TRUE,
+                        used_for_jwt= TRUE
                     WHERE auth_code = %(auth_code)s
                       AND tenant_id = %(tenant_id)s
                       AND NOT used
@@ -165,19 +166,8 @@ async def post_token(r: Request):
                 raise HTTPException(
                     status_code=401, detail="Invalid or expired code/client_id pair"
                 )
-            cur.execute(
-                cur.mogrify(
-                    """
-                    UPDATE public.scim_auth_codes
-                    SET used= TRUE,
-                        used_for_jwt= TRUE
-                    WHERE auth_code = %(auth_code)s
-                      AND tenant_id = %(tenant_id)s
-                      AND used IS FALSE
-                    """,
-                    {"auth_code": code, "tenant_id": tenant["tenant_id"]},
-                )
-            )
+        # the code was exchanged with the tenant secret: SCIM is in use from now on
+        helpers.set_scim_available()
 
     access_token, refresh_token, expires_in = create_tokens(
         tenant_id=tenant["tenant_id"]
@@ -232,7 +222,8 @@ async def get_authorize(
                 WITH purge AS (
                     DELETE FROM public.scim_auth_codes
                     WHERE tenant_id = %(tenant_id)s
-                      AND (used OR created_at <= (now() AT TIME ZONE 'utc') - %(expire_seconds)s * INTERVAL '1 second') )
+                      AND NOT used
+                      AND created_at <= (now() AT TIME ZONE 'utc') - %(expire_seconds)s * INTERVAL '1 second' )
                 INSERT INTO public.scim_auth_codes (tenant_id)
                 VALUES (%(tenant_id)s)
                 RETURNING auth_code;
@@ -242,7 +233,6 @@ async def get_authorize(
             # @formatter:on
         )
         code = cur.fetchone()
-    helpers.set_scim_available()
     params = {"code": code["auth_code"]}
     if state:
         params["state"] = state
