@@ -337,7 +337,7 @@ export default class App {
    * Unlike `socketMode` the session stays recorded: the worker stays authorised and gets keepalives.
    */
   public networkPaused = false
-  private readonly bc: BroadcastChannel | null = null
+  private bc: BroadcastChannel | null = null
   private readonly contextId: string
   /** child side: origins from crossdomain.parentDomain, null when '*' or unset */
   private readonly parentOrigins: Set<string> | null
@@ -510,8 +510,6 @@ export default class App {
       this.applySessionHash(sessionToken)
     }
 
-    const thisTab = this.session.getTabId()
-
     if (this.insideIframe) {
       /**
        * listen for messages from parent window, so we can signal that we're alive
@@ -543,15 +541,19 @@ export default class App {
       }
     }
     if (this.bc !== null) {
-      this.bc.postMessage({
-        line: proto.ask,
-        source: thisTab,
-        context: this.contextId,
-        projectKey: this.projectKey,
-      })
-      this.startTimeout = setTimeout(() => {
-        this.allowAppStart()
-      }, 250)
+      const ask = () => {
+        this.canStart = false
+        this.bc?.postMessage({
+          line: proto.ask,
+          source: this.session.getTabId(),
+          context: this.contextId,
+          projectKey: this.projectKey,
+        })
+        this.startTimeout = setTimeout(() => {
+          this.allowAppStart()
+        }, 250)
+      }
+      ask()
       this.bc.onmessage = (ev: MessageEvent<RickRoll>) => {
         if (ev.data.context === this.contextId || this.projectKey !== ev.data.projectKey) {
           this.debug.log('same ctx event', ev)
@@ -575,10 +577,10 @@ export default class App {
           const token = this.session.getSessionToken(this.projectKey)
           if (token && this.bc) {
             this.bc.postMessage({
-              line: ev.data.source === thisTab ? proto.reg : proto.resp,
+              line: ev.data.source === this.session.getTabId() ? proto.reg : proto.resp,
               token,
               version: this.getSessionVersionHash(),
-              source: thisTab,
+              source: this.session.getTabId(),
               context: this.contextId,
               projectKey: this.projectKey,
             })
@@ -594,6 +596,18 @@ export default class App {
           this.restart()
         }
       }
+      // a message to an open channel evicts a page from the back-forward cache
+      const { name, onmessage } = this.bc
+      window.addEventListener('pagehide', () => {
+        this.bc?.close()
+        this.bc = null
+      })
+      window.addEventListener('pageshow', (e) => {
+        if (!e.persisted || this.disposed) return
+        this.bc = new BroadcastChannel(name)
+        this.bc.onmessage = onmessage
+        ask()
+      })
     }
   }
 
@@ -1346,7 +1360,6 @@ export default class App {
     const epoch = this.stopEpoch
     this.waitStatus(ActivityState.NotActive).then(() => {
       if (epoch !== this.stopEpoch) return
-      this.allowAppStart()
       // Force a brand-new session when asked (e.g. a stale bfcache restore) without
       // letting forceNew leak into later restarts through prevOpts.
       const startOpts = forceNew ? { ...this.prevOpts, forceNew: true } : this.prevOpts
@@ -1384,8 +1397,8 @@ export default class App {
     if (!e || !e.persisted) {
       return
     }
-    // Don't resurrect a tracker that was intentionally stopped.
-    if (this.activityState === ActivityState.NotActive) {
+    // Don't resurrect a tracker that was intentionally stopped, nor start a buffering one.
+    if (!this.active()) {
       return
     }
     try {
@@ -1393,13 +1406,16 @@ export default class App {
       this.lastHiddenAt = null
       const threshold = this.options.bfcacheRestartThreshold ?? 30 * 60 * 1000
       // If we couldn't measure the freeze, or it outlasted the threshold, the session has
-      // likely expired server-side - start a fresh one (forceNew). Otherwise let the
-      // resumed page continue on the existing session (preserving continuity).
+      // likely expired server-side - start a fresh one (forceNew). Otherwise continue the
+      // existing one with a new snapshot: the pages visited meanwhile replaced this one in the replay.
       if (frozenMs === null || frozenMs >= threshold) {
         this.debug.info('OpenReplay: restarting session after bfcache restore', { frozenMs })
         this.restart(true)
       } else {
         this.debug.info('OpenReplay: resuming session after bfcache restore', { frozenMs })
+        // those pages may also have moved this tab to another session
+        this.session.dropCachedToken()
+        this.restart()
       }
     } catch (err) {
       this._debug('bfcache_restore', err)

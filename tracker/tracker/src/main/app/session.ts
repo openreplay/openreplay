@@ -131,6 +131,11 @@ export default class Session {
     return token || undefined
   }
 
+  /** The token is read from the storage again, where another page of this tab may have changed it. */
+  dropCachedToken(): void {
+    this.token = undefined
+  }
+
   getRawTokenWithProject = (): string | undefined => {
     return this.token || this.app.sessionStorage.getItem(this.options.session_token_key) || undefined
   }

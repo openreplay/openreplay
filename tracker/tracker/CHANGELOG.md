@@ -5,6 +5,7 @@
 - `console` methods and `attachShadow` wrapped by another library stay wrapped when the tracker starts, stops or restarts
 - a start the server refuses (403 for a visitor outside the capture rate, 5xx...) no longer leaves the tracker stuck: `start()` can be called again, a cold start stops buffering, and network requests of the page no longer pile up in memory. A conditional cold start whose request fails no longer goes on buffering or raises an unhandled rejection in the page
 - recording survives an outage: when uploads kept failing past the quick retries (`connAttemptCount` / `connAttemptGap`, about 14 s by default) the tracker stopped until the next page load. Now it goes on recording and tries again every few seconds to a minute, or as soon as the browser is back online, and then sends what waited, in order. Past 10 MB of unsent data that is dropped, and recording continues from a full snapshot once the ingest answers. A running recording that has to restart meanwhile (expired token) is tried again too
+- pages with the tracker can use the browser's back-forward cache again: the open `BroadcastChannel` made Chrome evict them, so Back was a full page load. A page restored from the cache continues its session from a new snapshot (with `forceSingleTab` it went on without one, and the replay showed the page visited in between)
 
 ## 20.0.1
 
