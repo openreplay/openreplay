@@ -100,7 +100,7 @@ spec:
               valueFrom:
                 secretKeyRef: {{- include "openreplay.secrets" (dict "key" "secret-key" "ctx" .) | nindent 18 }}
             - name: AWS_ENDPOINT
-              value: '{{- include "openreplay.s3Endpoint" . }}'
+              value: {{ .Values.s3Endpoint | default (include "openreplay.s3Endpoint" .) | quote }}
             - name: AWS_REGION
               value: '{{ .Values.global.s3.region }}'
             - name: REPLAY_EXPORT_BUCKET
