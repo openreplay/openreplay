@@ -6,7 +6,7 @@ import {
   stopClickRecording,
 } from "./eventTrackers";
 import ControlsBox from "~/entrypoints/content/ControlsBox";
-import { sendMessage, onMessage } from "~/utils/messaging";
+import { sendMessage, onMessage, removeAllListeners } from "~/utils/messaging";
 import type { SaveResult } from "~/utils/messaging";
 import { pageMessages } from "~/utils/pageMessages";
 import { getChromeFullVersion } from "./utils";
@@ -57,7 +57,12 @@ export default defineContentScript({
         unmount?.();
       },
     });
-    ctx.onInvalidated(() => teardown());
+    // injected again meanwhile: only the newest copy may answer
+    if (!ctx.isValid) return;
+    ctx.onInvalidated(() => {
+      teardown();
+      removeAllListeners();
+    });
 
     // 0 = no perm, 1 = muted, 2 = unmuted
     type AudioPermState = 0 | 1 | 2;
@@ -242,7 +247,7 @@ export default defineContentScript({
       return result;
     };
 
-    window.addEventListener("message", async (event) => {
+    ctx.addEventListener(window, "message", async (event) => {
       // Every peer on this channel (the OpenReplay app, injected.js) posts from
       // this same window, so anything arriving from a frame, an opener or
       // another window is a spoof attempt and gets dropped.

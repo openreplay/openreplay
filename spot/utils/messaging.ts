@@ -185,7 +185,7 @@ export interface ProtocolMap {
   "audio:audio-perm"(): void;
 }
 
-export const { sendMessage, onMessage } =
+export const { sendMessage, onMessage, removeAllListeners } =
   defineExtensionMessaging<ProtocolMap>();
 
 /**
