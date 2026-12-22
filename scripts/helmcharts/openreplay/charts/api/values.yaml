@@ -11,6 +11,10 @@ image:
   # Overrides the image tag whose default is the chart appVersion.
   tag: ""
 
+# Endpoint for API storage requests and presigned URLs; must be reachable by the API and browsers.
+# Leave empty to use the global S3 endpoint resolution.
+s3Endpoint: ""
+
 imagePullSecrets: []
 nameOverride: "api"
 fullnameOverride: "api-openreplay"
