@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from decouple import config
 from fastapi import Request, HTTPException
 from starlette.datastructures import FormData
+from chalicelib.utils import pg_client
 from routers.scim import helpers as __scim_helpers
 
 if config("ENABLE_SSO", cast=bool, default=True):
@@ -138,6 +139,37 @@ async def prepare_request(request: Request):
         "cookie": {"session": session},
         "request": request,
     }
+
+
+# How long an assertion is remembered when it does not say until when it is valid
+ASSERTION_DEFAULT_TTL_S = 24 * 60 * 60
+
+
+def remember_assertion(assertion_id: str | None, not_on_or_after: int | None) -> bool:
+    """Records that an assertion was used to sign in.
+
+    :param not_on_or_after: unix timestamp until when the IdP declares the assertion valid
+    :returns: False when the assertion has no id or was already used, it must be refused then
+    """
+    if not assertion_id:
+        return False
+    with pg_client.PostgresClient() as cur:
+        cur.execute("""DELETE
+                       FROM public.saml_assertions
+                       WHERE expires_at < (now() AT TIME ZONE 'utc');""")
+        cur.execute(
+            cur.mogrify(
+                """INSERT INTO public.saml_assertions (assertion_id, expires_at)
+                   VALUES (%(assertion_id)s,
+                           COALESCE(to_timestamp(%(not_on_or_after)s) AT TIME ZONE 'utc',
+                                    (now() AT TIME ZONE 'utc') + %(default_ttl)s * INTERVAL '1 second'))
+                   ON CONFLICT (assertion_id) DO NOTHING
+                   RETURNING assertion_id;""",
+                {"assertion_id": assertion_id, "not_on_or_after": not_on_or_after,
+                 "default_ttl": ASSERTION_DEFAULT_TTL_S},
+            )
+        )
+        return cur.fetchone() is not None
 
 
 def is_saml2_available():
