@@ -1,8 +1,10 @@
 {
   "name": "@openreplay/sourcemap-uploader",
-  "version": "3.0.13",
+  "version": "3.0.14",
   "description": "NPM module to upload your JS sourcemaps files to OpenReplay",
-  "bin": "cli.js",
+  "bin": {
+    "sourcemap-uploader": "cli.js"
+  },
   "main": "index.js",
   "scripts": {
     "lint": "eslint . --ext .js --fix"
