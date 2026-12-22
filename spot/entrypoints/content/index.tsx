@@ -72,12 +72,17 @@ export default defineContentScript({
     // The worker holds the recording's buffers and sleeps after 30s without
     // events, so it hears from the UI for as long as the UI is up.
     let keepAlive: ReturnType<typeof setInterval> | null = null;
+    let reattach: ReturnType<typeof setInterval> | null = null;
     const mountUi = () => {
       if (ui.mounted) ui.remove();
       ui.mount();
       keepAlive ??= setInterval(() => {
         void sendMessage("ort:keepalive").catch(() => {});
       }, 10_000);
+      // sites that swap <body> on navigation (Turbo, htmx) drop the UI with it
+      reattach ??= setInterval(() => {
+        if (!ui.shadowHost.isConnected) document.body?.prepend(ui.shadowHost);
+      }, 500);
     };
     // The recording controls hand over their stop action while they are up, so
     // a stop asked for from outside either runs it or is known not to have.
@@ -104,6 +109,8 @@ export default defineContentScript({
       stopNetworkTracking();
       if (keepAlive) clearInterval(keepAlive);
       keepAlive = null;
+      if (reattach) clearInterval(reattach);
+      reattach = null;
       recState = "stopped";
       ui.remove();
     };
