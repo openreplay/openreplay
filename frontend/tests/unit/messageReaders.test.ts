@@ -433,7 +433,7 @@ describe('MobFileParser, half-written v2 batches', () => {
 
   test('a cut batch is dropped and flagged, reading goes on at the next one', () => {
     const cut = batch(10, [1, 2, 3]);
-    for (let at = cut.length - 1; at > cut.length - removeNode(3).length; at--) {
+    for (const at of [1, 5, cut.length - 2, cut.length - 1]) {
       expect(
         read(bytes(V2_HEADER, batch(5, [9]), cut.slice(0, at), cut, batch(20, [4]))),
       ).toEqual({ ids: [9, 1, 2, 3, 4], readError: true });

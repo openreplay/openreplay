@@ -44,12 +44,11 @@ export default class TrackerReader {
         this.v1Ahead = true;
         break;
       }
-      if (
-        this.reader.nextByte === BATCH_METADATA &&
-        this.reader.lookahead(startsV2Batch)
-      ) {
-        batchStart = this.reader.position;
+      if (this.reader.nextByte === BATCH_METADATA) {
         batchMessages = messages.length;
+        if (this.reader.lookahead(startsV2Batch)) {
+          batchStart = this.reader.position;
+        }
       }
       const raw = this.reader.readMessage();
       if (!raw) {
