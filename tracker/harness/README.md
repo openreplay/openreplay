@@ -36,6 +36,7 @@ where the page posts them to the worker.
 | `bytes` | encoded bytes per scenario and per message type |
 | `modules` | inputs, select, checkbox, clicks, element scroll, late fields, same-origin iframe |
 | `leaks` | images, inputs, shadow hosts and iframes added and removed; memory after GC |
+| `crossdomain` | cross-domain iframes, each with its own tracker: added, removed, navigated, nested, restarted, sandboxed, in shadow roots |
 | `features` | module checks in a real browser (WebGL capture, `adoptedStyleSheets`) |
 
 `list` prints the scenarios and the impls each tree can run; `clean` removes baseline
