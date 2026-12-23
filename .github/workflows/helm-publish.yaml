@@ -1,9 +1,24 @@
 # Publishes patch charts to oci://public.ecr.aws/op3nr3play/helm.
-# Started by update-tag.yaml and patch-build-old.yaml after they move a
-# release tag. Runs from main because the AWS role trusts main only.
+# Called by update-tag.yaml and dispatched by patch-build-old.yaml after
+# they move a release tag. Runs from main because the AWS role trusts
+# main only.
 name: Publish helm charts
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to publish charts from, e.g. v2.0.0'
+        required: true
+        type: string
+      before:
+        description: 'Commit the tag pointed to before the patch'
+        required: true
+        type: string
+      dry_run:
+        description: 'Package only, do not push'
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -20,7 +35,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write # chart git tag (openreplay-X.Y.N)
   id-token: write
 
 concurrency:
