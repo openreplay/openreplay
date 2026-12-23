@@ -251,9 +251,9 @@ function SpotVideoContainer({
       ) : null}
 
       {!isLoaded && (
-        // above the overlay that takes the clicks meant for the video
+        // above the overlay that takes the clicks meant for the video; iOS may load it only after a tap
         <div
-          className="m-spotp__loading relative z-20 bg-surface-canvas p-8 text-center"
+          className={`m-spotp__loading relative z-20 bg-surface-canvas p-8 text-center ${missing === 'gone' ? '' : 'pointer-events-none'}`}
           role="status"
         >
           {missing === 'gone' ? (
