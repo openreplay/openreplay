@@ -1,8 +1,8 @@
 ## 11.0.27
 
-- canvases are streamed only while an agent is connected: every canvas was captured at 30 fps from the start, and each agent visit or tracker restart added another capture that never stopped
-- a canvas with cross-origin content no longer keeps the whole recording from starting
-- pages with Assist can use the browser's back-forward cache (needs tracker 20.0.2+); Assist reconnects when the page is restored
+- canvases are streamed only while an agent is connected
+- a canvas with cross-origin content no longer keeps the recording from starting
+- pages with Assist can use the browser's back-forward cache (needs tracker 20.0.2+)
 
 ## 11.0.26
 

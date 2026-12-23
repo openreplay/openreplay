@@ -1,18 +1,13 @@
 ## 20.0.2
 
-- sorting or reversing a long list no longer blocks the page: the default DOM core spent time quadratic to the number of children (about 300 ms for 5,000 rows, now about 10 ms)
-- removed same-origin iframes are released from memory: the console and exception modules kept every one of them, also after `stop()` (with `nextObserver: false` they are released on `stop()`). Errors and rejections inside iframes are recorded from the first start, not only after a restart
-- `console` methods and `attachShadow` wrapped by another library stay wrapped when the tracker starts, stops or restarts
-- a start the server refuses (403 for a visitor outside the capture rate, 5xx...) no longer leaves the tracker stuck: `start()` can be called again, a cold start stops buffering, and network requests of the page no longer pile up in memory. A conditional cold start whose request fails no longer goes on buffering or raises an unhandled rejection in the page
-- recording survives an outage: when uploads kept failing past the quick retries (`connAttemptCount` / `connAttemptGap`, about 14 s by default) the tracker stopped until the next page load. Now it goes on recording and tries again every few seconds to a minute, or as soon as the browser is back online, and then sends what waited, in order. Past 10 MB of unsent data that is dropped, and recording continues from a full snapshot once the ingest answers. A running recording that has to restart meanwhile (expired token) is tried again too
-- pages with the tracker can use the browser's back-forward cache again: the open `BroadcastChannel` made Chrome evict them, so Back was a full page load. A page restored from the cache continues its session from a new snapshot (with `forceSingleTab` it went on without one, and the replay showed the page visited in between)
-- cross-domain iframes (the page and its frames both need this version; older ones keep working as before):
-  - a frame joins the session of the page on its first start; it asked for a session of its own, which showed up as an extra session, and with a capture rate below 100% the frame could stay out of the recording
-  - frames are recorded however late the tracker of the page starts (it gave up after about 28 s), and after more than 127 frame loads on one page (ids of removed frames were never freed)
-  - cross-domain frames inside different frames no longer share node ids; frames in shadow roots and inside same-origin iframes are recorded
-  - a frame that was starting while the page's tracker restarted attaches to the right `<iframe>`; a failed start request of a frame is tried again
-  - sandboxed frames and browsers that block third-party storage: the tracker keeps its state in memory instead of throwing into the app inside the frame
-  - a click is recorded once and at the right place on heatmaps; a frame that moves on to a page without the tracker shows as empty instead of its last page
+- sorting or reversing a long list no longer blocks the page
+- recording survives network and ingest outages (it stopped after about 14 s)
+- pages with the tracker can use the browser's back-forward cache again
+- a start the server refuses no longer leaves the tracker stuck: `start()` can be called again
+- removed same-origin iframes are released from memory; errors inside iframes are recorded from the first start
+- `console` and `attachShadow` wrapped by another library stay wrapped when the tracker starts or stops
+- cross-domain iframes join the page's session and are recorded also when nested, loaded late or replaced often (the page and its frames both need this version)
+- cross-domain iframes: sandboxed frames and blocked third-party storage no longer break the tracker; clicks are recorded once, at the right place
 
 ## 20.0.1
 
