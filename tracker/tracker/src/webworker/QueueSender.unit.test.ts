@@ -189,7 +189,7 @@ describe('QueueSender', () => {
     jest.useFakeTimers()
     const onFailed = jest.fn()
     const queueSender = new QueueSender(baseURL, () => {}, onFailed, 3, 100)
-    const fetchMock = mockFetch(413)
+    const fetchMock = mockFetch(403)
     queueSender.authorise(randomToken)
     queueSender.push(sampleArray)
     queueSender.push(sampleArray)
@@ -207,7 +207,7 @@ describe('QueueSender', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(onFailed).toHaveBeenCalledTimes(1)
     expect(onFailed).toHaveBeenCalledWith('Failed to send batch after 3 attempts.')
-    expect(String(fetchMock.mock.calls[3][0])).toContain('_network:413')
+    expect(String(fetchMock.mock.calls[3][0])).toContain('_network:403')
 
     jest.advanceTimersByTime(60_000)
     await flush()
@@ -262,6 +262,16 @@ describe('QueueSender', () => {
       await run(60_000)
       expect(fetchMock.mock.calls.map(seqOf)).toEqual([2, 3, 4])
       expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('gets the whole backlog, oldest first, when the tracker stops', async () => {
+      const queueSender = await outage(() => {}, () => {})
+      await run(30_000)
+      up = true
+      fetchMock.mockClear()
+      queueSender.clean()
+      await flush()
+      expect(fetchMock.mock.calls.map(seqOf)).toEqual([2, 3])
     })
 
     test('costs the backlog past the limit; the session restarts once it answers', async () => {

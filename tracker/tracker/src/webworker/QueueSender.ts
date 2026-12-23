@@ -271,8 +271,7 @@ export default class QueueSender {
           return
         }
         if (r.status >= 400) {
-          // 400 and 413 are about this batch, the rest about the ingest
-          const isDown = r.status !== 400 && r.status !== 413
+          const isDown = r.status === 429 || r.status >= 500
           this.retry(entry, body, isCompressed, `network:${r.status}`, isDown)
           return
         }
@@ -311,6 +310,7 @@ export default class QueueSender {
   clean() {
     // sending last batch and closing the shop
     this.stopped = true
+    this.resend?.()
     this.flushAll()
     setTimeout(() => {
       this.token = null
