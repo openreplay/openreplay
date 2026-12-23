@@ -10,7 +10,7 @@ trap 'rm -rf $tmp' EXIT
 
 # Fake repo layout
 mkdir -p $tmp/repo/{backend/cmd/http,ee/backend/cmd/connector,api,frontend}
-for c in chalice utilities frontend http; do
+for c in chalice frontend http; do
   mkdir -p $tmp/repo/scripts/helmcharts/openreplay/charts/$c
   echo 'AppVersion: "v1.27.0"' >$tmp/repo/scripts/helmcharts/openreplay/charts/$c/Chart.yaml
 done
@@ -41,6 +41,6 @@ hasnt() { ! grep -qF "$1" $CALLS || { echo "FAIL: unexpected call: $1"; fail=1; 
 chart() { grep -q "AppVersion: \"$2\"" $tmp/repo/scripts/helmcharts/openreplay/charts/$1/Chart.yaml || { echo "FAIL: $1 chart not $2"; fail=1; }; }
 
 has "frontend|build.sh|v1.27.1|amd64"
-chart utilities v1.27.1
+chart chalice v1.27.1
 chart frontend v1.27.1
 [[ $fail == 0 ]] && echo PASS || { cat $CALLS; exit 1; }
