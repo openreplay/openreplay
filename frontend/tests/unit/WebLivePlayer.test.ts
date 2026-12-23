@@ -48,7 +48,12 @@ async function rewind(first: any[] | null, second: any[] | null) {
   mockLive(log(60, 'A', 'join'));
   mockLive(log(65, 'A', 'only live'));
   mockLive(log(70, 'A', 'both'));
+  // @ts-ignore protected
+  const distribute = jest.spyOn(player.messageManager, 'distributeMessage');
   const ok = await player.toggleTimetravel();
+  const times = distribute.mock.calls.map(([m]) => m.time);
+  // a page that arrives after a later one is dropped
+  expect(times).toEqual([...times].sort((a, b) => a - b));
   mockLive(log(90, 'A', 'later'));
   // @ts-ignore protected
   const { tabs } = player.messageManager;

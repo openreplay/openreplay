@@ -1,6 +1,7 @@
 import type { Store, SessionFilesInfo, PlayerMsg } from '../index';
 import WebPlayer from './WebPlayer';
 import AssistManager from './assist/AssistManager';
+import { fixMessageOrder } from './messages/messageOrder';
 import { requestEFSDom, requestSecondEFSDom } from './network/loadFiles';
 
 export default class WebLivePlayer extends WebPlayer {
@@ -81,6 +82,7 @@ export default class WebLivePlayer extends WebPlayer {
     this.historyFileIsLoading = true;
     this.messageManager.setMessagesLoading(true); // do it in one place. update unique  loading states each time instead
     this.messageManager.resetMessageManagers();
+    const missed: PlayerMsg[] = [];
 
     try {
       const [bytes, endBytes] = await Promise.all([
@@ -100,8 +102,7 @@ export default class WebLivePlayer extends WebPlayer {
         false,
         (msgs) => {
           msgs.forEach((msg) => {
-            if (streamed.get(msg.tabId)?.has(msg.time)) return;
-            this.messageManager.distributeMessage(msg);
+            if (!streamed.get(msg.tabId)?.has(msg.time)) missed.push(msg);
           });
         },
         'cobrowse dom',
@@ -121,7 +122,8 @@ export default class WebLivePlayer extends WebPlayer {
     }
     if (this.cleaned) return false;
 
-    this.incomingMessages.forEach((msg) =>
+    // in order of time: a page is dropped when a later one is already there
+    fixMessageOrder(missed.concat(this.incomingMessages)).forEach((msg) =>
       this.messageManager.distributeMessage(msg),
     );
     if (result) {
