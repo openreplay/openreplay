@@ -67,7 +67,7 @@ function deepActiveElement(doc: Document): Element | null {
 
 /** Node ids a cross-domain iframe gets, see the tracker's idSeq.ts */
 const FRAME_BLOCK_IDS = 2 ** 23;
-const IGNORED_ATTRS = ['autocomplete'];
+const IGNORED_ATTRS = ['autocomplete', 'sandbox'];
 const isIgnoredAttr = (name: string) =>
   IGNORED_ATTRS.includes(name.toLowerCase());
 /** Keeps the sprite map last among <body>'s children, whatever indices the message stream uses. */
