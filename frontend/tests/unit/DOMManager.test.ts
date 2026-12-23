@@ -269,7 +269,7 @@ describe('dom.mobs assets batch overlapping dom.mobe', () => {
   });
 });
 
-describe('autocomplete on recorded fields', () => {
+describe('attributes the replay sets itself', () => {
   const dict: Record<string, string> = { 1: 'autocomplete', 2: 'current-password' };
 
   beforeEach(() => {
@@ -294,6 +294,15 @@ describe('autocomplete on recorded fields', () => {
     // @ts-ignore private access
     return manager.vElements.get(10);
   }
+
+  it('keeps the sandbox of a replayed iframe', () => {
+    const vElem: any = create('IFRAME');
+    vElem.applyChanges();
+    const own = vElem.node.getAttribute('sandbox');
+    apply({ tp: MType.SetNodeAttribute, id: 10, name: 'sandbox', value: 'allow-scripts' });
+    vElem.applyChanges();
+    expect(vElem.node.getAttribute('sandbox')).toBe(own);
+  });
 
   it('marks an input recorded in lower case', () => {
     const vElem: any = create('input');
@@ -378,21 +387,25 @@ describe('replayed page structure', () => {
 
   it('shows a cross-domain iframe that started again with the same node ids', async () => {
     const block = 2 ** 30 + 2 ** 23;
-    const frame = (tag: string) => [
-      { tp: MType.CreateIFrameDocument, frameID: 3, id: block },
-      el(block + 1, block, 0, 'HTML'),
-      el(block + 2, block + 1, 0, 'BODY'),
-      el(block + 3, block + 2, 0, tag),
+    // trackers before 19 gave a frame half as many ids: this one is right behind the first
+    const nextBlock = block + 2 ** 22;
+    const frame = (frameID: number, id: number, tag: string) => [
+      { tp: MType.CreateIFrameDocument, frameID, id },
+      el(id + 1, id, 0, 'HTML'),
+      el(id + 2, id + 1, 0, 'BODY'),
+      el(id + 3, id + 2, 0, tag),
     ];
-    at(0, ...page, el(3, 2, 0, 'IFRAME'));
-    at(10, ...frame('H1'));
-    at(20, ...frame('H2'));
-    for (const t of [0, 10, 20, 30]) {
+    at(0, ...page, el(3, 2, 0, 'IFRAME'), el(4, 2, 1, 'IFRAME'));
+    at(10, ...frame(3, block, 'H1'), ...frame(4, nextBlock, 'H3'));
+    at(20, ...frame(3, block, 'H2'));
+    at(30, el(nextBlock + 4, nextBlock + 2, 1, 'H4'));
+    for (const t of [0, 10, 20, 30, 40]) {
       await manager.moveReady(t);
       await new Promise((r) => setTimeout(r, 10));
     }
-    const doc = frameDoc.querySelector('iframe')!.contentDocument!;
-    expect(doc.querySelector('h1')).toBeNull();
-    expect(doc.querySelector('h2')).not.toBeNull();
+    const shown = [...frameDoc.querySelectorAll('iframe')].map((f) =>
+      [...f.contentDocument!.querySelectorAll('h1, h2, h3, h4')].map((e) => e.tagName),
+    );
+    expect(shown).toEqual([['H2'], ['H3', 'H4']]);
   });
 });

@@ -65,8 +65,17 @@ function deepActiveElement(doc: Document): Element | null {
   return el;
 }
 
-/** Node ids a cross-domain iframe gets, see the tracker's idSeq.ts */
-const FRAME_BLOCK_IDS = 2 ** 23;
+/** Cross-domain iframes get blocks of node ids of this size (twice that since tracker 19), see the tracker's idSeq.ts */
+const FRAME_BLOCK_IDS = 2 ** 22;
+const forgetFrameBlock = (
+  firstId: number,
+  ...stores: (Map<number, unknown> | Set<number>)[]
+) =>
+  stores.forEach((store) =>
+    store.forEach((_: unknown, id: number) => {
+      if (id >= firstId && id < firstId + FRAME_BLOCK_IDS) store.delete(id);
+    }),
+  );
 const IGNORED_ATTRS = ['autocomplete', 'sandbox'];
 const isIgnoredAttr = (name: string) =>
   IGNORED_ATTRS.includes(name.toLowerCase());
@@ -84,7 +93,7 @@ export default class DOMManager extends ListWalker<Message> {
   private dialogFlushScheduled = false;
   private flushScheduled = false;
   /** required to keep track of iframes, frameId : vnodeId */
-  private readonly iframeRoots: Record<number, number> = {};
+  private readonly iframeRoots: Map<number, number> = new Map();
   /** documents of cross-domain iframes, each the first id of its frame's id block */
   private readonly frameBlocks: Set<number> = new Set();
   private readonly createdIds: Set<number> = new Set();
@@ -192,7 +201,11 @@ export default class DOMManager extends ListWalker<Message> {
     }
     super.append(m);
 
-    if (m.tp === MType.CreateElementNode || m.tp === MType.CreateTextNode) {
+    if (m.tp === MType.CreateDocument) {
+      this.createdIds.clear();
+    } else if (m.tp === MType.CreateIFrameDocument) {
+      if (m.id % FRAME_BLOCK_IDS === 0) forgetFrameBlock(m.id, this.createdIds);
+    } else if (m.tp === MType.CreateElementNode || m.tp === MType.CreateTextNode) {
       this.createdIds.add(m.id);
       const early = this.earlyAssets.get(m.id);
       if (!early) return;
@@ -457,6 +470,7 @@ export default class DOMManager extends ListWalker<Message> {
         vDoc.insertChildAt(vHTMLElement, 0);
         this.olVRoots.clear();
         this.frameBlocks.clear();
+        this.iframeRoots.clear();
         this.pendingRootInserts.clear();
         this.clampedScrolls.clear();
         this.olVRoots.set(0, vDoc); // watchout: id==0 for both Document and documentElement
@@ -682,16 +696,36 @@ export default class DOMManager extends ListWalker<Message> {
 
         if (msg.id > 0 && msg.id % FRAME_BLOCK_IDS === 0) {
           // the frame started again, or took the ids of one that is gone
-          if (this.frameBlocks.has(msg.id)) this.forgetFrameBlock(msg.id);
+          if (this.frameBlocks.has(msg.id)) {
+            forgetFrameBlock(
+              msg.id,
+              this.vElements,
+              this.vTexts,
+              this.olVRoots,
+              this.iframeRoots,
+              this.shadowRootParentMap,
+              this.olStyleSheets,
+              this.pendingStyleRules,
+              this.pendingSelectValues,
+              this.dialogModes,
+            );
+          }
           this.frameBlocks.add(msg.id);
         }
 
         // Real iframes
-        if (this.iframeRoots[msg.frameID] && !this.olVRoots.has(msg.id)) {
-          this.olVRoots.delete(this.iframeRoots[msg.frameID]);
+        const previous = this.iframeRoots.get(msg.frameID);
+        if (previous !== undefined && !this.olVRoots.has(msg.id)) {
+          this.olVRoots.delete(previous);
         }
-        this.iframeRoots[msg.frameID] = msg.id;
+        this.iframeRoots.set(msg.frameID, msg.id);
         const vRoot = OnloadVRoot.fromVElement(vElem);
+        if (previous !== undefined && !isCustomElement) {
+          // the replay's document outlives the recorded one, with the sheets it adopted
+          vRoot.onNode((doc) => {
+            doc.adoptedStyleSheets = [];
+          });
+        }
         vRoot.catch((e) => logger.warn(e, msg));
         this.olVRoots.set(msg.id, vRoot);
         return;
@@ -998,23 +1032,6 @@ export default class DOMManager extends ListWalker<Message> {
         }
       });
     }
-  }
-
-  private forgetFrameBlock(firstId: number) {
-    [
-      this.vElements,
-      this.vTexts,
-      this.olVRoots,
-      this.shadowRootParentMap,
-      this.olStyleSheets,
-      this.pendingStyleRules,
-      this.pendingSelectValues,
-      this.dialogModes,
-    ].forEach((map: Map<number, unknown>) => {
-      map.forEach((_, id) => {
-        if (id >= firstId && id < firstId + FRAME_BLOCK_IDS) map.delete(id);
-      });
-    });
   }
 
   private applyNodeScroll(node: Element, x: number, y: number) {
