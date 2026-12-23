@@ -6,6 +6,13 @@
 - a start the server refuses (403 for a visitor outside the capture rate, 5xx...) no longer leaves the tracker stuck: `start()` can be called again, a cold start stops buffering, and network requests of the page no longer pile up in memory. A conditional cold start whose request fails no longer goes on buffering or raises an unhandled rejection in the page
 - recording survives an outage: when uploads kept failing past the quick retries (`connAttemptCount` / `connAttemptGap`, about 14 s by default) the tracker stopped until the next page load. Now it goes on recording and tries again every few seconds to a minute, or as soon as the browser is back online, and then sends what waited, in order. Past 10 MB of unsent data that is dropped, and recording continues from a full snapshot once the ingest answers. A running recording that has to restart meanwhile (expired token) is tried again too
 - pages with the tracker can use the browser's back-forward cache again: the open `BroadcastChannel` made Chrome evict them, so Back was a full page load. A page restored from the cache continues its session from a new snapshot (with `forceSingleTab` it went on without one, and the replay showed the page visited in between)
+- cross-domain iframes:
+  - a frame joins the session of the page on its first start; it asked for a session of its own, which showed up as an extra session, and with a capture rate below 100% the frame could stay out of the recording
+  - frames are recorded however late the tracker of the page starts (it gave up after about 28 s), and after more than 127 frame loads on one page (ids of removed frames were never freed)
+  - cross-domain frames inside different frames no longer share node ids; frames in shadow roots and inside same-origin iframes are recorded
+  - a frame that was starting while the page's tracker restarted attaches to the right `<iframe>`; a failed start request of a frame is tried again
+  - sandboxed frames and browsers that block third-party storage: the tracker keeps its state in memory instead of throwing into the app inside the frame
+  - a click is recorded once and at the right place on heatmaps; a frame that moves on to a page without the tracker shows as empty instead of its last page
 
 ## 20.0.1
 

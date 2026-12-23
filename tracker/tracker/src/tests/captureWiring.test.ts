@@ -267,6 +267,7 @@ test.each([false, true])('capture filtering preserves replay structure with next
     'batch of messages from an iframe window',
   ]) {
     app.crossDomainIframeListener({
+      currentTarget: window,
       source: child,
       data: { line, context: 'child', messages: [[34, 1, secret]] },
     })
@@ -437,6 +438,7 @@ test('a discarded parent tells each polling cross-domain child to discard; a sto
   const child = { parent: window, postMessage: jest.fn() }
   const poll = () =>
     app.crossDomainIframeListener({
+      currentTarget: window,
       source: child,
       origin: 'https://child.example',
       data: { line: 'hello-how-are-you-im-under-the-water-please-help-me', context: 'child-1' },

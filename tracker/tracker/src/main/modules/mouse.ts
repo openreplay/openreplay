@@ -327,14 +327,14 @@ export default function (app: App, options?: MouseHandlerOptions): void {
       }
       const id = app.nodes.getID(target)
       if (id !== undefined) {
-        const clickX = e.pageX
-        const clickY = e.pageY
-
-        const contentWidth = document.documentElement.scrollWidth
-        const contentHeight = document.documentElement.scrollHeight
-
-        const normalizedX = roundNumber(clickX / contentWidth)
-        const normalizedY = roundNumber(clickY / contentHeight)
+        const { scrollWidth, scrollHeight } = document.documentElement
+        // the parent page places a cross-domain iframe's click by its spot in the visible frame
+        const normalizedX = roundNumber(
+          app.insideIframe ? e.clientX / window.innerWidth : e.pageX / scrollWidth,
+        )
+        const normalizedY = roundNumber(
+          app.insideIframe ? e.clientY / window.innerHeight : e.pageY / scrollHeight,
+        )
 
         sendMouseMove()
         const selector = disableClickmaps ? '' : getSelector(id, target)
@@ -358,7 +358,8 @@ export default function (app: App, options?: MouseHandlerOptions): void {
   }
 
   app.nodes.attachNodeCallback((node) => {
-    if (isDocument(node)) {
+    // a cross-domain iframe registers its own document too, which is patched below
+    if (isDocument(node) && node !== document) {
       patchDocument(node)
     }
   })

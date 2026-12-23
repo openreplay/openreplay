@@ -362,6 +362,27 @@ export function patchMethod<T extends object, K extends keyof T>(
   }
 }
 
+class MemoryStorage implements Storage {
+  private readonly items = new Map<string, string>()
+  get length() {
+    return this.items.size
+  }
+  key = (i: number) => [...this.items.keys()][i] ?? null
+  getItem = (key: string) => this.items.get(key) ?? null
+  setItem = (key: string, value: string) => void this.items.set(key, String(value))
+  removeItem = (key: string) => void this.items.delete(key)
+  clear = () => this.items.clear()
+}
+
+/** Reading window.localStorage throws in a sandboxed iframe, or when third-party storage is blocked. */
+export function frameStorage(name: 'localStorage' | 'sessionStorage'): Storage {
+  try {
+    return window[name]
+  } catch {
+    return new MemoryStorage()
+  }
+}
+
 class FIFOTaskScheduler {
   taskQueue: any[]
   isRunning: boolean

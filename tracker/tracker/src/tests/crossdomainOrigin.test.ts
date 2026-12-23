@@ -55,6 +55,7 @@ describe('crossdomain message origins', () => {
     const source = childWindow()
 
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://ads.example.net',
       data: { line: SIGNAL, context: 'x' },
@@ -62,6 +63,7 @@ describe('crossdomain message origins', () => {
     expect(source.postMessage).not.toHaveBeenCalled()
 
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://widget.example.com',
       data: { line: SIGNAL, context: 'y' },
@@ -77,7 +79,7 @@ describe('crossdomain message origins', () => {
     jest.spyOn(app, 'active').mockReturnValue(true)
     const source = childWindow()
 
-    app.crossDomainIframeListener({ source, origin: 'null', data: { line: SIGNAL, context: 'z' } })
+    app.crossDomainIframeListener({ currentTarget: window, source, origin: 'null', data: { line: SIGNAL, context: 'z' } })
 
     expect(source.postMessage).toHaveBeenCalledWith(expect.anything(), '*')
   })
@@ -91,7 +93,7 @@ describe('crossdomain message origins', () => {
     popup.parent = popup
     const nested = { postMessage: jest.fn(), parent: childWindow() }
     const post = (source: any, data: any) =>
-      app.crossDomainIframeListener({ source, origin: 'https://w.example', data })
+      app.crossDomainIframeListener({ currentTarget: window, source, origin: 'https://w.example', data })
     for (const source of [popup, nested, null]) {
       post(source, { line: SIGNAL, context: 'x' })
       post(source, { line: BATCH, messages: forged })
@@ -228,7 +230,7 @@ describe('crossdomain child frames follow the level of their iframe on the paren
   })
 
   const fromChild = (data: Record<string, any>) =>
-    app.crossDomainIframeListener({ source, origin: ORIGIN, data: { context: 'c', ...data } })
+    app.crossDomainIframeListener({ currentTarget: window, source, origin: ORIGIN, data: { context: 'c', ...data } })
   const sentToChild = (line: string) =>
     source.postMessage.mock.calls.map((c: any[]) => c[0]).filter((m: any) => m.line === line)
   const batch = (level?: SanitizeLevel) =>
@@ -325,6 +327,7 @@ describe('stopping a crossdomain parent', () => {
 
     app.stop()
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://child.example',
       data: { line: POLL, context: 'c' },
@@ -376,7 +379,7 @@ describe('restarting a crossdomain parent', () => {
     }
     const parentWin = {
       postMessage: (data: any) =>
-        parent.crossDomainIframeListener({ source: childWin, origin: 'https://child.example', data }),
+        parent.crossDomainIframeListener({ currentTarget: window, source: childWin, origin: 'https://child.example', data }),
     }
     jest.spyOn(window, 'parent', 'get').mockReturnValue(parentWin as any)
     child = new App('key', undefined, options, () => {}, true) as any
@@ -439,5 +442,36 @@ describe('restarting a crossdomain parent', () => {
 
     expect(parent.active()).toBe(true)
     expect(child.active()).toBe(true)
+  })
+
+  test("a child's first start joins the session of the parent", async () => {
+    const stored = new Map<string, string>()
+    child.sessionStorage = {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => stored.set(k, v),
+      removeItem: (k: string) => stored.delete(k),
+    }
+    await startBoth()
+    const starts = (window.fetch as any).mock.calls.filter(([url]: any[]) => url.endsWith('/start'))
+    expect(JSON.parse(starts[1][1].body).token).toBe('tok')
+  })
+
+  test('id blocks of frames that are gone are used again, never one of a live frame', async () => {
+    await startBoth()
+    const signal = (context: string) =>
+      parent.crossDomainIframeListener({
+        currentTarget: window,
+        source: { parent: window, postMessage() {} },
+        origin: 'https://child.example',
+        data: { line: 'tracker inside a child iframe', context },
+      })
+    for (let i = 0; i < 200; i++) {
+      signal(`gone-${i}`)
+      poll()
+      await jest.advanceTimersByTimeAsync(250)
+    }
+    const live = parent.frameAlloc.get(child.contextId).order
+    const recent = [...Array(5)].map((_, i) => parent.frameAlloc.get(`gone-${195 + i}`).order)
+    expect(new Set([live, ...recent]).size).toBe(6)
   })
 })
