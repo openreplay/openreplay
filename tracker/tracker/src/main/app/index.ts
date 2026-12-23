@@ -41,7 +41,7 @@ import Message, {
 } from './messages.gen.js'
 import Nodes from './nodes/index.js'
 import NextNodes from './nodes/next_nodes.js'
-import { MASK_ORDER, pack } from './nodes/idSeq.js'
+import { MASK_LEVEL, MASK_ORDER, pack } from './nodes/idSeq.js'
 import { setSheetIDBase } from '../modules/constructedStyleSheets.js'
 import { setFakeTextIDBase } from './observer/cssInliner.js'
 import type { Options as ObserverOptions } from './observer/top_observer.js'
@@ -290,14 +290,19 @@ const parentTargets = (origins: Set<string> | null): string[] => {
   return referrer && origins.has(referrer) ? [referrer] : [...origins]
 }
 
-/** A frame inside a same-origin iframe is answered by the page that records both. */
-const isAncestor = (source: MessageEventSource | null): boolean => {
-  let w: Window = window
-  while (w.parent !== source) {
-    if (w.parent === w) return false
-    w = w.parent
+/**
+ * From the parent, or, for a frame inside a same-origin iframe, from the page that records both.
+ * That page has the origin of every window in between; any other ancestor is ignored.
+ */
+const isFromParent = ({ source, origin }: MessageEvent): boolean => {
+  if (source === window.parent) return true
+  let ancestor = window.parent
+  for (const ancestorOrigin of Array.from(window.location.ancestorOrigins ?? [])) {
+    if (ancestorOrigin !== origin || origin === 'null') return false
+    if (ancestor === source) return true
+    ancestor = ancestor.parent
   }
-  return true
+  return false
 }
 
 /** sandboxed frames report origin 'null' and can only be reached with '*' */
@@ -721,7 +726,7 @@ export default class App {
   }
   parentCrossDomainFrameListener = (event: MessageEvent) => {
     const { data } = event
-    if (!data || !isAncestor(event.source)) return
+    if (!data || !isFromParent(event)) return
     if (this.parentOrigins) {
       if (!this.parentOrigins.has(event.origin)) return
       this.parentTargets = [event.origin]
@@ -764,7 +769,8 @@ export default class App {
       }
     }
     if (data.line === proto.frameOrder) {
-      this.orderRequests.get(data.frame)?.(data.order)
+      const assign = this.orderRequests.get(data.frame)
+      if (typeof assign === 'function') assign(data.order)
     }
     if (data.line === proto.iframeId) {
       this.parentActive = true
@@ -961,17 +967,22 @@ export default class App {
     const child = frame.contentWindow && this.frameChild.get(frame.contentWindow)
     if (!child) return
     const loadedAt = Date.now()
-    setTimeout(() => {
+    const check = () => {
+      if (child.seen >= loadedAt) return
+      if (document.hidden) {
+        // the timers of a hidden page are too slow to tell
+        document.addEventListener('visibilitychange', () => setTimeout(check, 5000), { once: true })
+        return
+      }
       const id = this.nodes.getID(frame)
       const alloc = this.frameAlloc.get(child.ctx)
-      // timers of a hidden page are too slow to tell
-      if (child.seen >= loadedAt || document.hidden || id === undefined || !alloc) return
-      if (canAccessIframe(frame)) return
+      if (id === undefined || !alloc || canAccessIframe(frame)) return
       this.frameChild.delete(frame.contentWindow as Window)
       const root = pack(alloc.level, alloc.order, 0)
       this.send(CreateIFrameDocument(id, root))
       this.send(CreateElementNode(root + 1, root, 0, 'HTML', false))
-    }, 5000)
+    }
+    setTimeout(check, 5000)
   }
 
   /**
@@ -1054,10 +1065,14 @@ export default class App {
       const child = this.frameChild.get(event.source as Window)
       if (child) child.seen = Date.now()
       if (Array.isArray(data.nested)) {
-        data.nested.forEach((ctx: string) => this.frameAnyLastSeen.set(ctx, Date.now()))
+        data.nested.forEach((ctx: string) => {
+          if (this.frameAlloc.has(ctx)) this.frameAnyLastSeen.set(ctx, Date.now())
+        })
       }
     }
     if (data.line === proto.frameOrder) {
+      // frames below a child of the top page are on levels 2 and 3
+      if (data.level !== 2 && data.level !== MASK_LEVEL) return
       this.frameAnyLastSeen.set(data.frame, Date.now())
       void this.frameOrder(data.frame, data.level).then((order) => {
         const answer = { line: proto.frameOrder, frame: data.frame, order }

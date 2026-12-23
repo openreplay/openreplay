@@ -127,6 +127,28 @@ describe('crossdomain message origins', () => {
     expect(setToken).not.toHaveBeenCalled()
   })
 
+  test('an ancestor above the parent is obeyed only when every window in between has its origin', () => {
+    const page: any = {}
+    page.parent = page
+    jest.spyOn(window, 'parent', 'get').mockReturnValue({ parent: page } as any)
+    const app = makeApp({ enabled: true }, true)
+    const setToken = jest.spyOn(app.session, 'setSessionToken')
+    const command = (origin: string, ancestorOrigins: string[]) => {
+      Object.defineProperty(window.location, 'ancestorOrigins', { value: ancestorOrigins, configurable: true })
+      app.parentCrossDomainFrameListener({ source: page, origin, data: { line: ASSIGN, id: 1, token: 'tok' } })
+    }
+    try {
+      command('https://evil.example', ['https://shop.example', 'https://evil.example'])
+      command('null', ['null', 'null'])
+      expect(setToken).not.toHaveBeenCalled()
+
+      command('https://shop.example', ['https://shop.example', 'https://shop.example'])
+      expect(setToken).toHaveBeenCalledWith('tok', 'key')
+    } finally {
+      delete (window.location as any).ancestorOrigins
+    }
+  })
+
   test('a child with parentDomain only takes its token from that origin', () => {
     const parent = {}
     jest.spyOn(window, 'parent', 'get').mockReturnValue(parent as any)
