@@ -31,7 +31,6 @@ import {
   VText,
 } from './VirtualDOM';
 import { deleteRule, insertRule } from './safeCSSRules';
-import { getMsgPriority } from '../../messages/messageOrder';
 import {
   REPLAY_CSP,
   REPLAY_IFRAME_SANDBOX,
@@ -66,6 +65,8 @@ function deepActiveElement(doc: Document): Element | null {
   return el;
 }
 
+/** Node ids a cross-domain iframe gets, see the tracker's idSeq.ts */
+const FRAME_BLOCK_IDS = 2 ** 23;
 const IGNORED_ATTRS = ['autocomplete'];
 const isIgnoredAttr = (name: string) =>
   IGNORED_ATTRS.includes(name.toLowerCase());
@@ -84,6 +85,11 @@ export default class DOMManager extends ListWalker<Message> {
   private flushScheduled = false;
   /** required to keep track of iframes, frameId : vnodeId */
   private readonly iframeRoots: Record<number, number> = {};
+  /** documents of cross-domain iframes, each the first id of its frame's id block */
+  private readonly frameBlocks: Set<number> = new Set();
+  private readonly createdIds: Set<number> = new Set();
+  /** Assets come in batches of their own, which can precede the batch that creates their node (nodeId -> messages). */
+  private readonly earlyAssets: Map<number, Message[]> = new Map();
   private shadowRootParentMap: Map<number, number> = new Map();
   /** One per <body> of this page (the top document and any reconstructed iframe). */
   private spriteMaps: VSpriteMap[] = [];
@@ -185,11 +191,25 @@ export default class DOMManager extends ListWalker<Message> {
       return; // Ignoring
     }
     super.append(m);
-  }
 
-  // same CREATE -> MODIFY -> DELETE order fixMessageOrder gives a time group within one file
-  protected goesBefore(m: Message, other: Message): boolean {
-    return getMsgPriority(m.tp) < getMsgPriority(other.tp);
+    if (m.tp === MType.CreateElementNode || m.tp === MType.CreateTextNode) {
+      this.createdIds.add(m.id);
+      const early = this.earlyAssets.get(m.id);
+      if (!early) return;
+      this.earlyAssets.delete(m.id);
+      early.forEach((asset) => {
+        if (asset.time !== m.time) return;
+        this.removeAt(this.list.lastIndexOf(asset));
+        super.append(asset);
+      });
+    } else if (
+      (m.tp === MType.SetNodeAttribute || m.tp === MType.SetCssData) &&
+      !this.createdIds.has(m.id)
+    ) {
+      const early = this.earlyAssets.get(m.id);
+      if (early) early.push(m);
+      else this.earlyAssets.set(m.id, [m]);
+    }
   }
 
   private removeBodyScroll(id: number, vElem: VElement): void {
@@ -436,6 +456,7 @@ export default class DOMManager extends ListWalker<Message> {
         const vDoc = OnloadVRoot.fromDocumentNode(doc);
         vDoc.insertChildAt(vHTMLElement, 0);
         this.olVRoots.clear();
+        this.frameBlocks.clear();
         this.pendingRootInserts.clear();
         this.clampedScrolls.clear();
         this.olVRoots.set(0, vDoc); // watchout: id==0 for both Document and documentElement
@@ -657,6 +678,12 @@ export default class DOMManager extends ListWalker<Message> {
             // once
             this.showVModeBadge = undefined;
           }
+        }
+
+        if (msg.id > 0 && msg.id % FRAME_BLOCK_IDS === 0) {
+          // the frame started again, or took the ids of one that is gone
+          if (this.frameBlocks.has(msg.id)) this.forgetFrameBlock(msg.id);
+          this.frameBlocks.add(msg.id);
         }
 
         // Real iframes
@@ -971,6 +998,23 @@ export default class DOMManager extends ListWalker<Message> {
         }
       });
     }
+  }
+
+  private forgetFrameBlock(firstId: number) {
+    [
+      this.vElements,
+      this.vTexts,
+      this.olVRoots,
+      this.shadowRootParentMap,
+      this.olStyleSheets,
+      this.pendingStyleRules,
+      this.pendingSelectValues,
+      this.dialogModes,
+    ].forEach((map: Map<number, unknown>) => {
+      map.forEach((_, id) => {
+        if (id >= firstId && id < firstId + FRAME_BLOCK_IDS) map.delete(id);
+      });
+    });
   }
 
   private applyNodeScroll(node: Element, x: number, y: number) {

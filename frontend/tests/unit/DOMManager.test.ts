@@ -348,3 +348,51 @@ describe('replay DOM changed outside the recording', () => {
     expect(tags()).toEqual(['P', 'H2', 'UL', 'H1']);
   });
 });
+
+describe('replayed page structure', () => {
+  const at = (time: number, ...msgs: any[]) =>
+    msgs.forEach((m) => manager.append({ ...m, time }));
+  const el = (id: number, parentID: number, index: number, tag: string) => ({
+    tp: MType.CreateElementNode,
+    id,
+    parentID,
+    index,
+    tag,
+    svg: false,
+  });
+  const page = [
+    { tp: MType.CreateDocument },
+    el(1, 0, 0, 'HEAD'),
+    el(2, 0, 1, 'BODY'),
+  ];
+
+  // everything the tracker sends in one commit has the same timestamp
+  it('applies the messages of one commit in the order they were recorded', async () => {
+    at(0, ...page, el(3, 2, 0, 'UL'));
+    at(0, el(4, 3, 0, 'P'), el(5, 3, 1, 'H1'), el(6, 3, 2, 'H2'));
+    at(50, { tp: MType.RemoveNode, id: 4 }, el(7, 3, 2, 'H3'));
+    for (const t of [0, 50]) await manager.moveReady(t);
+    const tags = [...frameDoc.querySelector('ul')!.children].map((e) => e.tagName);
+    expect(tags).toEqual(['H1', 'H2', 'H3']);
+  });
+
+  it('shows a cross-domain iframe that started again with the same node ids', async () => {
+    const block = 2 ** 30 + 2 ** 23;
+    const frame = (tag: string) => [
+      { tp: MType.CreateIFrameDocument, frameID: 3, id: block },
+      el(block + 1, block, 0, 'HTML'),
+      el(block + 2, block + 1, 0, 'BODY'),
+      el(block + 3, block + 2, 0, tag),
+    ];
+    at(0, ...page, el(3, 2, 0, 'IFRAME'));
+    at(10, ...frame('H1'));
+    at(20, ...frame('H2'));
+    for (const t of [0, 10, 20, 30]) {
+      await manager.moveReady(t);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const doc = frameDoc.querySelector('iframe')!.contentDocument!;
+    expect(doc.querySelector('h1')).toBeNull();
+    expect(doc.querySelector('h2')).not.toBeNull();
+  });
+});

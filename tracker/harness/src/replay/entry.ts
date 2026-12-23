@@ -31,10 +31,17 @@ function ser(n: Node): string {
   engine.attach(host)
   const msgs: any[] = []
   let t = 1
+  let commit = 0
   for (const tu of tuples) {
+    // messages of one commit share its timestamp; the core suite has no commits
+    if (tu[0] === 0) {
+      if (tu[1] !== commit) t++
+      commit = tu[1]
+      continue
+    }
     const m: any = translate(tu)
     if (!m) continue
-    m.time = t++
+    m.time = commit ? t : t++
     m.tabId = 'tab'
     msgs.push(m)
   }
