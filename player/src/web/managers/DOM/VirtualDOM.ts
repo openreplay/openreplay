@@ -439,7 +439,8 @@ export class OnloadVRoot extends PromiseQueue<VRoot> {
             /* IFrame case: creating Document */
             const doc = host.contentDocument;
             if (doc) {
-              resolve(new VDocument(() => doc));
+              // read again when written to: a move still to be flushed gives the iframe a new document
+              resolve(new VDocument(() => host.contentDocument ?? doc));
             } else {
               host.addEventListener('load', () => {
                 const doc = host.contentDocument;
