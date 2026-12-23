@@ -17,6 +17,7 @@ import {
   createEventListener,
   deleteEventListener,
   frameStorage,
+  generateRandomId,
   getTimezone,
   IN_BROWSER,
   now,
@@ -290,21 +291,6 @@ const parentTargets = (origins: Set<string> | null): string[] => {
   return referrer && origins.has(referrer) ? [referrer] : [...origins]
 }
 
-/**
- * From the parent, or, for a frame inside a same-origin iframe, from the page that records both.
- * That page has the origin of every window in between; any other ancestor is ignored.
- */
-const isFromParent = ({ source, origin }: MessageEvent): boolean => {
-  if (source === window.parent) return true
-  let ancestor = window.parent
-  for (const ancestorOrigin of Array.from(window.location.ancestorOrigins ?? [])) {
-    if (ancestorOrigin !== origin || origin === 'null') return false
-    if (ancestor === source) return true
-    ancestor = ancestor.parent
-  }
-  return false
-}
-
 /** sandboxed frames report origin 'null' and can only be reached with '*' */
 const replyTarget = (event: MessageEvent): string =>
   event.origin && event.origin !== 'null' ? event.origin : '*'
@@ -361,6 +347,8 @@ export default class App {
   public networkPaused = false
   private bc: BroadcastChannel | null = null
   private readonly contextId: string
+  /** child: sent to the parent window only, so whoever answers with it can read that window */
+  private readonly frameKey = generateRandomId(16)
   /** child side: origins from crossdomain.parentDomain, null when '*' or unset */
   private readonly parentOrigins: Set<string> | null
   private parentTargets: string[]
@@ -682,7 +670,8 @@ export default class App {
   private iframeDebugInterval: ReturnType<typeof setInterval> | null = null
   /** stamp every outbound post to the parent window, for the child debug snapshot */
   private postToParent(message: Record<string, unknown>) {
-    for (const origin of this.parentTargets) window.parent.postMessage(message, origin)
+    const keyed = { ...message, key: this.frameKey }
+    for (const origin of this.parentTargets) window.parent.postMessage(keyed, origin)
     this.lastSentToParentAt = Date.now()
   }
 
@@ -726,7 +715,8 @@ export default class App {
   }
   parentCrossDomainFrameListener = (event: MessageEvent) => {
     const { data } = event
-    if (!data || !isFromParent(event)) return
+    // a frame inside a same-origin iframe is answered by the page around that iframe
+    if (!data || (event.source !== window.parent && data.key !== this.frameKey)) return
     if (this.parentOrigins) {
       if (!this.parentOrigins.has(event.origin)) return
       this.parentTargets = [event.origin]
@@ -905,6 +895,10 @@ export default class App {
   }
 
   /** records the last command/signal we posted to a given child iframe context (debug) */
+  private replyToFrame(event: MessageEvent, message: Record<string, unknown>) {
+    // @ts-ignore
+    event.source?.postMessage({ ...message, key: event.data.key }, replyTarget(event))
+  }
   private recordSentToFrame(ctx: string | undefined, line: string) {
     if (!ctx) return
     this.frameLastSent.set(ctx, { line: protoLabel[line] ?? line, t: Date.now() })
@@ -938,8 +932,7 @@ export default class App {
         message.level = this.sanitizer.getLevel(nodeId)
       }
     }
-    // @ts-ignore
-    event.source?.postMessage(message, replyTarget(event))
+    this.replyToFrame(event, message)
     this.recordSentToFrame(ctx, proto.startIframe)
     this.debug.log('Re-adopting orphaned crossdomain iframe', ctx)
   }
@@ -990,6 +983,27 @@ export default class App {
    * tracked child iframe and the freshness of our two-way communication with it. Lets us
    * see in replay which crossdomain iframe went silent and on which leg of the handshake.
    */
+  private forgetFrame(ctx: string) {
+    this.frameOrigin.delete(ctx)
+    this.frameLastSeen.delete(ctx)
+    this.frameAnyLastSeen.delete(ctx)
+    this.frameBatchLastSeen.delete(ctx)
+    this.frameLastSent.delete(ctx)
+    this.reAdoptCooldown.delete(ctx)
+    this.everTrackedFrames.delete(ctx)
+    this.freeFrameOrder(ctx)
+  }
+  /** An embedded page can send any number of context names: makes room for a new one, unless all are in use. */
+  private hasRoomForFrame(ctx: string): boolean {
+    if (this.frameAnyLastSeen.has(ctx) || this.frameAnyLastSeen.size < 1000) return true
+    const staleAfter = Date.now() - this.FRAME_STALE_MS
+    for (const [known, seen] of this.frameAnyLastSeen) {
+      if (seen > staleAfter) continue
+      this.forgetFrame(known)
+      return true
+    }
+    return false
+  }
   /** drop debug entries for contexts we have neither heard from nor messaged in this long */
   private readonly XDOMAIN_DEBUG_RETENTION_MS = 10 * 60_000
   private emitCrossdomainDebug = () => {
@@ -1027,13 +1041,7 @@ export default class App {
       const seen = this.frameAnyLastSeen.get(ctx) ?? 0
       const sentT = this.frameLastSent.get(ctx)?.t ?? 0
       if (Math.max(seen, sentT) < cutoff) {
-        this.frameOrigin.delete(ctx)
-        this.frameAnyLastSeen.delete(ctx)
-        this.frameBatchLastSeen.delete(ctx)
-        this.frameLastSent.delete(ctx)
-        this.reAdoptCooldown.delete(ctx)
-        this.everTrackedFrames.delete(ctx)
-        this.freeFrameOrder(ctx)
+        this.forgetFrame(ctx)
       }
     }
     const payload = { t: now, count: frames.length, frames }
@@ -1058,6 +1066,7 @@ export default class App {
     if (!data) return
     // Debug: remember when we last heard *anything* from this context, and its domain.
     if (data.context) {
+      if (!this.hasRoomForFrame(data.context)) return
       this.frameAnyLastSeen.set(data.context, Date.now())
       if (event.origin && !this.frameOrigin.has(data.context)) {
         this.frameOrigin.set(data.context, event.origin)
@@ -1073,11 +1082,10 @@ export default class App {
     if (data.line === proto.frameOrder) {
       // frames below a child of the top page are on levels 2 and 3
       if (data.level !== 2 && data.level !== MASK_LEVEL) return
+      if (!this.hasRoomForFrame(data.frame)) return
       this.frameAnyLastSeen.set(data.frame, Date.now())
       void this.frameOrder(data.frame, data.level).then((order) => {
-        const answer = { line: proto.frameOrder, frame: data.frame, order }
-        // @ts-ignore
-        event.source?.postMessage(answer, replyTarget(event))
+        this.replyToFrame(event, { line: proto.frameOrder, frame: data.frame, order })
       })
       return
     }
@@ -1088,8 +1096,7 @@ export default class App {
       // a discarded parent answers every child that polls or signals with a discard; the child
       // stops polling once it has discarded
       if (this.disposed) {
-        // @ts-ignore
-        event.source?.postMessage({ line: proto.killIframe, discard: true }, replyTarget(event))
+        this.replyToFrame(event, { line: proto.killIframe, discard: true })
         return
       }
     }
@@ -1106,8 +1113,7 @@ export default class App {
       return
     }
     if (data.line === proto.iframeSignal) {
-      // @ts-ignore
-      event.source?.postMessage({ ping: true, line: proto.parentAlive }, replyTarget(event))
+      this.replyToFrame(event, { ping: true, line: proto.parentAlive })
       this.recordSentToFrame(data.context, proto.parentAlive)
       const signalId = async () => {
         if (event.source === null) {
@@ -1142,8 +1148,7 @@ export default class App {
             givesOrders: true,
           }
           this.debug.log('Got child frame signal; nodeId', id, event.source, iframeData)
-          // @ts-ignore
-          event.source?.postMessage(iframeData, replyTarget(event))
+          this.replyToFrame(event, iframeData)
           this.recordSentToFrame(data.context, proto.iframeId)
         } catch (e) {
           console.error(e)
@@ -1272,8 +1277,7 @@ export default class App {
         }
       }
       if (message.level !== SanitizeLevel.Hidden) {
-        // @ts-ignore
-        event.source?.postMessage(message, replyTarget(event))
+        this.replyToFrame(event, message)
         this.recordSentToFrame(context, nextCommand)
       }
       if (this.pollingQueue[nextCommand].length === 0) {

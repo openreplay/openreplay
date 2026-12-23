@@ -127,26 +127,46 @@ describe('crossdomain message origins', () => {
     expect(setToken).not.toHaveBeenCalled()
   })
 
-  test('an ancestor above the parent is obeyed only when every window in between has its origin', () => {
-    const page: any = {}
-    page.parent = page
-    jest.spyOn(window, 'parent', 'get').mockReturnValue({ parent: page } as any)
+  test('an ancestor above the parent is obeyed only with the key the parent window got', () => {
+    const page = {}
+    const parent = { parent: page, postMessage: jest.fn() }
+    jest.spyOn(window, 'parent', 'get').mockReturnValue(parent as any)
     const app = makeApp({ enabled: true }, true)
     const setToken = jest.spyOn(app.session, 'setSessionToken')
-    const command = (origin: string, ancestorOrigins: string[]) => {
-      Object.defineProperty(window.location, 'ancestorOrigins', { value: ancestorOrigins, configurable: true })
-      app.parentCrossDomainFrameListener({ source: page, origin, data: { line: ASSIGN, id: 1, token: 'tok' } })
-    }
-    try {
-      command('https://evil.example', ['https://shop.example', 'https://evil.example'])
-      command('null', ['null', 'null'])
-      expect(setToken).not.toHaveBeenCalled()
+    app.postToParent({ line: SIGNAL })
+    const { key } = (parent.postMessage as any).mock.calls[0][0]
+    const command = (data: object) =>
+      app.parentCrossDomainFrameListener({
+        source: page,
+        origin: 'https://shop.example',
+        data: { line: ASSIGN, id: 1, token: 'tok', ...data },
+      })
 
-      command('https://shop.example', ['https://shop.example', 'https://shop.example'])
-      expect(setToken).toHaveBeenCalledWith('tok', 'key')
-    } finally {
-      delete (window.location as any).ancestorOrigins
-    }
+    command({})
+    command({ key: 'guess' })
+    expect(setToken).not.toHaveBeenCalled()
+    command({ key })
+    expect(setToken).toHaveBeenCalledWith('tok', 'key')
+  })
+
+  test('an embedded page cannot make the parent remember any number of frames', () => {
+    jest.useFakeTimers()
+    const app = makeApp({ enabled: true })
+    const child = childWindow()
+    const poll = (context: string) =>
+      app.crossDomainIframeListener({
+        currentTarget: window,
+        source: child,
+        origin: 'https://w.example',
+        data: { line: 'polling', context },
+      })
+    for (let i = 0; i < 3000; i++) poll(`flood-${i}`)
+    expect(app.frameAnyLastSeen.size).toBe(1000)
+    jest.advanceTimersByTime(2000)
+    poll('real')
+    expect(app.frameAnyLastSeen.has('real')).toBe(true)
+    expect(app.frameAnyLastSeen.size).toBe(1000)
+    jest.useRealTimers()
   })
 
   test('a child with parentDomain only takes its token from that origin', () => {
