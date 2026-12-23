@@ -112,7 +112,7 @@ export const patchConsole = (console, ctx) => {
 
   // errors have their own allowance: chatty logging must not push them out
   const track = (level, args) => {
-    if (level === "error" ? ++errors > 50 : ++n > 10) return;
+    if (level === "error" ? ++errors > 10 : ++n > 10) return;
     try {
       sendConsoleLog(level, args);
     } catch (e) {

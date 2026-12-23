@@ -465,7 +465,7 @@ export default defineBackground(() => {
       },
       tabId,
       // the retries can outlive the state they were started for
-      () => recState.recording !== recording,
+      () => stopping || recState.recording !== recording,
     );
   }
 
@@ -499,7 +499,8 @@ export default defineBackground(() => {
     if (details.frameId !== 0) return; // top frame only
     const rec = await recStateStore.getValue();
     if (rec.recording === "stopped") {
-      // a reload took the save dialog with it: bring it back
+      // a reload took the save dialog with it: bring it back, unless a save it started goes through
+      await saving;
       if ((await getPending())?.tabId === details.tabId) {
         await mountUi({ ...rec, recording: "finished" }, details.tabId);
       }
@@ -593,10 +594,7 @@ export default defineBackground(() => {
       audioPerm: permToState(data.permissions, data.mic),
     });
 
-    if (data.area === "tab") {
-      const tabId = await resolveTabId();
-      if (tabId != null) await setRecState({ activeTabId: tabId });
-    }
+    if (data.area === "tab") await setRecState({ activeTabId: pageId });
 
     const mounted = await sendToTab(
       "content:mount",
@@ -888,7 +886,12 @@ export default defineBackground(() => {
     notifyPopup("popup:mic-status", { status: true });
   });
 
-  onMessage("ort:save-spot", ({ data }) => saveSpot(data.spot));
+  let saving: Promise<unknown> | null = null;
+  onMessage("ort:save-spot", ({ data }) => {
+    const result = saveSpot(data.spot);
+    saving = result.catch(() => {});
+    return result;
+  });
 
   /**
    * Create the Spot and hand the upload to the offscreen document. Nothing is
