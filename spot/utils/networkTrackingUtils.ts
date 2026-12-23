@@ -193,36 +193,25 @@ export function filterHeaders(
   return filteredHeaders;
 }
 
+// "a=1&b=2", or "a=1,b=2" as the network proxy writes form data
+const formField = /(^|[&,])([^=&,]+)=([\s\S]*?)(?=[&,][^=&,]+=|$)/g;
+
 // JSON or form data
 export function filterBody(body: any): string {
   if (!body) {
     return body;
   }
-
-  let parsedBody;
-  let isJSON = false;
-
+  const text = typeof body === "string" ? body : JSON.stringify(body);
   try {
-    parsedBody = JSON.parse(body);
-    isJSON = true;
-  } catch (e) {
-    // not json
-  }
-
-  if (isJSON) {
+    const parsedBody = JSON.parse(text);
     obscureSensitiveData(parsedBody);
     return JSON.stringify(parsedBody);
-  } else if (typeof body === "string" && !body.includes("=")) {
-    return body;
-  } else {
-    const params = new URLSearchParams(body);
-    for (const key of params.keys()) {
-      if (sensitiveParams.has(key.toLowerCase())) {
-        params.set(key, "******");
-      }
-    }
-
-    return params.toString();
+  } catch (e) {
+    return text.replace(formField, (field, separator, key) =>
+      sensitiveParams.has(key.trim().toLowerCase())
+        ? `${separator}${key}=******`
+        : field,
+    );
   }
 }
 
@@ -296,7 +285,7 @@ export function mergeRequests(
   proxyNetworkRequests: SpotNetworkRequest[],
 ): SpotNetworkRequest[] {
   const makeKey = (r: SpotNetworkRequest) =>
-    `${r.method}::${tryFilterUrl(r.url)}`;
+    `${r.method.toUpperCase()}::${tryFilterUrl(r.url)}`;
   const byKey = new Map<string, SpotNetworkRequest[]>();
   for (const proxyReq of proxyNetworkRequests) {
     const key = makeKey(proxyReq);
