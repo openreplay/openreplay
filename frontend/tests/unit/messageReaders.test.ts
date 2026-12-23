@@ -413,10 +413,10 @@ describe('MobFileParser, files mixing v1 and v2 batches', () => {
   });
 });
 
-describe('MobFileParser, half-written v2 batches', () => {
+describe('MobFileParser, half-written and swapped v2 batches', () => {
   const T0 = 1_700_000_000_000;
-  const batch = (t: number, ids: number[]) => [
-    ...[81, 2, ...uint(1), ...uint(0), ...uint((T0 + t) * 2)],
+  const batch = (t: number, ids: number[], firstIndex = 0) => [
+    ...[81, 2, ...uint(1), ...uint(firstIndex), ...uint((T0 + t) * 2)],
     ...str('https://example.com/'),
     ...timestamp(T0 + t),
     ...tabData('A'),
@@ -438,6 +438,11 @@ describe('MobFileParser, half-written v2 batches', () => {
         read(bytes(V2_HEADER, batch(5, [9]), cut.slice(0, at), cut, batch(20, [4]))),
       ).toEqual({ ids: [9, 1, 2, 3, 4], readError: true });
     }
+  });
+
+  test('batches with one timestamp are put back in the order they were recorded', () => {
+    const file = bytes(V2_HEADER, batch(10, [3], 50), batch(10, [1, 2], 20), batch(5, [9], 0));
+    expect(read(file).ids).toEqual([9, 1, 2, 3]);
   });
 
   test('a batch split between chunks is not taken for a cut one', () => {
