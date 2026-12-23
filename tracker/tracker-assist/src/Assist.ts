@@ -1469,7 +1469,12 @@ export default class Assist {
     // safe: captureStream() throws on a canvas with cross-origin content
     const captureCanvas = app.safe((node: Node) => {
       // an agent joining restarts the tracker, which calls this for every canvas again
-      if (!this.socket?.connected || !this.agentsConnected || !this.sessionApproved) return;
+      if (!this.agentsConnected || !this.sessionApproved) return;
+      if (!this.socket?.connected) {
+        // agents known from the last socket may be gone: the server announces the ones still there
+        this.socket?.once("AGENTS_CONNECTED", () => captureCanvas(node));
+        return;
+      }
       const id = app.nodes.getID(node);
       if (id && hasTag(node, "canvas") && !isMaskedCanvas(id)) {
         this.stopCanvasStream(id);

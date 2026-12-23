@@ -1204,11 +1204,19 @@ describe('Assist — call consent and masking', () => {
     const snapshot = () => nodeCallbacks.forEach((cb) => cb(canvas))
     startAssist()
     assist.onStart() // a tracker stop and start
-    fakeSocket.connected = true
     snapshot()
     expect(live()).toBe(0)
 
+    // a tracker restart: the new socket isn't connected yet, a1 may be gone
     assist.agents = { a1: {}, }
+    const announced: any[] = []
+    fakeSocket.once = (_: string, cb: any) => announced.push(cb)
+    snapshot()
+    expect(live()).toBe(0)
+    fakeSocket.connected = true
+    announced.forEach((cb) => cb())
+    expect(live()).toBe(1)
+
     snapshot()
     snapshot() // another agent joined
     expect(live()).toBe(1)
