@@ -413,7 +413,7 @@ describe('Assist — requestConfirm popup flow (socket)', () => {
     // freeze the restart before it reaches timers/app.start
     waitStatus: jest.fn(() => new Promise(() => {})),
     allowAppStart: jest.fn(),
-    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), scanTree: jest.fn(), },
     sanitizer: { isHidden: jest.fn(() => false), },
   })
 
@@ -638,7 +638,7 @@ describe('Assist — session reconnect with agents already watching', () => {
     // freeze the restart before it reaches timers/app.start
     waitStatus: jest.fn(() => new Promise(() => {})),
     allowAppStart: jest.fn(),
-    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), scanTree: jest.fn(), },
     sanitizer: { isHidden: jest.fn(() => false), },
   })
 
@@ -795,7 +795,7 @@ describe('Assist — socket refused by the server', () => {
     clearBuffers: jest.fn(),
     waitStatus: jest.fn(() => new Promise(() => {})),
     allowAppStart: jest.fn(),
-    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), scanTree: jest.fn(), },
     sanitizer: { isHidden: jest.fn(() => false), },
   })
 
@@ -924,7 +924,7 @@ describe('Assist — teardown when the last agent leaves', () => {
     clearBuffers: jest.fn(),
     waitStatus: jest.fn(() => new Promise(() => {})),
     allowAppStart: jest.fn(),
-    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+    nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), scanTree: jest.fn(), },
     sanitizer: { isHidden: jest.fn(() => false), },
   })
 
@@ -1201,6 +1201,7 @@ describe('Assist — call consent and masking', () => {
       return { getTracks: () => [t,], }
     })
     const live = () => tracks.filter((t) => t.stop.mock.calls.length === 0).length
+    jest.useFakeTimers()
     const snapshot = () => nodeCallbacks.forEach((cb) => cb(canvas))
     startAssist()
     assist.onStart() // a tracker stop and start
@@ -1209,12 +1210,13 @@ describe('Assist — call consent and masking', () => {
 
     // a tracker restart: the new socket isn't connected yet, a1 may be gone
     assist.agents = { a1: {}, }
-    const announced: any[] = []
-    fakeSocket.once = (_: string, cb: any) => announced.push(cb)
+    fakeSocket.connected = false
     snapshot()
     expect(live()).toBe(0)
     fakeSocket.connected = true
-    announced.forEach((cb) => cb())
+    app.nodes.scanTree = (cb: any) => cb(canvas)
+    handlers['AGENTS_CONNECTED'](['a1',])
+    jest.advanceTimersByTime(0)
     expect(live()).toBe(1)
 
     snapshot()
@@ -1223,6 +1225,7 @@ describe('Assist — call consent and masking', () => {
 
     handlers['NO_AGENT']()
     expect(live()).toBe(0)
+    jest.useRealTimers()
   })
 
   test('disableCanvas turns canvas streaming off', () => {
@@ -1289,7 +1292,7 @@ describe('Assist — singleStream', () => {
       clearBuffers: jest.fn(),
       waitStatus: jest.fn(() => Promise.resolve()),
       allowAppStart: jest.fn(),
-      nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), },
+      nodes: { attachNodeCallback: jest.fn(), getID: jest.fn(), getNode: jest.fn(), scanTree: jest.fn(), },
       sanitizer: { isHidden: jest.fn(() => false), },
     }
     socketApp.setNetworkPaused = jest.fn((paused: boolean) => {
