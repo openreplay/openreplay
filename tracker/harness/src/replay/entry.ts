@@ -1,6 +1,7 @@
 // Replays tracker tuples through the real player (ReplayEngine = Screen + PagesManager)
 // and serializes the painted DOM in the harness format.
 import ReplayEngine from '../../../../mcp_app/src/player/ReplayEngine'
+import { fixMessageOrder } from '@openreplay/player/web/messages/messageOrder'
 import translate from '@openreplay/player/web/messages/tracker.gen'
 
 function ser(n: Node): string {
@@ -45,7 +46,8 @@ function ser(n: Node): string {
     m.tabId = 'tab'
     msgs.push(m)
   }
-  engine.loadMessages(msgs, t + 1)
+  // as for a recording loaded from its file
+  engine.loadMessages(fixMessageOrder(msgs), t + 1)
   await new Promise((r) => setTimeout(r, 100))
   engine.jump(t + 1)
   await new Promise((r) => setTimeout(r, 300))
