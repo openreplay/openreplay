@@ -527,6 +527,34 @@ function check_clickhouse_password() {
     rm -f "$tmp"
 }
 
+# chalice wants JWT and SCIM secrets of 30 or more characters, and the
+# secrets-check migration hook stops the upgrade on a shorter one. A
+# v1.28.0 install has 20, and the upgrade keeps old values. Give each short
+# key a new value in vars.yaml before helm, one key at a time: a stop and
+# rerun then rotates only the keys that are still short
+# (specs/CheckJwtSecrets.tla).
+function check_jwt_secrets() {
+    local vars="${OR_DIR}/vars.yaml" tmp key value secret warned=0
+    secret=$(yq 'explode(.) | .global.orAppSecrets.existingSecret // ""' "$vars")
+    if [[ -n $secret ]]; then
+        log warn "The JWT secrets are in your Secret ${BWHITE}${secret}${YELLOW}. Each JWT and SCIM key in it must have 30 or more characters, else the upgrade stops."
+        return
+    fi
+    for key in assistJWTSecret jwtSecret jwtSpotSecret jwtRefreshSecret jwtSpotRefreshSecret jwtMcpSecret scimAccessSecretKey scimRefreshSecretKey; do
+        value=$(yq "explode(.) | .global.${key} // \"\"" "$vars")
+        [[ -z $value || ${#value} -ge 30 ]] && continue
+        # Warn before the write: after a stop, the rerun finds a long key.
+        [[ $key == scim* ]] && log warn "New ${key}: connect SCIM again in your IdP after the upgrade."
+        [[ $key != scim* && $warned -eq 0 ]] && warned=1 &&
+            log warn "New JWT secrets: all users must log in again after the upgrade."
+        log info "New value for ${BWHITE}global.${key}${GREEN}, it had ${#value} characters"
+        tmp=$(mktemp)
+        NEW_SECRET=$(openssl rand -hex 64) yq ".global.${key} = strenv(NEW_SECRET)" "$vars" >"$tmp"
+        sudo cp "$tmp" "$vars"
+        rm -f "$tmp"
+    done
+}
+
 # OSS never upgrades the databases chart after install, so a release upgrade
 # moves the ClickHouse server to the release image on the statefulset
 # directly. Run from scripts/helmcharts, after vars.yaml is merged: a tag
@@ -709,6 +737,7 @@ function upgrade() {
     fi
 
     [[ $RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password
+    [[ $RELEASE_UPGRADE -eq 1 ]] && check_jwt_secrets
 
     clone_repo
     err_cd openreplay/scripts/helmcharts
