@@ -86,18 +86,17 @@ func (e *handlersImpl) createSpot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	previewImage, err := getSpotPreview(req.Preview)
+	if err != nil {
+		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, err, startTime, r.URL.Path, bodySize)
+		return
+	}
+
 	// Creat a spot
 	currUser := r.Context().Value("userData").(*user.User)
 	newSpot, err := e.spots.Add(currUser, req.Name, req.Comment, req.Duration, req.Crop)
 	if err != nil {
 		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusInternalServerError, err, startTime, r.URL.Path, bodySize)
-		return
-	}
-
-	// Parse and upload preview image
-	previewImage, err := getSpotPreview(req.Preview)
-	if err != nil {
-		e.responser.ResponseWithError(e.log, r.Context(), w, http.StatusBadRequest, err, startTime, r.URL.Path, bodySize)
 		return
 	}
 
