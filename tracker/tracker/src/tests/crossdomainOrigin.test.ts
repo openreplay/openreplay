@@ -103,7 +103,14 @@ describe('crossdomain message origins', () => {
     expect(app.messages).toEqual([])
 
     const messages = [[27, 'child', '{}']]
-    post(childWindow(), { line: BATCH, messages })
+    const child = childWindow()
+    // in a part of the page that isn't recorded
+    post(child, { line: BATCH, messages })
+    expect(app.messages).toEqual([])
+
+    app.frameOf = () => document.createElement('iframe')
+    app.nodes.getID = () => 5
+    post(child, { line: BATCH, messages })
     expect(app.messages).toEqual(messages)
   })
 

@@ -328,12 +328,13 @@ export default function (app: App, options?: MouseHandlerOptions): void {
       const id = app.nodes.getID(target)
       if (id !== undefined) {
         const { scrollWidth, scrollHeight } = document.documentElement
+        const [left, top] = app.observer.getDocumentOffset(document)
         // the parent page places a cross-domain iframe's click by its spot in the visible frame
         const normalizedX = roundNumber(
-          app.insideIframe ? e.clientX / window.innerWidth : e.pageX / scrollWidth,
+          app.insideIframe ? (e.clientX + left) / window.innerWidth : e.pageX / scrollWidth,
         )
         const normalizedY = roundNumber(
-          app.insideIframe ? e.clientY / window.innerHeight : e.pageY / scrollHeight,
+          app.insideIframe ? (e.clientY + top) / window.innerHeight : e.pageY / scrollHeight,
         )
 
         sendMouseMove()

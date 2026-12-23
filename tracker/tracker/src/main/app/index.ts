@@ -41,7 +41,7 @@ import Message, {
 } from './messages.gen.js'
 import Nodes from './nodes/index.js'
 import NextNodes from './nodes/next_nodes.js'
-import { MASK_NODE, MASK_ORDER, pack } from './nodes/idSeq.js'
+import { MASK_ORDER, pack } from './nodes/idSeq.js'
 import { setSheetIDBase } from '../modules/constructedStyleSheets.js'
 import { setFakeTextIDBase } from './observer/cssInliner.js'
 import type { Options as ObserverOptions } from './observer/top_observer.js'
@@ -379,6 +379,8 @@ export default class App {
   private rootLevel: SanitizeLevel = SanitizeLevel.Plain
   private pageFrames: HTMLIFrameElement[] = []
   private frameOderNumber = 0
+  /** the <iframe> and the id block this recording was started with: the parent may assign new ones since */
+  private recordedAs: { host?: number; order?: number } = {}
   private frameLevel = 0
   private emptyBatchCounter = 0
   private lastHiddenAt: number | null = null
@@ -771,13 +773,12 @@ export default class App {
       this.joinParentSession(data.token as string)
       this.frameOderNumber = data.frameOrderNumber
       this.frameLevel = data.frameLevel
+      this.parentGivesOrders = data.givesOrders === true
       this.debug.log('starting iframe tracking', data)
       this.allowAppStart()
     }
     if (data.line === proto.killIframe) {
-      if (this.active()) {
-        this.stop()
-      }
+      this.stop()
     }
   }
 
@@ -785,7 +786,7 @@ export default class App {
     this.session.setSessionToken(token, this.projectKey)
     // without a version next to it the token counts as another tracker's, and a new session starts
     this.storeSessionVersion(this.getSessionVersionHash())
-    this.lastTokenReceived = { tok: token.slice(-8), at: Date.now() }
+    this.lastTokenReceived = { tok: String(token).slice(-8), at: Date.now() }
   }
 
   trackedFrames: string[] = []
@@ -816,16 +817,15 @@ export default class App {
   private frameAlloc: Map<string, { order: number; level: number }> = new Map()
   private usedOrdersByLevel: Map<number, Set<number>> = new Map()
   private readonly orderRequests: Map<string, (order: number) => void> = new Map()
+  /** false in the top page, and below a parent with an older tracker */
+  private parentGivesOrders = false
   /** The top page hands out the orders, also for frames inside a child: a child only knows its own. */
   private frameOrder(ctx: string, level: number): Promise<number> {
-    if (!this.insideIframe || this.frameAlloc.has(ctx)) {
+    if (!this.parentGivesOrders || this.frameAlloc.has(ctx)) {
       return Promise.resolve(this.allocateFrameOrder(ctx, level))
     }
     return new Promise((resolve) => {
-      // a parent with an older tracker doesn't answer
-      const timeout = setTimeout(() => resolve(this.allocateFrameOrder(ctx, level)), 1000)
       this.orderRequests.set(ctx, (order) => {
-        clearTimeout(timeout)
         this.orderRequests.delete(ctx)
         this.frameAlloc.set(ctx, { order, level })
         resolve(order)
@@ -968,7 +968,7 @@ export default class App {
       if (child.seen >= loadedAt || document.hidden || id === undefined || !alloc) return
       if (canAccessIframe(frame)) return
       this.frameChild.delete(frame.contentWindow as Window)
-      const root = pack(alloc.level, alloc.order, MASK_NODE - 1)
+      const root = pack(alloc.level, alloc.order, 0)
       this.send(CreateIFrameDocument(id, root))
       this.send(CreateElementNode(root + 1, root, 0, 'HTML', false))
     }, 5000)
@@ -1040,6 +1040,8 @@ export default class App {
     // only the iframes of the window that got the message, not an opener, popup or deeper frame
     const receiver = event.currentTarget
     if (event.source === receiver || (event.source as Window | null)?.parent !== receiver) return
+    // a same-origin iframe with a tracker of its own answers its frames itself
+    if (receiver !== window && (receiver as any).__OPENREPLAY__) return
     if (this.childOrigins && !this.childOrigins.has(event.origin)) return
     const { data } = event
     if (!data) return
@@ -1051,7 +1053,9 @@ export default class App {
       }
       const child = this.frameChild.get(event.source as Window)
       if (child) child.seen = Date.now()
-      data.nested?.forEach((ctx: string) => this.frameAnyLastSeen.set(ctx, Date.now()))
+      if (Array.isArray(data.nested)) {
+        data.nested.forEach((ctx: string) => this.frameAnyLastSeen.set(ctx, Date.now()))
+      }
     }
     if (data.line === proto.frameOrder) {
       this.frameAnyLastSeen.set(data.frame, Date.now())
@@ -1120,6 +1124,7 @@ export default class App {
             token,
             frameOrderNumber: order,
             frameLevel,
+            givesOrders: true,
           }
           this.debug.log('Got child frame signal; nodeId', id, event.source, iframeData)
           // @ts-ignore
@@ -1140,34 +1145,32 @@ export default class App {
         this.frameBatchLastSeen.set(data.context, Date.now())
       }
       const frame = this.frameOf(event.source)
-      if (frame) {
-        const frameId = this.nodes.getID(frame)
-        // not recorded (under a hidden ancestor) or hidden
-        if (frameId === undefined || this.sanitizer.isHidden(frameId)) return
-        const masked = data.level !== undefined && data.level < this.sanitizer.getLevel(frameId)
-        // recorded for the page before our last restart, or with node ids another frame has now
-        const outdated =
-          data.host !== undefined &&
-          (data.host !== frameId || data.order !== this.frameAlloc.get(data.context)?.order)
-        if (masked || outdated) {
-          if (data.context) this.reAdoptOrphanFrame(event, data.context)
-          return
-        }
-        if (data.context) {
-          const child = this.frameChild.get(event.source as Window)
-          if (child) child.ctx = data.context
-          else this.frameChild.set(event.source as Window, { ctx: data.context, seen: Date.now() })
-        }
+      const frameId = frame && this.nodes.getID(frame)
+      // not recorded (under a hidden ancestor) or hidden
+      if (!frame || frameId === undefined || this.sanitizer.isHidden(frameId)) return
+      const masked = data.level !== undefined && data.level < this.sanitizer.getLevel(frameId)
+      // recorded for the page before our last restart, or with node ids another frame has now
+      const outdated =
+        data.host !== undefined &&
+        (data.host !== frameId || data.order !== this.frameAlloc.get(data.context)?.order)
+      if (masked || outdated) {
+        if (data.context) this.reAdoptOrphanFrame(event, data.context)
+        return
+      }
+      if (data.context) {
+        const child = this.frameChild.get(event.source as Window)
+        if (child) child.ctx = data.context
+        else this.frameChild.set(event.source as Window, { ctx: data.context, seen: Date.now() })
       }
       const msgBatch = data.messages
       // pushed one by one: spreading a large child snapshot into push() overflows the call stack
       const mappedMessages = this.messages
       msgBatch.forEach((msg: Message) => {
-        if (frame && msg[0] === MType.MouseMove) {
+        if (msg[0] === MType.MouseMove) {
           const [type, x, y] = msg
           const { left, top } = this.frameRect(frame)
           mappedMessages.push([type, x + left, y + top])
-        } else if (frame && msg[0] === MType.MouseClick) {
+        } else if (msg[0] === MType.MouseClick) {
           const [type, id, hesitationTime, label, selector, normX, normY] = msg
           const { left, top, width, height } = this.frameRect(frame)
           // normalized to 0..10000, of the frame's visible area and of this whole page
@@ -1628,8 +1631,7 @@ export default class App {
         messages: this.messages,
         context: this.contextId,
         level: this.rootLevel,
-        host: this.rootId,
-        order: this.frameOderNumber,
+        ...this.recordedAs,
       })
       this.commitCallbacks.forEach((cb) => cb(this.messages))
       this.messages.length = 0
@@ -2336,7 +2338,7 @@ export default class App {
         const error = await r.text()
         if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
         const reason = error === CANCELED ? CANCELED : `Server error: ${r.status}. ${error}`
-        return this.refuseStart(reason, isColdStart)
+        return this.refuseStart(reason)
       }
       if (!this.worker && !this.insideIframe) {
         const reason = 'no worker found after start request (this should not happen in real world)'
@@ -2378,7 +2380,7 @@ export default class App {
       ) {
         const reason = `Incorrect server response: ${JSON.stringify(r)}`
         this.signalError(reason, [])
-        return this.refuseStart(reason, isColdStart)
+        return this.refuseStart(reason)
       }
 
       this.delay = delay
@@ -2479,6 +2481,7 @@ export default class App {
         const idBlock = pack(this.frameLevel, this.frameOderNumber, 0)
         setSheetIDBase(idBlock)
         setFakeTextIDBase(idBlock)
+        this.recordedAs = { host: this.rootId, order: this.frameOderNumber }
         this.observer.crossdomainObserve(
           this.rootId,
           this.frameOderNumber,
@@ -2517,15 +2520,8 @@ export default class App {
   }
 
   /** The server didn't start a session: back to NotActive, with nothing kept for one. */
-  private refuseStart(reason: string, isColdStart: boolean): UnsuccessfulStart {
-    if (isColdStart) {
-      this.stop()
-    } else {
-      // no start callback ran yet, so there is nothing for stop callbacks to undo
-      this.activityState = ActivityState.NotActive
-      this.messages.length = 0
-      this.worker?.postMessage('stop')
-    }
+  private refuseStart(reason: string): UnsuccessfulStart {
+    this.stop()
     this.clearBuffers()
     return UnsuccessfulStart(reason)
   }

@@ -188,6 +188,30 @@ const CHECKS = {
     await sleep(2500)
     return x.diff()
   },
+  async 'a same-origin iframe with its own tracker and a cross-domain frame'(x) {
+    await x.start()
+    const src = x.url('a', { inner: x.url('b') }).replace('//a.localhost', '//localhost')
+    await x.add('a', { src })
+    await sleep(8000)
+    const starts = x.starts.length
+    return starts === 3 ? null : { starts }
+  },
+  async 'frames hidden before the page tracker restarts'(x) {
+    await x.start()
+    await x.add('a', { shadow: true })
+    await x.add('wrap', { src: `http://localhost:${new URL(x.page.url()).port}/wrap?src=${encodeURIComponent(x.url('b'))}` })
+    await sleep(2000)
+    await x.page.evaluate(() => {
+      for (const host of document.getElementById('app').children) host.setAttribute('data-openreplay-hidden', '')
+    })
+    await x.stop()
+    const from = await x.page.evaluate(() => window.__msgs.length)
+    await x.start()
+    await sleep(3000)
+    const texts = await x.page.evaluate((from) => JSON.stringify(window.__msgs.slice(from)), from)
+    const recorded = texts.match(HEADING)?.length ?? 0
+    return recorded ? { recorded } : null
+  },
   async 'a sandboxed frame without storage'(x) {
     await x.start()
     await x.add('a', { attrs: { sandbox: 'allow-scripts' } })
