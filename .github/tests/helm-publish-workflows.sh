@@ -15,9 +15,17 @@ is() { # <name> <yq expr> <file> <expected>
 }
 
 p=$wf/helm-publish.yaml
-# w1: dispatch only, with tag/before/dry_run
-is "w1/dispatch only" '.on | keys | join(",")' $p workflow_dispatch
-is "w1/inputs" '.on.workflow_dispatch.inputs | keys | sort | join(",")' $p before,dry_run,tag
+# w1: called by update-tag.yaml, dispatched by patch-build-old.yaml and
+# by hand. Both triggers take tag/before/dry_run with the same types.
+is "w1/call and dispatch" '.on | keys | sort | join(",")' $p workflow_call,workflow_dispatch
+is "w1/dispatch inputs" '.on.workflow_dispatch.inputs | keys | sort | join(",")' $p before,dry_run,tag
+is "w1/call inputs" '.on.workflow_call.inputs | keys | sort | join(",")' $p before,dry_run,tag
+for i in tag before dry_run; do
+  is "w1/$i same type" ".on.workflow_call.inputs.$i.type" $p "$(yq ".on.workflow_dispatch.inputs.$i.type" $p)"
+done
+# w6: the run pushes the chart git tag (openreplay-X.Y.N) after the push
+is "w6/contents write" '.permissions.contents' $p write
+is "w6/src keeps git credentials" '.jobs.publish.steps[] | select(.with.path == "src") | .with.persist-credentials // true' $p true
 # w2: OIDC from main, no environment (would change the OIDC subject)
 is "w2/id-token write" '.permissions.id-token' $p write
 is "w2/runs on main only" '.jobs.publish.if' $p "github.ref == 'refs/heads/main'"
