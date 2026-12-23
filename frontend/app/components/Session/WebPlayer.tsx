@@ -75,6 +75,8 @@ function WebPlayer(props: any) {
   const [contextValue, setContextValue] = useState<
     IPlayerContext & { sessionId?: string }
   >(defaultContextValue as any);
+  /** a new session plays by itself; a seek that loads styles again must not start a paused one */
+  const playOnReady = React.useRef(true);
   const params: { sessionId: string } = useParams();
   // the route is on the next session and its data is not here yet
   const switching =
@@ -147,6 +149,7 @@ function WebPlayer(props: any) {
       sessionId: session.sessionId,
     });
     playerInst = WebPlayerInst;
+    playOnReady.current = true;
     setAdjusted(false);
     // the previous session's player goes once this one has taken its place
     if (previous) setTimeout(() => previous.clean(), 0);
@@ -214,8 +217,12 @@ function WebPlayer(props: any) {
 
   useEffect(() => {
     if (cssLoading) {
-      contextValue.player?.pause();
-    } else if (ready) {
+      if (contextValue.store?.get().playing) {
+        playOnReady.current = true;
+        contextValue.player.pause();
+      }
+    } else if (ready && playOnReady.current) {
+      playOnReady.current = false;
       contextValue.player?.play();
     }
   }, [cssLoading, ready]);

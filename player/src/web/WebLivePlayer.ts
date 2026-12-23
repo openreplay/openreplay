@@ -1,7 +1,8 @@
 import type { Store, SessionFilesInfo, PlayerMsg } from '../index';
 import WebPlayer from './WebPlayer';
 import AssistManager from './assist/AssistManager';
-import { requestEFSDom } from './network/loadFiles';
+import { fixMessageOrder } from './messages/messageOrder';
+import { requestEFSDom, requestSecondEFSDom } from './network/loadFiles';
 
 export default class WebLivePlayer extends WebPlayer {
   static readonly INITIAL_STATE = {
@@ -21,8 +22,6 @@ export default class WebLivePlayer extends WebPlayer {
   private cleaned = false;
 
   private historyFileIsLoading = false;
-
-  private lastMessageInFileTime = 0;
 
   private timetravelPromise: Promise<boolean> | null = null;
 
@@ -80,27 +79,36 @@ export default class WebLivePlayer extends WebPlayer {
 
   private loadTimetravel = async () => {
     let result = false;
-    this.lastMessageInFileTime = 0;
     this.historyFileIsLoading = true;
     this.messageManager.setMessagesLoading(true); // do it in one place. update unique  loading states each time instead
     this.messageManager.resetMessageManagers();
+    const missed: PlayerMsg[] = [];
 
     try {
-      const bytes = await requestEFSDom(this.session.sessionId);
+      const [bytes, endBytes] = await Promise.all([
+        requestEFSDom(this.session.sessionId),
+        // missing until the recording outgrows the first file
+        requestSecondEFSDom(this.session.sessionId).catch(() => null),
+      ]);
       if (this.cleaned) return false;
+      // a commit has the same time in the stream and in the file, which may lag the stream but also
+      // has what this agent missed while disconnected
+      const streamed = new Map<string, Set<number>>();
+      this.incomingMessages.forEach(({ tabId, time }) => {
+        if (!streamed.has(tabId)) streamed.set(tabId, new Set());
+        streamed.get(tabId)!.add(time);
+      });
       const reader = this.messageLoader.createNewParser(
         false,
         (msgs) => {
           msgs.forEach((msg) => {
-            if (msg.time > this.lastMessageInFileTime) {
-              this.lastMessageInFileTime = msg.time;
-            }
-            this.messageManager.distributeMessage(msg);
+            if (!streamed.get(msg.tabId)?.has(msg.time)) missed.push(msg);
           });
         },
         'cobrowse dom',
       );
       await reader(bytes);
+      if (endBytes) await reader(endBytes);
 
       this.wpState.update({
         liveTimeTravel: true,
@@ -114,11 +122,10 @@ export default class WebLivePlayer extends WebPlayer {
     }
     if (this.cleaned) return false;
 
-    // live messages the (lagging) file doesn't have yet; ones at its last timestamp
-    // may be duplicates, which is safer than dropping mutations
-    this.incomingMessages
-      .filter((msg) => msg.time >= this.lastMessageInFileTime)
-      .forEach((msg) => this.messageManager.distributeMessage(msg));
+    // in order of time: a page is dropped when a later one is already there
+    fixMessageOrder(missed.concat(this.incomingMessages)).forEach((msg) =>
+      this.messageManager.distributeMessage(msg),
+    );
     if (result) {
       // after a successful time travel the managers hold everything
       this.incomingMessages = [];

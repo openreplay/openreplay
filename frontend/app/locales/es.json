@@ -3379,5 +3379,6 @@
   "Could not load properties": "No se pudieron cargar las propiedades",
   "Read the docs": "Leer la documentación",
   "Your team has no cards yet": "Tu equipo aún no tiene tarjetas",
-  "Cards your teammates make show up here.": "Las tarjetas que creen tus compañeros aparecerán aquí."
+  "Cards your teammates make show up here.": "Las tarjetas que creen tus compañeros aparecerán aquí.",
+  "Could not load the call servers. Calls may not connect.": "No se pudieron cargar los servidores de llamadas. Es posible que las llamadas no se conecten."
 }

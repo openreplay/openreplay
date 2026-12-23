@@ -67,6 +67,8 @@ function IssuePlayer() {
     undefined,
   );
   const adjustedRef = React.useRef(false);
+  // same as in WebPlayer.tsx
+  const playOnReady = React.useRef(true);
   const [panel, setPanel] = React.useState<string | null>('ISSUE');
   const [shareAt, setShareAt] = React.useState<number | null>(null);
   const [details, setDetails] = React.useState(false);
@@ -132,6 +134,7 @@ function IssuePlayer() {
       inst.preloadFirstFile(mobData.data, mobData.fileKey);
     }
     playerRef.current = inst;
+    playOnReady.current = true;
     // sync the created player into context (same bootstrap as WebPlayer.tsx)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setContextValue({ player: inst, store });
@@ -172,8 +175,15 @@ function IssuePlayer() {
   ]);
 
   React.useEffect(() => {
-    if (cssLoading) contextValue.player?.pause();
-    else if (ready) contextValue.player?.play();
+    if (cssLoading) {
+      if (contextValue.store?.get().playing) {
+        playOnReady.current = true;
+        contextValue.player.pause();
+      }
+    } else if (ready && playOnReady.current) {
+      playOnReady.current = false;
+      contextValue.player?.play();
+    }
   }, [cssLoading, ready]);
 
   // seek to the moment the issue was detected (jumpto query or issueTimestamp)

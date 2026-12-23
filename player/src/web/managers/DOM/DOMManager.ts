@@ -31,7 +31,6 @@ import {
   VText,
 } from './VirtualDOM';
 import { deleteRule, insertRule } from './safeCSSRules';
-import { getMsgPriority } from '../../messages/messageOrder';
 import {
   REPLAY_CSP,
   REPLAY_IFRAME_SANDBOX,
@@ -66,7 +65,9 @@ function deepActiveElement(doc: Document): Element | null {
   return el;
 }
 
-const IGNORED_ATTRS = ['autocomplete'];
+/** Cross-domain iframes get blocks of node ids: this many before tracker 19, twice that since (see the tracker's idSeq.ts) */
+const MIN_FRAME_BLOCK = 2 ** 22;
+const IGNORED_ATTRS = ['autocomplete', 'sandbox'];
 const isIgnoredAttr = (name: string) =>
   IGNORED_ATTRS.includes(name.toLowerCase());
 /** Keeps the sprite map last among <body>'s children, whatever indices the message stream uses. */
@@ -83,7 +84,13 @@ export default class DOMManager extends ListWalker<Message> {
   private dialogFlushScheduled = false;
   private flushScheduled = false;
   /** required to keep track of iframes, frameId : vnodeId */
-  private readonly iframeRoots: Record<number, number> = {};
+  private readonly iframeRoots: Map<number, number> = new Map();
+  /** documents of cross-domain iframes, each the first id of its frame's id block */
+  private readonly frameBlocks: Set<number> = new Set();
+  /** Assets of the current commit whose node doesn't exist yet (nodeId -> messages): they come in batches
+   * of their own, which can precede the batch that creates the node. */
+  private readonly earlyAssets: Map<number, Message[]> = new Map();
+  private earlyAssetsTime = 0;
   private shadowRootParentMap: Map<number, number> = new Map();
   /** One per <body> of this page (the top document and any reconstructed iframe). */
   private spriteMaps: VSpriteMap[] = [];
@@ -111,6 +118,8 @@ export default class DOMManager extends ListWalker<Message> {
   public readonly time: number;
   private virtualMode = false;
   private hasSlots = false;
+  /** Messages were applied to the virtual tree but not flushed to the DOM yet */
+  private dirty = false;
   private showVModeBadge?: () => void;
   /** Subtree roots removed during the current batch; their descendants get forgotten after it. */
   private removedRoots: VElement[] = [];
@@ -185,9 +194,23 @@ export default class DOMManager extends ListWalker<Message> {
     super.append(m);
   }
 
-  // same CREATE -> MODIFY -> DELETE order fixMessageOrder gives a time group within one file
-  protected goesBefore(m: Message, other: Message): boolean {
-    return getMsgPriority(m.tp) < getMsgPriority(other.tp);
+  private holdEarlyAsset(m: Message & { id: number }) {
+    if (this.earlyAssetsTime !== m.time) {
+      this.earlyAssetsTime = m.time;
+      this.earlyAssets.clear();
+    }
+    const early = this.earlyAssets.get(m.id);
+    if (early) early.push(m);
+    else this.earlyAssets.set(m.id, [m]);
+  }
+
+  private applyEarlyAssets(created: Message & { id: number }) {
+    const early = this.earlyAssets.get(created.id);
+    if (!early) return;
+    this.earlyAssets.delete(created.id);
+    if (created.time === this.earlyAssetsTime) {
+      early.forEach((m) => this.applyMessage(m));
+    }
   }
 
   private removeBodyScroll(id: number, vElem: VElement): void {
@@ -402,6 +425,7 @@ export default class DOMManager extends ListWalker<Message> {
   }
 
   private applyMessage = (msg: Message): Promise<any> | undefined => {
+    this.dirty = true;
     switch (msg.tp) {
       case MType.CreateDocument: {
         const doc = this.screen.document;
@@ -433,6 +457,8 @@ export default class DOMManager extends ListWalker<Message> {
         const vDoc = OnloadVRoot.fromDocumentNode(doc);
         vDoc.insertChildAt(vHTMLElement, 0);
         this.olVRoots.clear();
+        this.frameBlocks.clear();
+        this.iframeRoots.clear();
         this.pendingRootInserts.clear();
         this.clampedScrolls.clear();
         this.olVRoots.set(0, vDoc); // watchout: id==0 for both Document and documentElement
@@ -453,6 +479,7 @@ export default class DOMManager extends ListWalker<Message> {
         const vText = new VText(msg.id);
         this.vTexts.set(msg.id, vText);
         this.insertNode(msg);
+        this.applyEarlyAssets(msg);
         return;
       }
       case MType.CreateElementNode: {
@@ -488,6 +515,7 @@ export default class DOMManager extends ListWalker<Message> {
         if (msg.tag === 'SLOT') {
           this.hasSlots = true;
         }
+        this.applyEarlyAssets(msg);
         return;
       }
       case MType.MoveNode: {
@@ -519,7 +547,8 @@ export default class DOMManager extends ListWalker<Message> {
         return;
       }
       case MType.SetNodeAttribute:
-        this.setNodeAttribute(msg);
+        if (!this.vElements.has(msg.id)) this.holdEarlyAsset(msg);
+        else this.setNodeAttribute(msg);
         return;
       case MType.SetNodeAttributeDictGlobal:
       case MType.SetNodeAttributeDict:
@@ -628,7 +657,8 @@ export default class DOMManager extends ListWalker<Message> {
       case MType.SetCssData: {
         const vText = this.vTexts.get(msg.id);
         if (!vText) {
-          logger.error('SetNodeData/SetCssData: Node not found', msg);
+          if (msg.tp === MType.SetCssData) this.holdEarlyAsset(msg);
+          else logger.error('SetNodeData: Node not found', msg);
           return;
         }
         vText.setData(msg.data);
@@ -656,12 +686,25 @@ export default class DOMManager extends ListWalker<Message> {
           }
         }
 
-        // Real iframes
-        if (this.iframeRoots[msg.frameID] && !this.olVRoots.has(msg.id)) {
-          this.olVRoots.delete(this.iframeRoots[msg.frameID]);
+        if (msg.id > 0 && msg.id % MIN_FRAME_BLOCK === 0) {
+          // the frame started again, or took the ids of one that is gone
+          if (this.frameBlocks.has(msg.id)) this.forgetFrameBlock(msg.id);
+          this.frameBlocks.add(msg.id);
         }
-        this.iframeRoots[msg.frameID] = msg.id;
+
+        // Real iframes
+        const previous = this.iframeRoots.get(msg.frameID);
+        if (previous !== undefined && !this.olVRoots.has(msg.id)) {
+          this.olVRoots.delete(previous);
+        }
+        this.iframeRoots.set(msg.frameID, msg.id);
         const vRoot = OnloadVRoot.fromVElement(vElem);
+        if (previous !== undefined && !isCustomElement) {
+          // the replay's document outlives the recorded one, with the sheets it adopted
+          vRoot.onNode((doc) => {
+            doc.adoptedStyleSheets = [];
+          });
+        }
         vRoot.catch((e) => logger.warn(e, msg));
         this.olVRoots.set(msg.id, vRoot);
         return;
@@ -970,6 +1013,26 @@ export default class DOMManager extends ListWalker<Message> {
     }
   }
 
+  private forgetFrameBlock(firstId: number) {
+    const next = firstId + MIN_FRAME_BLOCK;
+    const end = this.frameBlocks.has(next) ? next : next + MIN_FRAME_BLOCK;
+    [
+      this.vElements,
+      this.vTexts,
+      this.olVRoots,
+      this.iframeRoots,
+      this.shadowRootParentMap,
+      this.olStyleSheets,
+      this.pendingStyleRules,
+      this.pendingSelectValues,
+      this.dialogModes,
+    ].forEach((map: Map<number, unknown>) => {
+      map.forEach((_, id) => {
+        if (id >= firstId && id < end) map.delete(id);
+      });
+    });
+  }
+
   private applyNodeScroll(node: Element, x: number, y: number) {
     node.scrollLeft = x;
     node.scrollTop = y;
@@ -999,8 +1062,11 @@ export default class DOMManager extends ListWalker<Message> {
 
   async moveReady(t: number): Promise<void> {
     this.moveApply(t, this.applyMessage);
-    this.forgetRemovedSubtrees();
-    this.olVRoots.forEach((rt) => rt.applyChanges());
+    if (this.dirty) {
+      this.dirty = false;
+      this.forgetRemovedSubtrees();
+      this.olVRoots.forEach((rt) => rt.applyChanges());
+    }
     // applyChanges() mutates the DOM on a microtask; reconcile dialogs after it (macrotask).
     if (this.dialogModes.size > 0 && !this.dialogFlushScheduled) {
       this.dialogFlushScheduled = true;

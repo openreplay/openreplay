@@ -2,10 +2,6 @@ import { isIFrameElement, isRootNode } from '../../../guards';
 import { insertRule, deleteRule, replaceRule } from './safeCSSRules';
 import { parseSanitizedSvgContent } from './sanitize';
 
-function isNode(sth: any): sth is Node {
-  return !!sth && sth.nodeType != null;
-}
-
 type Callback<T> = (o: T) => void;
 
 /**
@@ -95,8 +91,9 @@ abstract class VParent<T extends Node = Node> extends VNode<T> {
         continue;
       }
       if (
-        this.notMontedChildren.has(child) &&
-        (!shouldInsert || shouldInsert(child)) // is there a better way of not-knowing about subclass logic on prioritized insertion?
+        this.notMontedChildren.has(child)
+          ? !shouldInsert || shouldInsert(child) // is there a better way of not-knowing about subclass logic on prioritized insertion?
+          : child.node.parentNode !== (this.node as Node) // an agent's edit in a contenteditable took it out
       ) {
         this.node.insertBefore(
           child.node,
@@ -128,9 +125,8 @@ abstract class VParent<T extends Node = Node> extends VNode<T> {
     if (realChildren.length > 0 && expected.length > 0) {
       for (let j = 0; j < expected.length; j++) {
         while (realChildren[j] !== expected[j].node) {
-          if (isNode(realChildren[j])) {
-            node.removeChild(realChildren[j]);
-          }
+          if (realChildren[j]) node.removeChild(realChildren[j]);
+          else node.appendChild(expected[j].node);
         }
       }
     }
@@ -443,7 +439,8 @@ export class OnloadVRoot extends PromiseQueue<VRoot> {
             /* IFrame case: creating Document */
             const doc = host.contentDocument;
             if (doc) {
-              resolve(new VDocument(() => doc));
+              // read again when written to: a move still to be flushed gives the iframe a new document
+              resolve(new VDocument(() => host.contentDocument ?? doc));
             } else {
               host.addEventListener('load', () => {
                 const doc = host.contentDocument;

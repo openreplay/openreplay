@@ -251,11 +251,6 @@ describe('dom.mobs assets batch overlapping dom.mobe', () => {
     const later = { tp: MType.SetNodeAttribute, id: 5, name: 'style', value: 'top: 0', time: 30 };
     const h1 = await replay([{ ...style }, later], [{ ...create }]);
     expect(h1?.getAttribute('style')).toBe('color: red');
-    expect(manager.list.map((m: any) => m.tp)).toEqual([
-      MType.CreateElementNode,
-      MType.SetNodeAttribute,
-      MType.SetNodeAttribute,
-    ]);
   });
 
   it('keeps a same-time removal after the attribute', async () => {
@@ -269,7 +264,7 @@ describe('dom.mobs assets batch overlapping dom.mobe', () => {
   });
 });
 
-describe('autocomplete on recorded fields', () => {
+describe('attributes the replay sets itself', () => {
   const dict: Record<string, string> = { 1: 'autocomplete', 2: 'current-password' };
 
   beforeEach(() => {
@@ -295,6 +290,15 @@ describe('autocomplete on recorded fields', () => {
     return manager.vElements.get(10);
   }
 
+  it('keeps the sandbox of a replayed iframe', () => {
+    const vElem: any = create('IFRAME');
+    vElem.applyChanges();
+    const own = vElem.node.getAttribute('sandbox');
+    apply({ tp: MType.SetNodeAttribute, id: 10, name: 'sandbox', value: 'allow-scripts' });
+    vElem.applyChanges();
+    expect(vElem.node.getAttribute('sandbox')).toBe(own);
+  });
+
   it('marks an input recorded in lower case', () => {
     const vElem: any = create('input');
     vElem.applyChanges();
@@ -312,5 +316,116 @@ describe('autocomplete on recorded fields', () => {
     ].forEach(apply);
     vElem.applyChanges();
     expect(vElem.node.getAttribute('autocomplete')).toBe('new-password');
+  });
+});
+
+describe('replay DOM changed outside the recording', () => {
+  it('is left alone on idle frames and restored by the next message', async () => {
+    const at = (time: number, msg: any) => manager.append({ ...msg, time });
+    const el = (id: number, parentID: number, index: number, tag: string) => ({
+      tp: MType.CreateElementNode,
+      id,
+      parentID,
+      index,
+      tag,
+      svg: false,
+    });
+    at(0, { tp: MType.CreateDocument });
+    at(0, el(1, 0, 0, 'HEAD'));
+    at(0, el(2, 0, 1, 'BODY'));
+    at(0, el(3, 2, 0, 'DIV'));
+    ['P', 'UL', 'H1'].forEach((tag, i) => at(0, el(4 + i, 3, i, tag)));
+    at(100, el(7, 3, 1, 'H2'));
+    const editor = () => [...frameDoc.querySelector('div')!.children];
+    const tags = () => editor().map((e) => e.tagName);
+    for (const t of [0, 10, 20]) await manager.moveReady(t);
+    expect(tags()).toEqual(['P', 'UL', 'H1']);
+
+    // an agent with remote control edits a contenteditable
+    editor()[1].remove();
+    editor()[0].after(frameDoc.createElement('BR'));
+    editor()[0].before(editor()[2]);
+    for (const t of [30, 40]) await manager.moveReady(t);
+    expect(tags()).toEqual(['H1', 'P', 'BR']);
+
+    await manager.moveReady(100);
+    expect(tags()).toEqual(['P', 'H2', 'UL', 'H1']);
+  });
+});
+
+describe('replayed page structure', () => {
+  const at = (time: number, ...msgs: any[]) =>
+    msgs.forEach((m) => manager.append({ ...m, time }));
+  const el = (id: number, parentID: number, index: number, tag: string) => ({
+    tp: MType.CreateElementNode,
+    id,
+    parentID,
+    index,
+    tag,
+    svg: false,
+  });
+  const page = [
+    { tp: MType.CreateDocument },
+    el(1, 0, 0, 'HEAD'),
+    el(2, 0, 1, 'BODY'),
+  ];
+
+  // everything the tracker sends in one commit has the same timestamp
+  it('applies the messages of one commit in the order they were recorded', async () => {
+    at(0, ...page, el(3, 2, 0, 'UL'));
+    at(0, el(4, 3, 0, 'P'), el(5, 3, 1, 'H1'), el(6, 3, 2, 'H2'));
+    at(50, { tp: MType.RemoveNode, id: 4 }, el(7, 3, 2, 'H3'));
+    for (const t of [0, 50]) await manager.moveReady(t);
+    const tags = [...frameDoc.querySelector('ul')!.children].map((e) => e.tagName);
+    expect(tags).toEqual(['H1', 'H2', 'H3']);
+  });
+
+  it('shows a cross-domain iframe that started again with the same node ids', async () => {
+    const block = 2 ** 30 + 2 ** 23;
+    // trackers before 19 gave a frame half as many ids: this one is right behind the first
+    const nextBlock = block + 2 ** 22;
+    const frame = (frameID: number, id: number, tag: string) => [
+      { tp: MType.CreateIFrameDocument, frameID, id },
+      el(id + 1, id, 0, 'HTML'),
+      el(id + 2, id + 1, 0, 'BODY'),
+      el(id + 3, id + 2, 0, tag),
+    ];
+    at(0, ...page, el(3, 2, 0, 'IFRAME'), el(4, 2, 1, 'IFRAME'));
+    at(10, ...frame(3, block, 'H1'), ...frame(4, nextBlock, 'H3'));
+    at(20, ...frame(3, block, 'H2'));
+    at(30, el(nextBlock + 4, nextBlock + 2, 1, 'H4'));
+    for (const t of [0, 10, 20, 30, 40]) {
+      await manager.moveReady(t);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const shown = [...frameDoc.querySelectorAll('iframe')].map((f) =>
+      [...f.contentDocument!.querySelectorAll('h1, h2, h3, h4')].map((e) => e.tagName),
+    );
+    expect(shown).toEqual([['H2'], ['H3', 'H4']]);
+  });
+
+  it('gives a restarted iframe its own css, also when that comes before its node', async () => {
+    const block = 2 ** 30 + 2 ** 23;
+    // the tracker keeps the end of the block for the text of inlined css
+    const cssText = block + 2 ** 23 - 5;
+    const css = (data: string) => ({ tp: MType.SetCssData, id: cssText, data });
+    const style = [
+      el(block + 3, block + 1, 0, 'STYLE'),
+      { tp: MType.CreateTextNode, id: cssText, parentID: block + 3, index: 0 },
+    ];
+    const frame = [
+      { tp: MType.CreateIFrameDocument, frameID: 3, id: block },
+      el(block + 1, block, 0, 'HTML'),
+    ];
+    at(0, ...page, el(3, 2, 0, 'IFRAME'));
+    at(10, ...frame, ...style, css('a{}'));
+    at(20, ...frame);
+    at(30, css('b{}'), ...style);
+    for (const t of [0, 10, 20, 30, 40]) {
+      await manager.moveReady(t);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const doc = frameDoc.querySelector('iframe')!.contentDocument!;
+    expect(doc.querySelector('style')?.textContent).toBe('b{}');
   });
 });

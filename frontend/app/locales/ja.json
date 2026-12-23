@@ -1573,5 +1573,6 @@
   "Event property": "イベントプロパティ",
   "Could not load properties": "プロパティを読み込めませんでした",
   "Your team has no cards yet": "チームのカードはまだありません",
-  "Cards your teammates make show up here.": "チームメンバーが作成したカードがここに表示されます。"
+  "Cards your teammates make show up here.": "チームメンバーが作成したカードがここに表示されます。",
+  "Could not load the call servers. Calls may not connect.": "通話サーバーを読み込めませんでした。通話が接続できない可能性があります。"
 }

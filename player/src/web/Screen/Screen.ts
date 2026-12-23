@@ -26,6 +26,8 @@ export default class Screen {
   readonly cursor: Cursor;
   readonly selectMenu: SelectDropdown;
   private selectionTargets: Element[] = [];
+  /** Stylesheet urls no page of this replay waits for again */
+  readonly failedStylesheets = new Set<string>();
   private readonly iframe: HTMLIFrameElement;
   private readonly screen: HTMLDivElement;
   private parentElement: HTMLElement | null = null;
