@@ -225,8 +225,8 @@ export default class API {
       }
       const defaultEdp = 'https://api.openreplay.com/ingest'
       this.analytics = new AnalyticsSDK({
-        localStorage: options.localStorage ?? localStorage,
-        sessionStorage: options.sessionStorage ?? sessionStorage,
+        localStorage: app.localStorage,
+        sessionStorage: app.sessionStorage,
         getToken: () => this.getAnalyticsToken(),
         getTimestamp: () => this.app?.timestamp() ?? Date.now(),
         setUserId: (id) => {

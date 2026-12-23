@@ -45,6 +45,21 @@ function mulberry32(a: number) {
   }
 }
 
+function shuffled<T>(a: T[], rnd: () => number) {
+  const out = [...a]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
+
+/** Re-places every child one by one: front to back (append loop, React) or back to front (Vue). */
+function reorder(l: Element, kids: Node[], backward: boolean) {
+  if (backward) for (let i = kids.length - 1; i >= 0; i--) l.insertBefore(kids[i], kids[i + 1] ?? null)
+  else for (const k of kids) l.append(k)
+}
+
 const repeat = (n: number, f: (i: number) => unknown) =>
   Array.from({ length: n }, (_, i) => () => f(i) as void | Promise<void>)
 
@@ -214,6 +229,31 @@ export const scenarios: Record<string, Scenario> = {
         l.insertBefore(l.children[3], l.children[2])
       },
     ],
+  },
+  c_sort: {
+    kind: 'correct',
+    verifyEach: true,
+    note: 'full re-orders of a list, half of them with inserts, removals and moves to another list in the same batch',
+    setup: () =>
+      app().append(h('ul', { id: 'l' }, ...Array.from({ length: 40 }, (_, i) => h('li', {}, `i${i}`))), h('ul', { id: 'q' })),
+    steps: (() => {
+      const rnd = mulberry32(11)
+      return repeat(60, (i) => {
+        const l = $('#l')
+        const q = $('#q')
+        const at = () => l.childNodes[Math.floor(rnd() * l.childNodes.length)] ?? null
+        const mix = () => {
+          for (let k = 0; k < 3; k++) l.insertBefore(h('li', {}, `n${i}-${k}`), at())
+          for (let k = 0; k < 3; k++) at()?.remove()
+          q.append(at())
+          if (q.firstChild) l.insertBefore(q.firstChild, at())
+        }
+        if (i % 4 === 1) mix()
+        const kids = [...l.childNodes]
+        reorder(l, i % 3 ? shuffled(kids, rnd) : kids.reverse(), i % 2 === 0)
+        if (i % 4 === 3) mix()
+      })
+    })(),
   },
   c_stale_sibling: {
     kind: 'correct',
@@ -475,6 +515,19 @@ export const scenarios: Record<string, Scenario> = {
           const b = l.children[Math.floor(rnd() * 1000)]
           l.insertBefore(a, b)
         }
+      })
+    })(),
+  },
+  p_sort: {
+    kind: 'perf',
+    note: 'a 5k-row list shuffled and reversed, placed front to back and back to front',
+    setup: () => app().append(h('div', { id: 'l' }, rows(5000))),
+    steps: (() => {
+      const rnd = mulberry32(3)
+      return repeat(4, (i) => {
+        const l = $('#l')
+        const kids = [...l.children]
+        reorder(l, i < 2 ? shuffled(kids, rnd) : kids.reverse(), i % 2 === 1)
       })
     })(),
   },

@@ -343,6 +343,46 @@ export function deleteEventListener(
   }
 }
 
+/**
+ * Wraps a method other libraries may wrap too. The returned function turns the wrapper off, and
+ * takes it out unless something was put on top of it since.
+ */
+export function patchMethod<T extends object, K extends keyof T>(
+  owner: T,
+  name: K,
+  wrap: (original: T[K], isOn: () => boolean) => T[K],
+): () => void {
+  const original = owner[name]
+  let on = true
+  const wrapper = wrap(original, () => on)
+  owner[name] = wrapper
+  return () => {
+    on = false
+    if (owner[name] === wrapper) owner[name] = original
+  }
+}
+
+class MemoryStorage implements Storage {
+  private readonly items = new Map<string, string>()
+  get length() {
+    return this.items.size
+  }
+  key = (i: number) => [...this.items.keys()][i] ?? null
+  getItem = (key: string) => this.items.get(key) ?? null
+  setItem = (key: string, value: string) => void this.items.set(key, String(value))
+  removeItem = (key: string) => void this.items.delete(key)
+  clear = () => this.items.clear()
+}
+
+/** Reading window.localStorage throws in a sandboxed iframe, or when third-party storage is blocked. */
+export function frameStorage(name: 'localStorage' | 'sessionStorage'): Storage {
+  try {
+    return window[name]
+  } catch {
+    return new MemoryStorage()
+  }
+}
+
 class FIFOTaskScheduler {
   taskQueue: any[]
   isRunning: boolean

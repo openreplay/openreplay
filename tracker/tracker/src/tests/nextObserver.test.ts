@@ -771,4 +771,23 @@ describe('NextObserver parity details', () => {
     expect(ofType(Type.CreateIFrameDocument).map((m) => m[1])).toContain(nodes.getID(late))
     expect(starts.find(([n]) => n === sr)?.[1]).toBe(true)
   })
+
+  test('attachShadow patched by another library before start is kept, and is back on top after a stop', () => {
+    const native = Element.prototype.attachShadow
+    const theirs = jest.fn(function (this: Element, init: ShadowRootInit) {
+      return native.call(this, init)
+    })
+    Element.prototype.attachShadow = theirs
+    try {
+      setup('<x-host id="h"></x-host>')
+      observer.observe()
+      $('#h').attachShadow({ mode: 'open' })
+      expect(theirs).toHaveBeenCalledTimes(1)
+      expect(ofType(Type.CreateIFrameDocument)).toHaveLength(1)
+      observer.disconnect()
+      expect(Element.prototype.attachShadow).toBe(theirs)
+    } finally {
+      Element.prototype.attachShadow = native
+    }
+  })
 })

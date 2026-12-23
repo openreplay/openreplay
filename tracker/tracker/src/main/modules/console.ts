@@ -1,5 +1,5 @@
 import type App from '../app/index.js'
-import { IN_BROWSER } from '../utils.js'
+import { IN_BROWSER, patchMethod } from '../utils.js'
 import { ConsoleLog } from '../app/messages.gen.js'
 
 const printError: (e: Error) => string =
@@ -130,13 +130,15 @@ export default function (app: App, opts: Partial<Options>): void {
 
   // Restorers for every method we patch, so we can put the host's console back
   // when the session stops instead of leaving it proxied for the page's lifetime.
-  const restores: Array<() => void> = []
+  // Weak: they reference the console, which would keep a removed iframe's window alive.
+  const restores = new WeakMap<typeof globalThis, Array<() => void>>()
 
   const patchConsole = (console: Console, ctx: typeof globalThis) => {
     // level comes from the patched method: target.name is unreliable once the host wraps console
-    const makeHandler = (level: string) => ({
+    const makeHandler = (level: string, isOn: () => boolean) => ({
       apply: function (target: Console['log'], thisArg: typeof this, argumentsList: unknown[]) {
         Reflect.apply(target, ctx, argumentsList)
+        if (!isOn()) return
         // a passing assertion prints nothing
         if (level === 'assert' && argumentsList[0]) return
         n = n + 1
@@ -148,17 +150,15 @@ export default function (app: App, opts: Partial<Options>): void {
       },
     })
 
+    const undo: Array<() => void> = []
+    restores.set(ctx, undo)
     options.consoleMethods!.forEach((method) => {
       if (consoleMethods.indexOf(method) === -1) {
         app.debug.error(`OpenReplay: unsupported console method "${method}"`)
         return
       }
-      const fn = (ctx.console as any)[method]
       // is there any way to preserve the original console trace?
-      ;(console as any)[method] = new Proxy(fn, makeHandler(method))
-      restores.push(() => {
-        ;(console as any)[method] = fn
-      })
+      undo.push(patchMethod(console as any, method, (fn, isOn) => new Proxy(fn, makeHandler(method, isOn))))
     })
   }
 
@@ -200,8 +200,9 @@ export default function (app: App, opts: Partial<Options>): void {
   app.attachStartCallback(startPatching)
   app.attachStopCallback(() => {
     patched = false
-    restores.forEach((restore) => restore())
-    restores.length = 0
+    for (const context of [window, ...frames.map((ref) => ref.deref())]) {
+      if (context) restores.get(context)?.forEach((restore) => restore())
+    }
   })
   app.observer.attachContextCallback(patchFrame)
 }

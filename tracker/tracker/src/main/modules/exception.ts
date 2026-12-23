@@ -1,6 +1,7 @@
 import type App from '../app/index.js'
 import type Message from '../app/messages.gen.js'
 import { JSException } from '../app/messages.gen.js'
+import { createEventListener } from '../utils.js'
 import { parse } from 'error-stack-parser-es'
 
 export interface Options {
@@ -113,22 +114,21 @@ export default function (app: App, opts: Partial<Options>): void {
     },
     opts,
   )
-  function patchContext(context: Window & typeof globalThis) {
-    function handler(e: ErrorEvent | PromiseRejectionEvent): void {
-      const msg = getExceptionMessageFromEvent(app, e, context)
-      if (msg != null) {
-        app.send(msg)
-      }
-    }
-    try {
-      app.attachEventListener(context, 'unhandledrejection', handler)
-      app.attachEventListener(context, 'error', handler)
-    } catch (e) {
-      console.error('Error while attaching to error proto contexts', e)
+  const handlerFor = (context: Window & typeof globalThis) => (e: ErrorEvent | PromiseRejectionEvent) => {
+    const msg = getExceptionMessageFromEvent(app, e, context)
+    if (msg != null) {
+      app.send(msg)
     }
   }
   if (options.captureExceptions) {
-    app.observer.attachContextCallback(patchContext) // TODO: attach once-per-iframe (?)
-    patchContext(window)
+    // held by the iframe's own window only, so a removed iframe can be collected
+    app.observer.attachContextCallback((context) => {
+      const handler = app.safe(handlerFor(context))
+      createEventListener(context, 'unhandledrejection', handler, true, app.options.forceNgOff)
+      createEventListener(context, 'error', handler, true, app.options.forceNgOff)
+    })
+    const handler = handlerFor(window)
+    app.attachEventListener(window, 'unhandledrejection', handler)
+    app.attachEventListener(window, 'error', handler)
   }
 }

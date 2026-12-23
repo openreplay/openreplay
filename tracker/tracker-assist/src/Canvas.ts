@@ -9,8 +9,8 @@ export default class CanvasRecorder {
     private readonly onStream: (stream: MediaStream) => void,
     private readonly logError: (...args: any[]) => void,
   ) {
-    const stream = this.canvas.captureStream(this.fps)
-    this.emitStream(stream)
+    this.stream = this.canvas.captureStream(this.fps)
+    this.emitStream()
   }
 
   restart() {
