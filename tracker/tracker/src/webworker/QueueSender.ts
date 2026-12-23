@@ -271,7 +271,8 @@ export default class QueueSender {
           return
         }
         if (r.status >= 400) {
-          const isDown = r.status === 429 || r.status >= 500
+          // these are about the batch; the rest, also a 404 during a deploy, about the ingest
+          const isDown = ![400, 403, 413].includes(r.status)
           this.retry(entry, body, isCompressed, `network:${r.status}`, isDown)
           return
         }

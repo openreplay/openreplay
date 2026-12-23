@@ -2338,7 +2338,7 @@ export default class App {
         const error = await r.text()
         if (epoch !== this.stopEpoch) return UnsuccessfulStart(CANCELED)
         const reason = error === CANCELED ? CANCELED : `Server error: ${r.status}. ${error}`
-        return this.refuseStart(reason)
+        return this.refuseStart(reason, isColdStart)
       }
       if (!this.worker && !this.insideIframe) {
         const reason = 'no worker found after start request (this should not happen in real world)'
@@ -2380,7 +2380,7 @@ export default class App {
       ) {
         const reason = `Incorrect server response: ${JSON.stringify(r)}`
         this.signalError(reason, [])
-        return this.refuseStart(reason)
+        return this.refuseStart(reason, isColdStart)
       }
 
       this.delay = delay
@@ -2520,8 +2520,15 @@ export default class App {
   }
 
   /** The server didn't start a session: back to NotActive, with nothing kept for one. */
-  private refuseStart(reason: string): UnsuccessfulStart {
-    this.stop()
+  private refuseStart(reason: string, isColdStart: boolean): UnsuccessfulStart {
+    if (isColdStart) {
+      this.stop()
+    } else {
+      // not stop(): its callbacks would end analytics too, which has a token of its own
+      this.activityState = ActivityState.NotActive
+      this.messages.length = 0
+      this.worker?.postMessage('stop')
+    }
     this.clearBuffers()
     return UnsuccessfulStart(reason)
   }
