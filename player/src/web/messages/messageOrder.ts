@@ -2,9 +2,36 @@ import type { PlayerMsg } from '../../common/types';
 import { MType } from './raw.gen';
 
 /**
+ * Puts each tab's document ahead of that tab's other messages in msgs[start, end): on start the
+ * tracker reports the viewport and the document's adopted stylesheets before it.
+ */
+function documentsFirst(msgs: PlayerMsg[], start: number, end: number) {
+  const hasDocument = new Map<string, boolean>();
+  const late = new Map<string, PlayerMsg>();
+  const group = msgs.slice(start, end);
+  for (const m of group) {
+    const isDocument = m.tp === MType.CreateDocument;
+    if (isDocument && hasDocument.get(m.tabId) === false) late.set(m.tabId, m);
+    if (isDocument || !hasDocument.has(m.tabId)) {
+      hasDocument.set(m.tabId, isDocument);
+    }
+  }
+  const moved = new Set(late.values());
+  let at = start;
+  for (const m of group) {
+    if (moved.has(m)) continue;
+    const doc = late.get(m.tabId);
+    if (doc) {
+      late.delete(m.tabId);
+      msgs[at++] = doc;
+    }
+    msgs[at++] = m;
+  }
+}
+
+/**
  * Stable sort by `time`. Messages with one timestamp come from one tracker commit and keep their order:
- * the indexes in them count on it. Only a new document goes first in its tab, because on start the
- * tracker reports the viewport and the document's adopted stylesheets ahead of it.
+ * the indexes in them count on it. Only a new document goes first in its tab.
  */
 export function fixMessageOrder(msgs: PlayerMsg[]): PlayerMsg[] {
   const n = msgs.length;
@@ -35,15 +62,14 @@ export function fixMessageOrder(msgs: PlayerMsg[]): PlayerMsg[] {
     times = sorted;
   }
 
-  for (let i = 1; i < n; i++) {
-    const { tp, tabId } = msgs[i];
-    if (tp !== MType.CreateDocument) continue;
-    let first = i;
-    for (let k = i - 1; k >= 0 && times[k] === times[i]; k--) {
-      if (msgs[k].tabId === tabId) first = k;
-    }
-    if (msgs[first].tp === MType.CreateDocument) continue;
-    msgs.splice(first, 0, ...msgs.splice(i, 1));
+  let start = 0;
+  for (let i = 0; i < n; i++) {
+    if (times[i] !== times[start]) start = i;
+    if (msgs[i].tp !== MType.CreateDocument) continue;
+    let end = i + 1;
+    while (end < n && times[end] === times[i]) end++;
+    documentsFirst(msgs, start, end);
+    i = end - 1;
   }
 
   return msgs;

@@ -65,17 +65,8 @@ function deepActiveElement(doc: Document): Element | null {
   return el;
 }
 
-/** Cross-domain iframes get blocks of node ids of this size (twice that since tracker 19), see the tracker's idSeq.ts */
-const FRAME_BLOCK_IDS = 2 ** 22;
-const forgetFrameBlock = (
-  firstId: number,
-  ...stores: (Map<number, unknown> | Set<number>)[]
-) =>
-  stores.forEach((store) =>
-    store.forEach((_: unknown, id: number) => {
-      if (id >= firstId && id < firstId + FRAME_BLOCK_IDS) store.delete(id);
-    }),
-  );
+/** Cross-domain iframes get blocks of node ids: this many before tracker 19, twice that since (see the tracker's idSeq.ts) */
+const MIN_FRAME_BLOCK = 2 ** 22;
 const IGNORED_ATTRS = ['autocomplete', 'sandbox'];
 const isIgnoredAttr = (name: string) =>
   IGNORED_ATTRS.includes(name.toLowerCase());
@@ -96,9 +87,10 @@ export default class DOMManager extends ListWalker<Message> {
   private readonly iframeRoots: Map<number, number> = new Map();
   /** documents of cross-domain iframes, each the first id of its frame's id block */
   private readonly frameBlocks: Set<number> = new Set();
-  private readonly createdIds: Set<number> = new Set();
-  /** Assets come in batches of their own, which can precede the batch that creates their node (nodeId -> messages). */
+  /** Assets of the current commit whose node doesn't exist yet (nodeId -> messages): they come in batches
+   * of their own, which can precede the batch that creates the node. */
   private readonly earlyAssets: Map<number, Message[]> = new Map();
+  private earlyAssetsTime = 0;
   private shadowRootParentMap: Map<number, number> = new Map();
   /** One per <body> of this page (the top document and any reconstructed iframe). */
   private spriteMaps: VSpriteMap[] = [];
@@ -200,28 +192,24 @@ export default class DOMManager extends ListWalker<Message> {
       return; // Ignoring
     }
     super.append(m);
+  }
 
-    if (m.tp === MType.CreateDocument) {
-      this.createdIds.clear();
-    } else if (m.tp === MType.CreateIFrameDocument) {
-      if (m.id % FRAME_BLOCK_IDS === 0) forgetFrameBlock(m.id, this.createdIds);
-    } else if (m.tp === MType.CreateElementNode || m.tp === MType.CreateTextNode) {
-      this.createdIds.add(m.id);
-      const early = this.earlyAssets.get(m.id);
-      if (!early) return;
-      this.earlyAssets.delete(m.id);
-      early.forEach((asset) => {
-        if (asset.time !== m.time) return;
-        this.removeAt(this.list.lastIndexOf(asset));
-        super.append(asset);
-      });
-    } else if (
-      (m.tp === MType.SetNodeAttribute || m.tp === MType.SetCssData) &&
-      !this.createdIds.has(m.id)
-    ) {
-      const early = this.earlyAssets.get(m.id);
-      if (early) early.push(m);
-      else this.earlyAssets.set(m.id, [m]);
+  private holdEarlyAsset(m: Message & { id: number }) {
+    if (this.earlyAssetsTime !== m.time) {
+      this.earlyAssetsTime = m.time;
+      this.earlyAssets.clear();
+    }
+    const early = this.earlyAssets.get(m.id);
+    if (early) early.push(m);
+    else this.earlyAssets.set(m.id, [m]);
+  }
+
+  private applyEarlyAssets(created: Message & { id: number }) {
+    const early = this.earlyAssets.get(created.id);
+    if (!early) return;
+    this.earlyAssets.delete(created.id);
+    if (created.time === this.earlyAssetsTime) {
+      early.forEach((m) => this.applyMessage(m));
     }
   }
 
@@ -491,6 +479,7 @@ export default class DOMManager extends ListWalker<Message> {
         const vText = new VText(msg.id);
         this.vTexts.set(msg.id, vText);
         this.insertNode(msg);
+        this.applyEarlyAssets(msg);
         return;
       }
       case MType.CreateElementNode: {
@@ -526,6 +515,7 @@ export default class DOMManager extends ListWalker<Message> {
         if (msg.tag === 'SLOT') {
           this.hasSlots = true;
         }
+        this.applyEarlyAssets(msg);
         return;
       }
       case MType.MoveNode: {
@@ -557,7 +547,8 @@ export default class DOMManager extends ListWalker<Message> {
         return;
       }
       case MType.SetNodeAttribute:
-        this.setNodeAttribute(msg);
+        if (!this.vElements.has(msg.id)) this.holdEarlyAsset(msg);
+        else this.setNodeAttribute(msg);
         return;
       case MType.SetNodeAttributeDictGlobal:
       case MType.SetNodeAttributeDict:
@@ -666,7 +657,8 @@ export default class DOMManager extends ListWalker<Message> {
       case MType.SetCssData: {
         const vText = this.vTexts.get(msg.id);
         if (!vText) {
-          logger.error('SetNodeData/SetCssData: Node not found', msg);
+          if (msg.tp === MType.SetCssData) this.holdEarlyAsset(msg);
+          else logger.error('SetNodeData: Node not found', msg);
           return;
         }
         vText.setData(msg.data);
@@ -694,22 +686,9 @@ export default class DOMManager extends ListWalker<Message> {
           }
         }
 
-        if (msg.id > 0 && msg.id % FRAME_BLOCK_IDS === 0) {
+        if (msg.id > 0 && msg.id % MIN_FRAME_BLOCK === 0) {
           // the frame started again, or took the ids of one that is gone
-          if (this.frameBlocks.has(msg.id)) {
-            forgetFrameBlock(
-              msg.id,
-              this.vElements,
-              this.vTexts,
-              this.olVRoots,
-              this.iframeRoots,
-              this.shadowRootParentMap,
-              this.olStyleSheets,
-              this.pendingStyleRules,
-              this.pendingSelectValues,
-              this.dialogModes,
-            );
-          }
+          if (this.frameBlocks.has(msg.id)) this.forgetFrameBlock(msg.id);
           this.frameBlocks.add(msg.id);
         }
 
@@ -1032,6 +1011,26 @@ export default class DOMManager extends ListWalker<Message> {
         }
       });
     }
+  }
+
+  private forgetFrameBlock(firstId: number) {
+    const next = firstId + MIN_FRAME_BLOCK;
+    const end = this.frameBlocks.has(next) ? next : next + MIN_FRAME_BLOCK;
+    [
+      this.vElements,
+      this.vTexts,
+      this.olVRoots,
+      this.iframeRoots,
+      this.shadowRootParentMap,
+      this.olStyleSheets,
+      this.pendingStyleRules,
+      this.pendingSelectValues,
+      this.dialogModes,
+    ].forEach((map: Map<number, unknown>) => {
+      map.forEach((_, id) => {
+        if (id >= firstId && id < end) map.delete(id);
+      });
+    });
   }
 
   private applyNodeScroll(node: Element, x: number, y: number) {

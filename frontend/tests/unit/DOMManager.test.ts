@@ -251,11 +251,6 @@ describe('dom.mobs assets batch overlapping dom.mobe', () => {
     const later = { tp: MType.SetNodeAttribute, id: 5, name: 'style', value: 'top: 0', time: 30 };
     const h1 = await replay([{ ...style }, later], [{ ...create }]);
     expect(h1?.getAttribute('style')).toBe('color: red');
-    expect(manager.list.map((m: any) => m.tp)).toEqual([
-      MType.CreateElementNode,
-      MType.SetNodeAttribute,
-      MType.SetNodeAttribute,
-    ]);
   });
 
   it('keeps a same-time removal after the attribute', async () => {
@@ -407,5 +402,30 @@ describe('replayed page structure', () => {
       [...f.contentDocument!.querySelectorAll('h1, h2, h3, h4')].map((e) => e.tagName),
     );
     expect(shown).toEqual([['H2'], ['H3', 'H4']]);
+  });
+
+  it('gives a restarted iframe its own css, also when that comes before its node', async () => {
+    const block = 2 ** 30 + 2 ** 23;
+    // the tracker keeps the end of the block for the text of inlined css
+    const cssText = block + 2 ** 23 - 5;
+    const css = (data: string) => ({ tp: MType.SetCssData, id: cssText, data });
+    const style = [
+      el(block + 3, block + 1, 0, 'STYLE'),
+      { tp: MType.CreateTextNode, id: cssText, parentID: block + 3, index: 0 },
+    ];
+    const frame = [
+      { tp: MType.CreateIFrameDocument, frameID: 3, id: block },
+      el(block + 1, block, 0, 'HTML'),
+    ];
+    at(0, ...page, el(3, 2, 0, 'IFRAME'));
+    at(10, ...frame, ...style, css('a{}'));
+    at(20, ...frame);
+    at(30, css('b{}'), ...style);
+    for (const t of [0, 10, 20, 30, 40]) {
+      await manager.moveReady(t);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const doc = frameDoc.querySelector('iframe')!.contentDocument!;
+    expect(doc.querySelector('style')?.textContent).toBe('b{}');
   });
 });
