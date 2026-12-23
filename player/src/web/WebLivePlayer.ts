@@ -89,16 +89,18 @@ export default class WebLivePlayer extends WebPlayer {
         requestSecondEFSDom(this.session.sessionId).catch(() => null),
       ]);
       if (this.cleaned) return false;
-      // the stream has everything from a tab's first live message on; the file may lag it
-      const liveSince = new Map<string, number>();
+      // a commit has the same time in the stream and in the file, which may lag the stream but also
+      // has what this agent missed while disconnected
+      const streamed = new Map<string, Set<number>>();
       this.incomingMessages.forEach(({ tabId, time }) => {
-        if (!liveSince.has(tabId)) liveSince.set(tabId, time);
+        if (!streamed.has(tabId)) streamed.set(tabId, new Set());
+        streamed.get(tabId)!.add(time);
       });
       const reader = this.messageLoader.createNewParser(
         false,
         (msgs) => {
           msgs.forEach((msg) => {
-            if (msg.time >= (liveSince.get(msg.tabId) ?? Infinity)) return;
+            if (streamed.get(msg.tabId)?.has(msg.time)) return;
             this.messageManager.distributeMessage(msg);
           });
         },

@@ -70,16 +70,20 @@ beforeEach(() => {
 const start = [log(5, 'A', 'start')];
 const live = ['join', 'only live', 'both', 'later'];
 
-test('history comes from both files, and from the stream once it began', async () => {
+test('history comes from both files, and from the stream where it has the same moment', async () => {
   const rest = [
     log(30, 'A', 'middle'),
     log(60, 'A', 'join'),
+    log(67, 'A', 'agent was disconnected'),
     log(70, 'A', 'both'),
     log(75, 'B', 'tab without a stream'),
   ];
   expect(await rewind(start, rest)).toEqual({
     ok: true,
-    got: { A: ['start', 'middle', ...live], B: ['tab without a stream'] },
+    got: {
+      A: ['start', 'middle', 'join', 'only live', 'agent was disconnected', 'both', 'later'],
+      B: ['tab without a stream'],
+    },
   });
 });
 
