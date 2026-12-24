@@ -993,7 +993,9 @@ export default defineBackground(() => {
   onMessage("offscr:renew-token", async ({ data }) => {
     const stored = await jwtTokenStore.getValue();
     await refreshToken(stored === data.rejected);
-    return jwtToken;
+    // the user may have moved to another instance since the upload began
+    const { ingestPoint } = await settingsStore.getValue();
+    return data.url.startsWith(`${safeApiUrl(ingestPoint)}/`) ? jwtToken : "";
   });
 
   onMessage("offscr:upload-result", ({ data }) => {

@@ -176,8 +176,8 @@ export interface ProtocolMap {
     retrying?: boolean;
     ctx: UploadContext;
   }): void;
-  /** Resolves to the token to use instead of a rejected one, "" when logged out. */
-  "offscr:renew-token"(data: { rejected: string }): string;
+  /** Resolves to the token `url` takes now, "" when not logged in to its instance. */
+  "offscr:renew-token"(data: { rejected: string; url: string }): string;
   /** The capture stopped by itself: sharing was ended or the limit was hit. */
   "offscr:capture-ended"(): void;
 

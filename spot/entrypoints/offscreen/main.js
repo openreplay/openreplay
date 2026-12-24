@@ -906,7 +906,12 @@ async function uploadSpot(data, video) {
     const resp = await sendConfirm();
     if (resp.status !== 401) return resp;
     // the token was replaced while the files were uploading
-    data.token = await sendMessage('offscr:renew-token', { rejected: data.token });
+    const token = await sendMessage('offscr:renew-token', {
+      rejected: data.token,
+      url: data.doneURL,
+    });
+    if (!token) return resp;
+    data.token = token;
     return sendConfirm();
   };
   const report = (result) =>
