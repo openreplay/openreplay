@@ -9,7 +9,13 @@ for file in yamls/*-openreplay.yaml; do
         for pair in $pairs; do
             name=$(echo "$pair" | cut -d: -f1)
             key=$(echo "$pair" | cut -d: -f2-)
-            secret_value=$(yq eval ".data.$key" "yamls/or-secrets.yaml")
+            secret_value=$(yq eval ".data.\"$key\" // \"\"" "yamls/or-secrets.yaml")
+            if [[ -z $secret_value ]]; then
+                # Optional secret that or-secrets does not have: keep the env
+                # unset. base64 -d of "null" gives 3 junk bytes.
+                yq eval -i "del(.spec.template.spec.containers[0].env[] | select(.name == \"$name\"))" "$file"
+                continue
+            fi
             decoded_value=$(echo "$secret_value" | base64 -d)
             # Delete valueFrom
             yq eval -i "del(.spec.template.spec.containers[0].env[] | select(.name == \"$name\") | .valueFrom)" "$file"
