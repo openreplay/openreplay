@@ -63,8 +63,8 @@
 </g>
 <path d="M 125,672 V 742 Q 125,750 133,750 H 1014 Q 1022,750 1022,742 V 488 Q 1022,480 1030,480 H 1038" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#a-muted)" data-from="prometheus" data-to="databases-postgresql databases-redis databases-clickhouse databases-kafka databases-minio store-rule"/>
 <g data-from="prometheus" data-to="databases-postgresql databases-redis databases-clickhouse databases-kafka databases-minio store-rule">
-<rect x="537.4" y="744" width="45.2" height="12" rx="2" fill="#f5f5f5"/>
-<text x="560" y="753" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">any port</text>
+<rect x="525.6" y="744" width="68.8" height="12" rx="2" fill="#f5f5f5"/>
+<text x="560" y="753" fill="#4f5d75" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="middle" style="white-space:pre">metrics ports</text>
 </g>
 <circle cx="960" cy="259" r="2.5" fill="#4f5d75" stroke="#f5f5f5" stroke-width="1" data-from="openreplay-ingress-nginx edge-policies openreplay-assist openreplay-sourcemapreader openreplay-otel-collector no-own-policy" data-to="databases-postgresql databases-redis databases-clickhouse databases-kafka databases-minio" data-shared/>
 <path d="M 960,259 H 1010" fill="none" stroke="#4f5d75" stroke-width="1.2" data-from="openreplay-ingress-nginx edge-policies openreplay-assist openreplay-sourcemapreader openreplay-otel-collector no-own-policy" data-to="databases-postgresql databases-redis databases-clickhouse databases-kafka databases-minio" data-shared/>
@@ -97,7 +97,7 @@
 <rect x="284" y="110" width="230" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="294" y="127" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-ingress-nginx</text>
 <text x="294" y="142" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">80, 443 ← any</text>
-<text x="294" y="155" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9113 ← ns observability</text>
+<text x="294" y="155" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">9113 ← Prometheus pods</text>
 </g>
 <g data-node="edge-policies" tabindex="0" aria-label="8 edge policies">
 <rect x="600" y="110" width="290" height="124" rx="6" fill="#f5f5f5"/>
@@ -140,7 +140,7 @@
 <rect x="284" y="600" width="652" height="86" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <text x="294" y="617" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">openreplay-base + openreplay-egress</text>
 <text x="294" y="632" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">select: every pod of the release</text>
-<text x="294" y="645" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in   :8888 ← chalice, ns observability</text>
+<text x="294" y="645" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">in   :8888 ← chalice, Prometheus pods</text>
 <text x="294" y="658" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">out  any destination, except IMDS 169.254.169.254/32 (cloud metadata)</text>
 </g>
 <g data-node="databases-postgresql" tabindex="0" aria-label="databases-postgresql">
@@ -178,7 +178,7 @@
 <rect x="1040" y="440" width="320" height="58" rx="6" fill="rgba(45,49,66,0.03)" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3"/>
 <text x="1050" y="457" fill="#2d3142" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">each store also allows</text>
 <text x="1050" y="472" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">any pod in ns db, any port</text>
-<text x="1050" y="485" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ns observability, any port</text>
+<text x="1050" y="485" fill="#4f5d75" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Prometheus pods, metrics ports</text>
 </g>
 <g data-node="ns-db-pods" tabindex="0" aria-label="ns db pods">
 <rect x="1040" y="540" width="150" height="72" rx="6" fill="#f5f5f5"/>
@@ -218,7 +218,7 @@
 </g>
 <g data-term="base rule" data-ref="scripts/helmcharts/openreplay/templates/networkpolicy.yaml:29">
 <text x="20.0" y="926" fill="#2d3142" font-size="9" font-weight="600" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">base rule</text>
-<text x="140.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Policy openreplay-base: each pod accepts only :8888, from chalice and ns observability.</text>
+<text x="140.0" y="926" fill="#2d3142" font-size="9" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">Policy openreplay-base: each pod accepts only :8888, from chalice and Prometheus pods.</text>
 <text x="140.0" y="938" fill="#5a6580" font-size="8" font-weight="400" font-family="'JetBrains Mono', ui-monospace, monospace" text-anchor="start" style="white-space:pre">ref: scripts/helmcharts/openreplay/templates/networkpolicy.yaml:29</text>
 </g>
 <g data-term="clients.&lt;store&gt;" data-ref="scripts/helmcharts/databases/values.yaml:249 (networkPolicy.clients)">
