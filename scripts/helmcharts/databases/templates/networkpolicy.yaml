@@ -3,7 +3,7 @@ NetworkPolicies for the db namespace (OR-4089).
 Each store allows only the app pods in networkPolicy.clients, every pod of
 this namespace (replication, backups, password jobs) and the Prometheus pods
 on the metrics ports. The cluster drops all other ingress. Egress is open except the
-cloud metadata endpoint. Vault is not in scope: no policy selects it.
+cloud credential endpoints.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
@@ -34,11 +34,7 @@ metadata:
   name: {{ $rel }}-egress
   namespace: {{ .Release.Namespace }}
 spec:
-  podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/name
-        operator: NotIn
-        values: [vault, vault-agent-injector]
+  podSelector: {}
   policyTypes: [Egress]
   egress:
     - to:

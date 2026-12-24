@@ -22,7 +22,7 @@ fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
 VARS="$TMP/vars.yaml"
 sed -E 's/\{\{[^}]*\}\}/x1234567890abcdef/g' "$HERE/vars.yaml" >"$VARS"
 EE=(--set global.enterpriseEditionLicense=x --set global.domainName=or.example.com
-  --set kafka.enabled=true --set connector.enabled=true --set vault.enabled=true
+  --set kafka.enabled=true --set connector.enabled=true
   --set global.audits.enabled=true)
 OSS=(--set global.domainName=or.example.com)
 ON=(--set networkPolicy.enabled=true)
@@ -88,7 +88,6 @@ def deps: [
   {re: "kafka\\.db", dst: "kafka", ports: [9092]},
   {re: "clickhouse-openreplay-clickhouse\\.db", dst: "databases-clickhouse", ports: [9000, 8123]},
   {re: "minio\\.db", dst: "minio", ports: [9000]},
-  {re: "databases-vault\\.db", dst: "databases-vault", ports: [8200]},
   {re: "assist-openreplay", dst: "assist-openreplay", ports: [9001]},
   {re: "sourcemapreader-openreplay", dst: "sourcemapreader-openreplay", ports: [9000]},
   {re: "otel-collector-openreplay", dst: "otel-collector-openreplay", ports: [4318]} ];
@@ -132,18 +131,11 @@ CALLERS='[ .pods[] | select(.ns == "app" and .text != null) ] as $srcs
 | if length == 0 then "FAIL: no config callers found" else .[] end'
 
 # Every listening pod is isolated: some ingress policy selects it.
-# Exceptions: efs-cleaner and clickhouse-backup listen on nothing; vault is
-# not in scope (see NO_VAULT).
+# Exceptions: efs-cleaner and clickhouse-backup listen on nothing.
 ISOLATED='. as $root | .pods[] | select(.ns != "" and .ns != "default" and .ns != "observability")
-| select(.name | IN("efs-cleaner", "clickhouse-backup", "databases-vault", "databases-vault-agent-injector") | not)
+| select(.name | IN("efs-cleaner", "clickhouse-backup") | not)
 | . as $x
 | if ($root | selected($x; "Ingress") | length) > 0 then "PASS: \(.name) isolated" else "FAIL: \(.name) not selected by any ingress policy" end'
-
-# Vault is not in scope: no policy selects a vault pod, also with vault.enabled.
-NO_VAULT='. as $root | [ .pods[] | select(.name | startswith("databases-vault")) ] as $v
-| if ($v | length) == 0 then "FAIL: no vault pod rendered" else $v[] | . as $x
-  | if ($root | selected($x; "Ingress") | length) == 0 then "PASS: no policy selects \(.name)"
-    else "FAIL: a policy selects \(.name)" end end'
 
 # A new pod gets network about 1 s after it starts (kube-router adds its IP
 # late). A Job that calls a store must wait for it in an init container, or
@@ -172,9 +164,9 @@ METRICS='. as $root | .pods[] | select(.ns == "app" and (.text | test("\"contain
   else "FAIL: \($s) -> \($d.name):8888 denied" end'
 
 # Egress: app and db pods reach the internet and other pods, never cloud
-# metadata. Vault is not in scope (see NO_VAULT).
+# metadata.
 EGRESS='. as $root | .pods[] | select(.ns | IN("app", "db"))
-| select(.name | IN("efs-cleaner", "databases-vault", "databases-vault-agent-injector") | not) | . as $s
+| select(.name | IN("efs-cleaner") | not) | . as $s
 | (("imds", "pod-identity", "ecs-creds") as $c
     | if ($root | egress_ok($s; pod($c))) then "FAIL: \(.name) -> \($c) allowed" else "PASS: \(.name) -> \($c) denied" end),
   (if ($root | egress_ok($s; pod("web"))) then "PASS: \(.name) -> internet allowed" else "FAIL: \(.name) -> internet denied" end),
@@ -196,7 +188,6 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
     pass "audits worker rendered"; else fail "audits worker not rendered"; fi
   report "$CALLERS"
   report "$ISOLATED"
-  report "$NO_VAULT"
   report "$WAITS"
   report "$LIVE"
   report "$ONE_TYPE"
@@ -316,7 +307,7 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.blockedCIDRs=null'; th
   for s in api-openreplay postgresql; do egress "$s" imds true; done
 else fail "EE render with no block list failed"; fi
 
-# B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
+# B10: OSS (no kafka, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then
   report "$CALLERS"
