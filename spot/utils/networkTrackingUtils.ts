@@ -196,6 +196,12 @@ export function filterHeaders(
 // "a=1&b=2", or "a=1,b=2" as the network proxy writes form data
 const formField = /(^|[&,])([^=&,]+)=([\s\S]*?)(?=[&,][^=&,]+=|$)/g;
 
+/** A name may be percent-encoded: "pass%77ord". */
+function isSensitiveField(name: string): boolean {
+  const decoded = new URLSearchParams(name).keys().next().value ?? "";
+  return sensitiveParams.has(decoded.trim().toLowerCase());
+}
+
 // JSON or form data
 export function filterBody(body: any): string {
   if (!body) {
@@ -208,9 +214,7 @@ export function filterBody(body: any): string {
     return JSON.stringify(parsedBody);
   } catch (e) {
     return text.replace(formField, (field, separator, key) =>
-      sensitiveParams.has(key.trim().toLowerCase())
-        ? `${separator}${key}=******`
-        : field,
+      isSensitiveField(key) ? `${separator}${key}=******` : field,
     );
   }
 }
@@ -294,22 +298,27 @@ export function mergeRequests(
     else byKey.set(key, [proxyReq]);
   }
 
-  const isIngest = (r: SpotNetworkRequest) => r.url.includes("ingest/v1/web/i");
-  const merged: SpotNetworkRequest[] = [];
-  for (const original of webTrackedRequests) {
-    if (isIngest(original)) continue;
-    const webReq = { ...original };
-    const candidates = byKey.get(makeKey(webReq));
+  const takeNearest = (r: SpotNetworkRequest, within: number) => {
+    const candidates = byKey.get(makeKey(r));
     let best = -1;
-    let bestDiff = MERGE_WINDOW_MS;
+    let bestDiff = within;
     candidates?.forEach((c, i) => {
-      const diff = Math.abs(c.timestamp - webReq.timestamp);
+      const diff = Math.abs(c.timestamp - r.timestamp);
       if (diff <= bestDiff) {
         best = i;
         bestDiff = diff;
       }
     });
-    const found = best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
+    return best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
+  };
+
+  const isIngest = (r: SpotNetworkRequest) => r.url.includes("ingest/v1/web/i");
+  const merged: SpotNetworkRequest[] = [];
+  const unpaired: SpotNetworkRequest[] = [];
+  for (const original of webTrackedRequests) {
+    if (isIngest(original)) continue;
+    const webReq = { ...original };
+    const found = takeNearest(webReq, MERGE_WINDOW_MS);
     if (found) {
       // webRequest only gives us POST bodies
       webReq.body ||= found.body;
@@ -325,6 +334,7 @@ export function mergeRequests(
         }
       }
     } else {
+      unpaired.push(webReq);
       webReq.responseBody = JSON.stringify({
         message: "Spot was unable to track this request's data",
       });
@@ -332,13 +342,11 @@ export function mergeRequests(
     merged.push(webReq);
   }
 
-  // Answered by the site's service worker, so webRequest never saw them. One it
-  // did see but that was not paired above is already in the list.
-  const seen = new Set(webTrackedRequests.map(makeKey));
-  for (const r of proxyNetworkRequests) {
-    if (r.url.startsWith("http") && !isIngest(r) && !seen.has(makeKey(r))) {
-      merged.push(r);
-    }
+  // these are in the list already, only too far apart in time to be paired
+  unpaired.forEach((r) => takeNearest(r, Infinity));
+  // the rest was answered by the site's service worker: webRequest never saw it
+  for (const r of [...byKey.values()].flat()) {
+    if (r.url.startsWith("http") && !isIngest(r)) merged.push(r);
   }
 
   return merged;
