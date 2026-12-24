@@ -534,7 +534,7 @@ function check_clickhouse_password() {
 # rerun then rotates only the keys that are still short
 # (specs/CheckJwtSecrets.tla).
 function check_jwt_secrets() {
-    local vars="${OR_DIR}/vars.yaml" tmp key value secret warned=0
+    local vars="${OR_DIR}/vars.yaml" tmp out key value secret warned=0
     secret=$(yq 'explode(.) | .global.orAppSecrets.existingSecret // ""' "$vars")
     if [[ -n $secret ]]; then
         log warn "The JWT secrets are in your Secret ${BWHITE}${secret}${YELLOW}. Each JWT and SCIM key in it must have 30 or more characters, else the upgrade stops."
@@ -548,10 +548,19 @@ function check_jwt_secrets() {
         [[ $key != scim* && $warned -eq 0 ]] && warned=1 &&
             log warn "New JWT secrets: all users must log in again after the upgrade."
         log info "New value for ${BWHITE}global.${key}${GREEN}, it had ${#value} characters"
-        tmp=$(mktemp)
-        NEW_SECRET=$(openssl rand -hex 64) yq ".global.${key} = strenv(NEW_SECRET)" "$vars" >"$tmp"
-        sudo cp "$tmp" "$vars"
-        rm -f "$tmp"
+        # Write a temp file next to vars.yaml and rename it, so a failed yq,
+        # a full disk or a stop never leaves a broken vars.yaml.
+        if ! out=$(NEW_SECRET=$(openssl rand -hex 64) yq ".global.${key} = strenv(NEW_SECRET)" "$vars") || [[ -z $out ]]; then
+            log err "Cannot write a new global.${key} to ${vars}. The file did not change. Fix the error and rerun the same command."
+        fi
+        tmp=$(sudo mktemp "${vars}.XXXXXX") &&
+            printf '%s\n' "$out" | sudo tee "$tmp" >/dev/null &&
+            sudo chmod --reference="$vars" "$tmp" &&
+            sudo chown --reference="$vars" "$tmp" &&
+            sudo mv "$tmp" "$vars" || {
+            [[ -n $tmp ]] && sudo rm -f "$tmp"
+            log err "Cannot write a new global.${key} to ${vars}. The file did not change. Fix the error and rerun the same command."
+        }
     done
 }
 

@@ -168,5 +168,39 @@ cpl=$(grep -n 'cp -f \$OR_DIR/vars.yaml' <<<"$reload_body" | head -1 | cut -d: -
   pass "reload() calls check_jwt_secrets before the copy" ||
   fail "reload() calls check_jwt_secrets before the copy"
 
+# K and M: a failed write must not replace vars.yaml (Greptile G1). The
+# fake yq breaks only the write; reads use the real yq.
+leftover() { find "$OR_DIR" -type f ! -name vars.yaml | grep -q .; }
+broken_write() { # broken_write <rc> <output>
+  setup "$(all_jwt "$S20")"
+  # shellcheck disable=SC2317 # called by the eval'd function
+  yq() {
+    if [[ $* == *strenv* ]]; then printf '%s' "$BROKEN_OUT"; return "$BROKEN_RC"; fi
+    command yq "$@"
+  }
+  BROKEN_RC=$1 BROKEN_OUT=$2 run_check
+  unset -f yq
+}
+broken_write 1 "postgresql: &postgres"
+unchanged && [[ "$(cat "$WORK/rc")" != 0 ]] && grep -q '^\[err\]' "$WORK/out" && ! leftover &&
+  pass "yq fails: vars.yaml stays, stop" || fail "yq fails: vars.yaml stays, stop (rc $(cat "$WORK/rc"))"
+broken_write 0 ""
+unchanged && [[ "$(cat "$WORK/rc")" != 0 ]] && grep -q '^\[err\]' "$WORK/out" && ! leftover &&
+  pass "yq gives no output: vars.yaml stays, stop" ||
+  fail "yq gives no output: vars.yaml stays, stop (rc $(cat "$WORK/rc"))"
+
+# L: the new file replaces vars.yaml with a rename in the same folder, so a
+# stop or a full disk cannot leave half a file.
+setup "$(all_jwt "$S20")"
+chmod 640 "$VARS"
+run_check
+grep -qE "^WRITE mv [^ ]*$OR_DIR/[^ ]+ $VARS$" "$WORK/out" && ! grep -q '^WRITE cp' "$WORK/out" &&
+  pass "write is a rename in the same folder" || fail "write is a rename in the same folder"
+! leftover && pass "no temp file stays" || fail "no temp file stays"
+
+# N: the file mode stays.
+[[ "$(stat -c %a "$VARS")" == 640 ]] && pass "file mode stays" ||
+  fail "file mode stays ($(stat -c %a "$VARS"))"
+
 if [ "$fails" -ne 0 ]; then echo "FAILED ($fails)"; exit 1; fi
 echo "ALL PASS"
