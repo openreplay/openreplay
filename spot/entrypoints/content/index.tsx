@@ -281,43 +281,39 @@ export default defineContentScript({
       }
     });
 
-    let scriptInjected = false;
+    let scriptLoaded: Promise<void> | null = null;
     function injectScript() {
-      if (scriptInjected) return;
-      scriptInjected = true;
-      const scriptEl = document.createElement("script");
-      scriptEl.src = browser.runtime.getURL("/injected.js");
-      document.head.appendChild(scriptEl);
+      scriptLoaded ??= new Promise((loaded) => {
+        const scriptEl = document.createElement("script");
+        scriptEl.src = browser.runtime.getURL("/injected.js");
+        scriptEl.onload = () => loaded();
+        document.head.appendChild(scriptEl);
+      });
+      return scriptLoaded;
     }
-    // the injected script needs a moment to load before it can be told to
-    // start; a stop that comes first has to call the start off
-    let consoleStart: ReturnType<typeof setTimeout> | null = null;
-    let networkStart: ReturnType<typeof setTimeout> | null = null;
+    // the injected script can't hear a start before it has loaded; a stop that
+    // comes first has to call the start off
+    let consoleOn = false;
+    let networkOn = false;
     function startConsoleTracking() {
-      injectScript();
-      if (consoleStart) clearTimeout(consoleStart);
-      consoleStart = setTimeout(() => {
-        consoleStart = null;
-        window.postMessage({ type: injected.consoleStart });
-      }, 100);
+      consoleOn = true;
+      void injectScript().then(() => {
+        if (consoleOn) window.postMessage({ type: injected.consoleStart });
+      });
     }
     function startNetworkTracking() {
-      injectScript();
-      if (networkStart) clearTimeout(networkStart);
-      networkStart = setTimeout(() => {
-        networkStart = null;
-        window.postMessage({ type: injected.networkStart });
-      }, 100);
+      networkOn = true;
+      void injectScript().then(() => {
+        if (networkOn) window.postMessage({ type: injected.networkStart });
+      });
     }
     function stopConsoleTracking() {
-      if (consoleStart) clearTimeout(consoleStart);
-      consoleStart = null;
-      if (scriptInjected) window.postMessage({ type: injected.consoleStop });
+      consoleOn = false;
+      if (scriptLoaded) window.postMessage({ type: injected.consoleStop });
     }
     function stopNetworkTracking() {
-      if (networkStart) clearTimeout(networkStart);
-      networkStart = null;
-      if (scriptInjected) window.postMessage({ type: injected.networkStop });
+      networkOn = false;
+      if (scriptLoaded) window.postMessage({ type: injected.networkStop });
     }
 
     function onRestart() {
