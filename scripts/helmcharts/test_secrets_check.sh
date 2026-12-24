@@ -143,6 +143,22 @@ init="$(helm template t "$CHART" -f "$VARS" 2>/dev/null |
   pass "databases-migrate has no secrets-check" ||
   fail "databases-migrate has no secrets-check ($init)"
 
+# G: the Job has the pod annotations of the migration Job. The default
+# linkerd.io/inject: disabled stops a proxy that never exits and keeps the
+# Job open until its deadline (Greptile G3).
+pod_ann() { # pod_ann <job> <helm args...>
+  local job=$1
+  shift
+  helm template t "$CHART" -f "$VARS" "$@" 2>/dev/null |
+    yq -o json -I0 "select(.kind == \"Job\" and .metadata.name == \"$job\") | .spec.template.metadata.annotations // {}"
+}
+[[ "$(pod_ann secrets-check | yq -p json '."linkerd.io/inject"')" == disabled ]] &&
+  pass "Job pod: linkerd.io/inject disabled" || fail "Job pod: linkerd.io/inject disabled"
+set_ann=(--set migrationJob.podAnnotations.example=yes)
+[[ "$(pod_ann secrets-check "${set_ann[@]}")" == "$(pod_ann databases-migrate "${set_ann[@]}")" ]] &&
+  pass "Job pod: same annotations as databases-migrate" ||
+  fail "Job pod: same annotations as databases-migrate"
+
 # C: a new install that sets the SCIM keys from the vars.yaml comment passes.
 bad="$(grep -E '^\s*#?\s*scim(Access|Refresh)SecretKey:' "${HERE}/vars.yaml" |
   grep -vE 'randAlphaNum (3[0-9]|[4-9][0-9]|[1-9][0-9]{2,}) *\}\}')"
