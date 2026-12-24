@@ -57,7 +57,7 @@ expected.
 
 ```
 bash test-layout.sh && bash test-classify.sh && bash test-prefix.sh && bash test-build.sh && bash test-reinstall.sh \
-  && bash test-probe.sh
+  && bash test-probe.sh && bash test-np-run.sh
 ```
 
 ## Test-box workarounds

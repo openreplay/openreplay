@@ -22,8 +22,14 @@ sudo timeout 3600 tcpdump -nn -i nflog:100 -U -w "$RUN/nflog.pcap" 2>"$RUN/nflog
   done ) & PM=$!
 RUN=$RUN bash "$HERE/e2e.sh" >"$RUN/e2e.log" 2>&1; rc=$?
 sleep 2; sudo pkill -f "nflog:100 -U -w $RUN/nflog.pcap"; kill $PM 2>/dev/null; sleep 1
-sudo python3 "$HERE/nflog-prefix.py" "$RUN/nflog.pcap" >"$RUN/nflog.txt"
+sed -n '/== summary/,$p' "$RUN/e2e.log" | grep -E '^(PASS|FAIL|SKIP|INFO|E2E)'
+# The run passes only with full drop evidence and no unknown drop.
+bad() { echo "FAIL: $1"; rc=1; }
+[ -s "$RUN/nflog.pcap" ] || bad "no NFLOG capture: $(head -1 "$RUN/nflog.err")"
+sudo python3 "$HERE/nflog-prefix.py" "$RUN/nflog.pcap" >"$RUN/nflog.txt" || bad "NFLOG parser failed"
 echo "nflog packets: $(wc -l <"$RUN/nflog.txt")"
 python3 "$HERE/np-classify.py" "$RUN" | tee "$RUN/drops.txt"
-sed -n '/== summary/,$p' "$RUN/e2e.log" | grep -E '^(PASS|FAIL|SKIP|INFO|E2E)'
+[ "${PIPESTATUS[0]}" = 0 ] || bad "drop classifier failed"
+u=$(awk '$1 == "unknown" {print $2}' "$RUN/drops.txt")
+[ "$u" = 0 ] || bad "${u:-no} unknown drops, find the cause"
 exit $rc
