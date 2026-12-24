@@ -26,6 +26,9 @@ bash test-jobs.sh          # policies on: password hook and backup cron
 A fresh install runs the hooks before the policies exist. `test-jobs.sh`
 tests the Jobs that start when the policies are already in place.
 
+`e2e.sh` downloads Chromium for the browser checks. On a new host, install its
+system libraries one time: `sudo npx playwright install-deps chromium`.
+
 `reinstall.sh` reads the EE license from `~/ee.yaml`. Runs, caches and the
 image tar go to `$NP_WORK`. The test does not write into this folder.
 

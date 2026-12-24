@@ -17,6 +17,10 @@ mkdir -p "$RUN"
 W=$NP_WORK/web
 mkdir -p $W && cp -r "$HERE"/web/{src,page,serve.mjs,drive.mjs,package.json,package-lock.json} $W/
 [ -d $W/node_modules ] || (cd $W && npm ci --silent)
+# npm ci installs only the playwright library. This gets the Chromium build
+# that the library needs; it does nothing when that build is already there.
+(cd $W && npx playwright install chromium) >"$RUN/playwright-install.log" 2>&1 ||
+  { echo "FAIL: playwright install chromium, see $RUN/playwright-install.log"; exit 1; }
 fails=0
 declare -a SUMMARY
 
