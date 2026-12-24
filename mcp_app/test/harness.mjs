@@ -113,7 +113,14 @@ function mockRoutes(mock, method, url, body) {
   if (p === "/v2/api/1/browser-tests/tests/t1/trigger" && method === "POST") return json({ status: "dispatched" });
   if (p === "/v2/api/1/browser-tests/runs") return json({ items: [{ runId: "r1", testId: "t1", status: "failed" }], total: 1 });
   if (p === "/v2/api/1/browser-tests/runs/r1") return json({ runId: "r1", testId: "t1", status: "failed", results: { final_result: "Step 2 failed", failed_step_index: 1, failed_step_text: "Pay" } });
-  if (p === "/v2/api/1/dashboards") return json({ data: [{ dashboardId: 1, name: "Main" }] });
+  if (p === "/v2/api/1/dashboards") return json({ data: [{ dashboardId: 1, name: "Main" }, { dashboardId: 2, name: "Growth" }], counts: { all: 2 } });
+  if (p === "/v2/api/1/cards" && method === "POST") return json({ data: { metricId: 42, name: body?.name, metricType: body?.metricType } });
+  if (p === "/v2/api/1/cards/42") return json({ data: { metricId: 42, name: "Checkout funnel", metricType: "funnel", metricOf: "sessionCount" } });
+  if (p === "/v2/api/1/empty") return { status: 200, body: "", type: null };
+  // The Go API's ResponseOK: 200, no body, no content type.
+  if (/^\/v2\/api\/1\/dashboards\/[12]\/cards$/.test(p) && method === "POST") {
+    return mock.failDashboardAdd ? json({ errors: ["boom"] }, 500) : { status: 200, body: "", type: null };
+  }
   // Self-hosted instances answer unknown paths with the SPA's index.html.
   return { status: 200, body: "<!doctype html><html></html>", type: "text/html" };
 }
@@ -142,7 +149,7 @@ export async function startMock(options = {}) {
       try { body = raw ? JSON.parse(raw) : undefined; } catch { body = undefined; }
       mock.requests.push({ method: req.method, path: new URL(req.url, "https://mock").pathname, body, auth: req.headers.authorization });
       const out = mockRoutes(mock, req.method, req.url, body);
-      res.writeHead(out.status, { "content-type": out.type ?? "application/json" });
+      res.writeHead(out.status, out.type === null ? {} : { "content-type": out.type ?? "application/json" });
       res.end(out.body);
     });
   });

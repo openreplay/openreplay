@@ -148,6 +148,8 @@ No UI — return plain text/JSON to the model.
 | `list_events` | Event feed with `filters`; one event in full goes through `read_api` |
 | `list_users` | User search (`query`); no date range, the API ignores it without event filters |
 | `get_user` | One user's profile (page 1) and paged activity feed |
+| `save_card` | Opt-in write. Saves a view tool's chart as a card: the card comes from the same builder in `lib/api.ts` that the view charts through `/cards/try`, posted to `/cards` (a journey's settings go in `card_info`). `dashboard` (name or id) is resolved before saving, then `/dashboards/{id}/cards` with the frontend's widget size. If only the add fails, the result says so and points at `add_card_to_dashboard` |
+| `add_card_to_dashboard` | Opt-in write. Reads the card for its type (widget size), then adds it; one already on the dashboard is skipped by the API |
 | `get_log_lines` | Full log lines by id (from `view_logs`), with a link to each line on the Logs page. See Logs |
 | `search_docs` | Search the OpenReplay docs index |
 
@@ -162,7 +164,7 @@ and the model formats it. The frontend clients are the contract
 | `list_smart_issues` / `get_smart_issue` | Issue list; one issue + example sessions (`/search`) |
 | `list_smart_tests` / `get_smart_test` | Test list; one test + recent runs |
 | `list_smart_test_runs` / `get_smart_test_run` | Run list; one run's step results from the runner's `results.json` |
-| `run_smart_test` | The only write. Runs against the live site, so it's described as user-initiated only and marked destructive |
+| `run_smart_test` | A write listed by default. Runs against the live site, so it's described as user-initiated only and marked destructive |
 
 `lib/agents.ts` trims every response to what the model needs: environment `variables` are
 never returned (they hold the runner's login credentials and headers), runner text is clipped,
@@ -194,8 +196,10 @@ throws. A tool is listed (and callable: the SDK refuses calls to a disabled tool
 
 - its toolset is on: `OPENREPLAY_TOOLSETS` lists `sessions`, `analytics`, `logs`, `agents`, `raw`;
   unset means all, and `core` (login, projects, docs) is always on;
-- it isn't a write while `OPENREPLAY_READ_ONLY` is set (only `run_smart_test` is a write;
+- it isn't a write while `OPENREPLAY_READ_ONLY` is set (`run_smart_test` and the card tools;
   logging in and out only touch this connector's own state);
+- it isn't opt-in (`optIn`, the card tools) unless `OPENREPLAY_ALLOW_WRITES` is set. Read-only
+  wins over it;
 - the account plan has its feature. `refreshPlanFeatures` reads `/v2/api/account` ->
   `plan.features` (the field the frontend's `split-utils` reads) after connect and after a
   login, persists it, and sends `tools/list_changed` when the list changes. Unknown plan (first

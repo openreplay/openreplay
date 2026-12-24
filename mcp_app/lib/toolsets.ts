@@ -11,6 +11,8 @@ import { describeError, setToolCheck } from "./errors.js";
 // OPENREPLAY_TOOLSETS: comma list of sessions, analytics, logs, agents, raw
 // (core is always on). Unset or "all" = every toolset.
 // OPENREPLAY_READ_ONLY: true hides tools that change something on the instance.
+// OPENREPLAY_ALLOW_WRITES: true lists the opt-in writes (saving cards to
+// dashboards). Off by default; OPENREPLAY_READ_ONLY wins over it.
 
 export const TOOLSETS = ["core", "sessions", "analytics", "logs", "agents", "raw"] as const;
 export type Toolset = (typeof TOOLSETS)[number];
@@ -21,6 +23,9 @@ export type ToolScope = {
   // Changes something on the instance (hidden with OPENREPLAY_READ_ONLY).
   // Signing in and out only touch this connector's own state, so they are not.
   write?: boolean;
+  // Listed only with OPENREPLAY_ALLOW_WRITES: writes that change what the team
+  // sees in OpenReplay (saved cards, dashboards).
+  optIn?: boolean;
   // Listed only when the account plan has it; unknown plan = listed.
   feature?: PlanFeature;
 };
@@ -33,6 +38,7 @@ const ISSUES: ToolScope = { toolset: "agents", feature: "agent-issues" };
 const TESTS: ToolScope = { toolset: "agents", feature: "agent-tests" };
 const FILTERED: ToolScope = { toolset: ["sessions", "analytics"] };
 const REPLAY: ToolScope = { toolset: "sessions" };
+const CARD_WRITE: ToolScope = { toolset: "analytics", write: true, optIn: true };
 
 export const TOOL_SCOPES: Record<string, ToolScope> = {
   list_projects: { toolset: "core" },
@@ -54,6 +60,8 @@ export const TOOL_SCOPES: Record<string, ToolScope> = {
   list_events: { toolset: "analytics" },
   list_users: { toolset: "analytics" },
   get_user: { toolset: "analytics" },
+  save_card: CARD_WRITE,
+  add_card_to_dashboard: CARD_WRITE,
   view_logs: { toolset: "logs" },
   get_log_lines: { toolset: "logs" },
   list_smart_issues: ISSUES,
@@ -68,7 +76,7 @@ export const TOOL_SCOPES: Record<string, ToolScope> = {
 
 const registry = new Map<string, { tool: Toggle; scope: ToolScope }>();
 
-export type ScopeConfig = { toolsets: Set<Toolset>; readOnly: boolean; warnings: string[] };
+export type ScopeConfig = { toolsets: Set<Toolset>; readOnly: boolean; allowWrites: boolean; warnings: string[] };
 
 // Launchers pass unset user_config values as "" or as the literal template.
 const envValue = (raw: string | undefined) => (raw && !raw.includes("${") ? raw.trim() : "");
@@ -81,11 +89,14 @@ export function readScopeConfig(env: NodeJS.ProcessEnv = process.env): ScopeConf
     toolsets = new Set<Toolset>(["core"]);
     for (const name of raw.split(/[\s,]+/).filter(Boolean)) {
       if ((TOOLSETS as readonly string[]).includes(name)) toolsets.add(name as Toolset);
-      else warnings.push(`unknown toolset "${name}" ignored`);
+      else warnings.push(`OPENREPLAY_TOOLSETS: unknown toolset "${name}" ignored`);
     }
   }
-  const readOnly = /^(1|true|yes|on)$/i.test(envValue(env.OPENREPLAY_READ_ONLY));
-  return { toolsets, readOnly, warnings };
+  const on = (raw: string | undefined) => /^(1|true|yes|on)$/i.test(envValue(raw));
+  const readOnly = on(env.OPENREPLAY_READ_ONLY);
+  const allowWrites = on(env.OPENREPLAY_ALLOW_WRITES);
+  if (readOnly && allowWrites) warnings.push("OPENREPLAY_ALLOW_WRITES ignored: OPENREPLAY_READ_ONLY is set");
+  return { toolsets, readOnly, allowWrites, warnings };
 }
 
 export const scopeConfig = readScopeConfig();
@@ -94,6 +105,7 @@ export function isAllowed(scope: ToolScope, features: string[] | null = state.pl
   const sets = Array.isArray(scope.toolset) ? scope.toolset : [scope.toolset];
   if (!sets.some((t) => scopeConfig.toolsets.has(t))) return false;
   if (scope.write && scopeConfig.readOnly) return false;
+  if (scope.optIn && !scopeConfig.allowWrites) return false;
   if (scope.feature && features && !features.includes(scope.feature)) return false;
   return true;
 }

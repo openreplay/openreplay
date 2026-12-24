@@ -284,6 +284,28 @@ Project & Range & {       // activity range, default 30 days
 }
 ```
 
+### `save_card` (opt-in: `OPENREPLAY_ALLOW_WRITES=true`)
+```typescript
+Project & {               // no date range: the dashboard sets it
+  name: string,
+  view: "view_chart" | "view_funnel" | "view_user_journey" | "view_web_vitals",
+  filters?: Filter[],     // as for that view, with its limits
+  rankBy?: string,        // view_chart only
+  steps?: FunnelStep[],   // view_funnel only, required there
+  startPoint?: string,    // view_user_journey only
+  dashboard?: string      // dashboard name or id to add the card to
+}
+```
+Returns the card's `metricId` and link, and the dashboard's when one was given.
+
+### `add_card_to_dashboard` (opt-in: `OPENREPLAY_ALLOW_WRITES=true`)
+```typescript
+Project & {
+  metricId: number,       // as save_card returns it
+  dashboard: string       // name or id
+}
+```
+
 ### `view_logs`
 ```typescript
 Project & Range & {       // last 24h by default, 30 days at most

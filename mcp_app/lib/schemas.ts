@@ -131,6 +131,28 @@ export const ViewFunnelSchema = tool({
     }),
 });
 
+// Saving cards (opt-in writes). A saved card keeps no date range: the
+// dashboard it sits on sets one, so the view tools' period and dates are not taken.
+export const SAVABLE_VIEWS = ["view_chart", "view_funnel", "view_user_journey", "view_web_vitals"] as const;
+const Dashboard = z.string().min(1);
+
+export const SaveCardSchema = tool({
+    projectName: ProjectName,
+    name: z.string().min(1).describe("Card title"),
+    view: z.enum(SAVABLE_VIEWS).describe("The view tool whose chart to save"),
+    filters: Filters,
+    rankBy: z.enum(RANK_BY).optional().describe("view_chart only"),
+    steps: z.array(FunnelStepSchema).min(2).optional().describe("view_funnel only, required there"),
+    startPoint: z.string().optional().describe("view_user_journey only"),
+    dashboard: Dashboard.optional().describe("Dashboard name or id to add the card to"),
+});
+
+export const AddCardToDashboardSchema = tool({
+    projectName: ProjectName,
+    metricId: z.number().int().positive().describe("The card's id, as save_card returns it"),
+    dashboard: Dashboard.describe("Dashboard name or id"),
+});
+
 const SessionId = z.string();
 const SessionTime = z.union([z.string(), z.number()]);
 

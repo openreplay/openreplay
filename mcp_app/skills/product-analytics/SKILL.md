@@ -28,6 +28,10 @@ Every card takes `period` (default 7 days) or `startDate`/`endDate`, and `filter
 
 Trends, rankings and journeys take any filter. With several event filters, rankings count sessions where they happen in that order.
 
+## Keep a card
+
+When the user asks to keep a chart and `save_card` is listed (it is opt-in), call it with `view` set to the tool that drew the chart and the same `filters`, `rankBy`, `steps` or `startPoint`, plus a `name`. A saved card has no date range: the dashboard sets it. Pass `dashboard` (name or id) to put it on one; a wrong name lists the project's dashboards.
+
 ## Examples
 
 Trend of sessions that clicked "Upgrade", last 30 days:
