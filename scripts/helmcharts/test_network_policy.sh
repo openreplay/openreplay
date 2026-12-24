@@ -22,7 +22,8 @@ fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
 VARS="$TMP/vars.yaml"
 sed -E 's/\{\{[^}]*\}\}/x1234567890abcdef/g' "$HERE/vars.yaml" >"$VARS"
 EE=(--set global.enterpriseEditionLicense=x --set global.domainName=or.example.com
-  --set kafka.enabled=true --set connector.enabled=true --set vault.enabled=true)
+  --set kafka.enabled=true --set connector.enabled=true --set vault.enabled=true
+  --set global.audits.enabled=true)
 OSS=(--set global.domainName=or.example.com)
 ON=(--set networkPolicy.enabled=true)
 
@@ -182,6 +183,9 @@ else fail "EE render (policies off) failed"; fi
 # B2-B9: EE with policies on.
 B="$TMP/ee-on.json"
 if render "$B" "${EE[@]}" "${ON[@]}"; then
+  # CALLERS sees only rendered pods; the audits worker must be one of them.
+  if [ "$(q 'any(.pods[]; .name == "audits-openreplay")')" = true ]; then
+    pass "audits worker rendered"; else fail "audits worker not rendered"; fi
   report "$CALLERS"
   report "$ISOLATED"
   report "$NO_VAULT"
