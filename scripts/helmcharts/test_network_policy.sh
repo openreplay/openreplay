@@ -252,6 +252,16 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set otel-collector.kafka.enabled=true; th
   allow otel-collector-openreplay-writer databases-clickhouse 9000
 else fail "EE render with otel kafka mode failed"; fi
 
+# B14: kafka with the SSL listener. Clients can use 9094 as well as 9092.
+B="$TMP/ee-kafka-ssl.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set kafka.listeners.ssl.enabled=true --set kafka.tls.enabled=true; then
+  allow api-openreplay kafka 9092
+  allow api-openreplay kafka 9094
+  allow sink-openreplay kafka 9094
+  deny frontend-openreplay kafka 9094
+  deny stranger kafka 9094
+else fail "EE render with kafka SSL failed"; fi
+
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then
