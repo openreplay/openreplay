@@ -262,6 +262,16 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set kafka.listeners.ssl.enabled=true --se
   deny stranger kafka 9094
 else fail "EE render with kafka SSL failed"; fi
 
+# B15: a namespace quota can need resources on every container. The backup
+# wait init container (added for the policies) must use backupCronResources.
+B="$TMP/ee-backup-res.json"
+if render "$B" "${EE[@]}" --set clickhouse.backupCronResources.requests.cpu=10m; then
+  n="$(q '[.pods[] | select(.name == "clickhouse-backup") | .inits[].text | fromjson
+    | select(.resources.requests.cpu != "10m")] | length')"
+  if [ "$n" = 0 ]; then pass "backup init containers use backupCronResources"
+  else fail "$n backup init containers without backupCronResources"; fi
+else fail "EE render with backup resources failed"; fi
+
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then

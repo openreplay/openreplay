@@ -35,6 +35,10 @@ spec:
           initContainers:
           - name: wait-for-clickhouse
             image: alpine/curl:8.17.0
+            {{- with .Values.backupCronResources }}
+            resources:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
             command: ["curl", "-sS", "-o", "/dev/null", "--retry", "60", "--retry-delay", "1",
               "--retry-connrefused", "http://clickhouse-openreplay-clickhouse:7171/backup/list"]
           containers:
