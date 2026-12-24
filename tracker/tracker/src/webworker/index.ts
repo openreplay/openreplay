@@ -119,6 +119,10 @@ self.onmessage = ({ data }: { data: ToWorkerData }): any => {
     finalize()
     return
   }
+  if (data === 'online') {
+    sender?.retryNow()
+    return
+  }
   if (data === 'closing') {
     finalizeSession(true)
     // Unload: get the queued batches out now, oldest first.
@@ -161,6 +165,7 @@ self.onmessage = ({ data }: { data: ToWorkerData }): any => {
   if (data.type === 'start') {
     generation++
     workerStatus = WorkerStatus.Starting
+    sender?.retire()
     sender = new QueueSender(
       data.ingestPoint,
       () => {

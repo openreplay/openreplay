@@ -336,6 +336,16 @@ async function leaks(browser, base, ctx, args) {
             w.remove()
             await tick(60)
           }
+          for (let round = 0; round < 10; round++) {
+            const frame = document.createElement('iframe')
+            frame.srcdoc = '<p>frame</p>'.repeat(200)
+            const loaded = new Promise((r) => (frame.onload = r))
+            app.append(frame)
+            await loaded
+            // the default core handles iframes on a 250ms timer
+            await tick(300)
+            frame.remove()
+          }
           // the tracker's own message buffers drain in the meantime
           await tick(500)
         },
@@ -355,7 +365,7 @@ async function leaks(browser, base, ctx, args) {
   }
   const fmt = (m) => (m ? `${m.nodes}n ${m.documents}d ${m.listeners}l ${m.heapMB}MB` : '')
   table(['tracker', 'after churn', ...(args.flags.late ? ['36 s later'] : [])], rows.map((r) => [r.label, fmt(r.mem), ...(args.flags.late ? [fmt(r.late)] : [])]))
-  console.log('\n20 rounds of 200 cards (img + input + shadow host) added and removed; DOM nodes, documents, JS listeners, heap after GC')
+  console.log('\n20 rounds of 200 cards (img + input + shadow host) and 10 iframes added and removed; DOM nodes, documents, JS listeners, heap after GC')
   return { rows, failed: 0 }
 }
 

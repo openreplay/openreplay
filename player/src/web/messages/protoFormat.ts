@@ -36,7 +36,7 @@ export function mayMixFormats(trackerVersion?: string): boolean {
   return major === null || major >= FIRST_V2_TRACKER_MAJOR;
 }
 
-const BATCH_METADATA = 81;
+export const BATCH_METADATA = 81;
 const TIMESTAMP = 0;
 const TAB_DATA = 118;
 // epoch ms (2001..2286): a varint read from the wrong place almost never lands here

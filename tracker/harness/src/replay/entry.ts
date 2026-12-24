@@ -1,6 +1,7 @@
 // Replays tracker tuples through the real player (ReplayEngine = Screen + PagesManager)
 // and serializes the painted DOM in the harness format.
 import ReplayEngine from '../../../../mcp_app/src/player/ReplayEngine'
+import { fixMessageOrder } from '@openreplay/player/web/messages/messageOrder'
 import translate from '@openreplay/player/web/messages/tracker.gen'
 
 function ser(n: Node): string {
@@ -31,14 +32,22 @@ function ser(n: Node): string {
   engine.attach(host)
   const msgs: any[] = []
   let t = 1
+  let commit = 0
   for (const tu of tuples) {
+    // messages of one commit share its timestamp; the core suite has no commits
+    if (tu[0] === 0) {
+      if (tu[1] !== commit) t++
+      commit = tu[1]
+      continue
+    }
     const m: any = translate(tu)
     if (!m) continue
-    m.time = t++
+    m.time = commit ? t : t++
     m.tabId = 'tab'
     msgs.push(m)
   }
-  engine.loadMessages(msgs, t + 1)
+  // as for a recording loaded from its file
+  engine.loadMessages(fixMessageOrder(msgs), t + 1)
   await new Promise((r) => setTimeout(r, 100))
   engine.jump(t + 1)
   await new Promise((r) => setTimeout(r, 300))

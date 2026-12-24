@@ -158,6 +158,20 @@ describe('session continuation across tabs', () => {
       expect(app.checkSessionToken()).toBe(true)
     })
 
+    test('the channel is closed while the page is cached, and works again after a restore', () => {
+      const cached = app.bc
+      window.dispatchEvent(new Event('pagehide'))
+      expect(cached.close).toHaveBeenCalled()
+      expect(app.bc).toBe(null)
+
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+      expect(app.bc.name).toBe(cached.name)
+      expect(app.bc.postMessage.mock.calls[0][0]).toMatchObject({ line: ASK })
+      storeToken('tok')
+      send({ line: ASK })
+      expect(app.bc.postMessage.mock.calls[1][0]).toMatchObject({ line: RESP, token: 'tok' })
+    })
+
     test('an ask from a duplicated tab (same tab id) is answered with reg', () => {
       storeToken('tok')
       app.bc.postMessage.mockClear()

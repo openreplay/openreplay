@@ -77,6 +77,8 @@ export async function serve(routes, { protocolVersion = 1 } = {}) {
       res.statusCode = 404
       return res.end()
     }
+    // a sandboxed frame has no origin of its own to load scripts from
+    res.setHeader('access-control-allow-origin', '*')
     const ext = (typeof route === 'string' ? route : url).split('.').pop()
     res.setHeader('content-type', route.type ?? TYPES[ext] ?? 'text/html')
     res.end(typeof route === 'string' ? fs.readFileSync(route) : route.body)

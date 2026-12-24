@@ -426,10 +426,4 @@ export default class MessageLoader {
   }
 }
 
-export {
-  getMsgPriority,
-  needsSorting,
-  sortTimeGroup,
-  fixMessageOrder,
-  sortIframes,
-} from './messages/messageOrder';
+export { fixMessageOrder, sortIframes } from './messages/messageOrder';

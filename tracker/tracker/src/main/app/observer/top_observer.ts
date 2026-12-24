@@ -8,7 +8,7 @@ import IFrameOffsets, { Offset } from './iframe_offsets.js'
 
 import { CreateDocument, SetNodeAttribute } from '../messages.gen.js'
 import App from '../index.js'
-import { IN_BROWSER, hasOpenreplayAttribute, canAccessIframe } from '../../utils.js'
+import { IN_BROWSER, hasOpenreplayAttribute, canAccessIframe, patchMethod } from '../../utils.js'
 import { SanitizeLevel } from '../sanitizer.js'
 
 export enum InlineCssMode {
@@ -121,8 +121,6 @@ export function sendColorScheme(app: App): void {
 
 type Context = Window & typeof globalThis
 type ContextCallback = (context: Context) => void
-
-const attachShadowNativeFn = IN_BROWSER ? Element.prototype.attachShadow : () => new ShadowRoot()
 
 export default class TopObserver extends Observer {
   private readonly options: Options
@@ -267,6 +265,21 @@ export default class TopObserver extends Observer {
     }
   }
 
+  private unpatchShadow: (() => void) | null = null
+  private patchShadow() {
+    const observer = this
+    this.unpatchShadow ??= patchMethod(
+      Element.prototype,
+      'attachShadow',
+      (native, isOn) =>
+        function (this: Element, init: ShadowRootInit) {
+          const shadow = native.call(this, init)
+          if (isOn()) observer.app.safe(() => observer.handleShadowRoot(shadow))()
+          return shadow
+        },
+    )
+  }
+
   private shadowRootObservers: Map<ShadowRoot, ShadowRootObserver> = new Map()
   private handleShadowRoot(shRoot: ShadowRoot) {
     this.shadowRootObservers.forEach((obs, root) => {
@@ -290,14 +303,7 @@ export default class TopObserver extends Observer {
     // Protection from several subsequent calls?
     initUntaintedDom()
     this.observing = true
-
-    const observer = this
-    Element.prototype.attachShadow = function () {
-      // eslint-disable-next-line
-      const shadow = attachShadowNativeFn.apply(this, arguments)
-      observer.handleShadowRoot(shadow)
-      return shadow
-    }
+    this.patchShadow()
     this.resetThrottledSetNodeData()
     this.app.nodes.clear()
     // Can observe documentElement (<html>) here, because it is not supposed to be changing.
@@ -342,13 +348,7 @@ export default class TopObserver extends Observer {
   ) {
     initUntaintedDom()
     this.observing = true
-    const observer = this
-    Element.prototype.attachShadow = function () {
-      // eslint-disable-next-line
-      const shadow = attachShadowNativeFn.apply(this, arguments)
-      observer.handleShadowRoot(shadow)
-      return shadow
-    }
+    this.patchShadow()
     this.app.nodes.clear()
     this.app.nodes.crossdomainMode(frameLevel, frameOder)
     const iframeObserver = new IFrameObserver(this.app, false, {
@@ -368,7 +368,8 @@ export default class TopObserver extends Observer {
     this.colorSchemeListener = null
     this.iframeOffsets.clear()
     this.observing = false
-    Element.prototype.attachShadow = attachShadowNativeFn
+    this.unpatchShadow?.()
+    this.unpatchShadow = null
     this.iframeObserversArr.forEach((observer) => observer.disconnect())
     this.iframeObserversArr = []
     this.iframeObservers = new WeakMap()

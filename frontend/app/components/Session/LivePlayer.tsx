@@ -4,6 +4,7 @@ import withPermissions from 'HOCs/withPermissions';
 import { createLiveWebPlayer } from 'Player';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import APIClient from 'App/api_client';
 import { useStore } from 'App/mstore';
@@ -32,28 +33,28 @@ interface Props {
   query?: Record<string, (key: string) => any>;
 }
 
-let playerInst: ILivePlayerContext['player'] | undefined;
-
 function LivePlayer({ isMultiview, customSession, query }: Props) {
+  const { t } = useTranslation();
   const { projectsStore, sessionStore, userStore } = useStore();
   const { isEnterprise } = userStore;
   const userEmail = userStore.account.email;
   const userName = userStore.account.name;
   const userId = userStore.account.id;
   const session = sessionStore.current;
-  // @ts-ignore
-  const [contextValue, setContextValue] =
-    useState<ILivePlayerContext>(defaultContextValue);
+  // `sessionId` says which session the player was made for
+  const [contextValue, setContextValue] = useState<
+    ILivePlayerContext & { sessionId?: string }
+  >(defaultContextValue as any);
   const [fullView, setFullView] = useState(false);
   const openedFromMultiview = query?.get('multi') === 'true';
   const usedSession = isMultiview ? customSession! : session;
   const location = useLocation();
 
   useEffect(() => {
+    const { sessionId } = usedSession;
+    if (!sessionId) return;
     const projectId = projectsStore.getSiteId().siteId;
-    playerInst = undefined;
-    if (!usedSession.sessionId || contextValue.player !== undefined) return;
-    console.debug('creating live player for', usedSession.sessionId);
+    console.debug('creating live player for', sessionId);
     const sessionWithAgentData = {
       ...usedSession,
       agentInfo: {
@@ -61,9 +62,12 @@ function LivePlayer({ isMultiview, customSession, query }: Props) {
         name: userName,
       },
     };
+    let player: ILivePlayerContext['player'] | undefined;
+    let left = false;
 
-    const initPlayer = async (credentials = null) => {
-      const [player, store] = createLiveWebPlayer(
+    const initPlayer = (credentials = null) => {
+      if (left) return;
+      const [inst, store] = createLiveWebPlayer(
         sessionWithAgentData,
         credentials,
         userId,
@@ -71,30 +75,36 @@ function LivePlayer({ isMultiview, customSession, query }: Props) {
         wrapPlayerStore,
         toast,
       );
-      setContextValue({ player, store });
-      playerInst = player;
+      player = inst;
+      setContextValue({ player, store, sessionId });
     };
 
     console.trace('Initializing live player');
     if (isEnterprise) {
-      sessionService.getAssistCredentials().then(initPlayer);
+      void sessionService
+        .getAssistCredentials()
+        .catch(() => {
+          if (!left) {
+            toast.error(
+              t('Could not load the call servers. Calls may not connect.'),
+              { toastId: 'assist-credentials' },
+            );
+          }
+          return null;
+        })
+        .then(initPlayer);
     } else {
-      void initPlayer();
+      initPlayer();
     }
 
     return () => {
-      if (
-        !location.pathname.includes('multiview') ||
-        !location.pathname.includes(usedSession.sessionId)
-      ) {
-        console.debug('cleaning live player for', usedSession.sessionId);
-        audioContextManager.clear();
-        playerInst?.clean?.();
-        // @ts-ignore default empty
-        setContextValue(defaultContextValue);
-      }
+      left = true;
+      console.debug('cleaning live player for', sessionId);
+      if (!isMultiview) audioContextManager.clear();
+      player?.clean();
+      setContextValue(defaultContextValue as any);
     };
-  }, [location.pathname, usedSession.sessionId]);
+  }, [usedSession.sessionId]);
 
   // LAYOUT (TODO: local layout state - useContext or something..)
   useEffect(() => {
@@ -111,7 +121,7 @@ function LivePlayer({ isMultiview, customSession, query }: Props) {
   if (!contextValue.player) return null;
 
   return (
-    <PlayerContext.Provider value={contextValue}>
+    <PlayerContext.Provider key={contextValue.sessionId} value={contextValue}>
       {fullView ? (
         <div
           className={styles.session}

@@ -1,8 +1,13 @@
 import type { DataType } from '../common/interaction.js'
+import { outageDelay } from '../common/retry.js'
 
 const INGEST_PATH = '/v1/web/i'
 const KEEPALIVE_SIZE_LIMIT = 64 << 10 // 64 kB
 const DEFAULT_COMPRESSION_THRESHOLD = 24 * 1000
+// bytes that may wait for an ingest that is down
+const MAX_BACKLOG = 10e6
+// tries after the quick ones for an ingest that never took a batch: it may be blocked for good
+const UNPROVEN_TRIES = 10
 
 /** gzip is available in DedicatedWorkerGlobalScope wherever it exists at all. */
 const CAN_COMPRESS = typeof CompressionStream !== 'undefined'
@@ -49,11 +54,16 @@ export default class QueueSender {
   // Browsers cap this at 64 KB per fetch group; exceeding it makes fetch() throw
   // synchronously, so we track it here and fall back to keepalive: false.
   private inflightKeepaliveBytes = 0
+  private delivered = false
+  private retired = false
+  /** The backlog was dropped; the session restarts from a snapshot once the ingest answers. */
+  private dropped = false
+  private resend: (() => void) | null = null
 
   constructor(
     ingestBaseURL: string,
-    private readonly onUnauthorised: () => any,
-    private readonly onFailure: (reason: string) => any,
+    private onUnauthorised: () => any,
+    private onFailure: (reason: string) => any,
     private readonly MAX_ATTEMPTS_COUNT = 10,
     private readonly ATTEMPT_TIMEOUT = 250,
     private readonly pageNo?: number,
@@ -79,9 +89,30 @@ export default class QueueSender {
   }
 
   push(batch: Uint8Array, dataType: DataType = 'player', split?: number, raw = false): void {
-    if (this.stopped) return
+    if (this.stopped || this.dropped) return
     this.queue.push({ seq: ++this.lastSeq, batch, dataType, split, raw })
+    if (this.inOutage() && this.queue.reduce((n, e) => n + e.batch.length, 0) > MAX_BACKLOG) {
+      this.dropped = true
+      this.queue.length = 0
+    }
     this.pump()
+  }
+
+  /** The quick retries are used up and the in-flight batch waits for the ingest to come back. */
+  private inOutage(): boolean {
+    return this.attemptsCount > this.MAX_ATTEMPTS_COUNT
+  }
+
+  /** A newer session has its own snapshot: what is left here gets the quick retries only. */
+  retire(): void {
+    this.retired = true
+    this.onUnauthorised = this.onFailure = () => {}
+  }
+
+  /** The browser is back online: no need to sit out the wait. */
+  retryNow(): void {
+    this.attemptsCount = Math.min(this.attemptsCount, this.MAX_ATTEMPTS_COUNT + 1)
+    this.resend?.()
   }
 
   /** Starts the next batch, if the line is free. */
@@ -120,22 +151,39 @@ export default class QueueSender {
     this.attemptsCount = 0
     this.inFlight = null
     this.inFlightDispatched = false
-    this.pump()
+    if (this.dropped) this.onUnauthorised()
+    else this.pump()
   }
 
-  private retry(entry: QueueEntry, body: Uint8Array, isCompressed: boolean, reason: string): void {
-    if (this.attemptsCount >= this.MAX_ATTEMPTS_COUNT) {
+  private retry(
+    entry: QueueEntry, body: Uint8Array, isCompressed: boolean, reason: string, isDown: boolean,
+  ): void {
+    if (this.inFlight !== entry) {
+      // flushAll sent it next to the in-flight one: back to its place in the line
+      entry.raw = false
+      const at = this.queue.findIndex((e) => e.seq > entry.seq)
+      this.queue.splice(at === -1 ? this.queue.length : at, 0, entry)
+      this.pump()
+      return
+    }
+    const slowTries = !isDown || this.retired ? 0 : this.delivered ? Infinity : UNPROVEN_TRIES
+    if (this.attemptsCount >= this.MAX_ATTEMPTS_COUNT + slowTries) {
       this.onFailure(`Failed to send batch after ${this.attemptsCount} attempts.`)
       // The line stays blocked on purpose: dropping this batch would let later
       // ones through out of order.
       return
     }
     this.attemptsCount++
+    const wait = this.inOutage()
+      ? outageDelay(this.attemptsCount - this.MAX_ATTEMPTS_COUNT - 1)
+      : this.ATTEMPT_TIMEOUT * this.attemptsCount
     const bodyCopy = new Uint8Array(body)
-    setTimeout(
-      () => this.dispatch(entry, bodyCopy, isCompressed, reason),
-      this.ATTEMPT_TIMEOUT * this.attemptsCount,
-    )
+    this.resend = () => {
+      clearTimeout(timer)
+      this.resend = null
+      this.dispatch(entry, bodyCopy, isCompressed, reason)
+    }
+    const timer = setTimeout(this.resend, wait)
   }
 
   // would be nice to use Beacon API, but it is not available in WebWorker
@@ -223,15 +271,18 @@ export default class QueueSender {
           return
         }
         if (r.status >= 400) {
-          this.retry(entry, body, isCompressed, `network:${r.status}`)
+          // these are about the batch; the rest, also a 404 during a deploy, about the ingest
+          const isDown = ![400, 403, 413].includes(r.status)
+          this.retry(entry, body, isCompressed, `network:${r.status}`, isDown)
           return
         }
+        this.delivered = true
         this.settle(entry)
       })
       .catch((e: Error) => {
         releaseKeepalive()
         console.warn('OpenReplay:', e)
-        this.retry(entry, body, isCompressed, `reject:${e.message}`)
+        this.retry(entry, body, isCompressed, `reject:${e.message}`, true)
       })
   }
 
@@ -239,9 +290,10 @@ export default class QueueSender {
    * Unload path: get everything out now, uncompressed, still oldest-first. The
    * in-flight batch goes first — if it was mid-gzip its compression is abandoned
    * and the raw bytes are sent instead, so it can't end up behind the queue.
+   * During an outage only a stop sends the backlog: the pointer leaving the page asks for this too.
    */
   flushAll(): void {
-    if (this.token === null) return
+    if (this.token === null || (this.inOutage() && !this.stopped)) return
     const pending = this.queue.splice(0)
     const stuck = this.inFlight
     if (stuck !== null && !this.inFlightDispatched) {
@@ -258,8 +310,9 @@ export default class QueueSender {
 
   clean() {
     // sending last batch and closing the shop
-    this.flushAll()
     this.stopped = true
+    this.resend?.()
+    this.flushAll()
     setTimeout(() => {
       this.token = null
       this.queue.length = 0

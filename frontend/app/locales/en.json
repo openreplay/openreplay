@@ -3336,5 +3336,6 @@
   "Could not load properties": "Could not load properties",
   "Read the docs": "Read the docs",
   "Your team has no cards yet": "Your team has no cards yet",
-  "Cards your teammates make show up here.": "Cards your teammates make show up here."
+  "Cards your teammates make show up here.": "Cards your teammates make show up here.",
+  "Could not load the call servers. Calls may not connect.": "Could not load the call servers. Calls may not connect."
 }

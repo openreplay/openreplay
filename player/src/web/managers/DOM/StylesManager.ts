@@ -6,8 +6,6 @@ export default class StylesManager {
 
   private linkLoadPromises: Array<Promise<void>> = [];
 
-  private skipCSSLinks: Array<string> = [];
-
   /** the document's first stylesheets are in; later ones load in place */
   private revealed = false;
 
@@ -27,7 +25,7 @@ export default class StylesManager {
   }
 
   setStyleHandlers(node: HTMLLinkElement, value: string): void {
-    if (this.skipCSSLinks.includes(value)) return;
+    if (this.screen.failedStylesheets.has(value)) return;
     if (this.revealed) {
       // a stylesheet added to a page already on screen (an SPA's lazy chunk):
       // hiding the frame until it loads blinks the replay
@@ -39,7 +37,9 @@ export default class StylesManager {
       this.linkLoadingCount++;
       this.setLoading(true);
       const addSkipAndResolve = (e: any) => {
-        if (generation === this.generation) this.skipCSSLinks.push(value);
+        if (generation === this.generation) {
+          this.screen.failedStylesheets.add(value);
+        }
         logger.error('skip node', e);
         resolve();
       };

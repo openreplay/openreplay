@@ -1,3 +1,14 @@
+## 20.0.2
+
+- sorting or reversing a long list no longer blocks the page
+- recording survives network and ingest outages (it stopped after about 14 s)
+- pages with the tracker can use the browser's back-forward cache again
+- a start the server refuses no longer leaves the tracker stuck: `start()` can be called again
+- removed same-origin iframes are released from memory; errors inside iframes are recorded from the first start
+- `console` and `attachShadow` wrapped by another library stay wrapped when the tracker starts or stops
+- cross-domain iframes join the page's session and are recorded also when nested, loaded late or replaced often (the page and its frames both need this version)
+- cross-domain iframes: sandboxed frames and blocked third-party storage no longer break the tracker; clicks are recorded once, at the right place
+
 ## 20.0.1
 
 - `start({ sessionHash })` (and the deprecated `sessionToken` option) started a new session in a tab that had no session of its own, because the hash didn't carry the tracker version a session is tied to; the hash now carries it, and a hash from another tracker version (or from a tracker before 20.0.1 or 19.2.1) still starts a new session. Older trackers read the new hash as before (#5395)

@@ -236,4 +236,19 @@ describe('Console logging module', () => {
     globalThis.console.log('once')
     expect(mockApp.send).toHaveBeenCalledTimes(2)
   })
+
+  it('leaves a wrapper another library put on top, and records once after a restart', () => {
+    mainFunction(mockApp, { consoleMethods: ['log'], consoleThrottling: 30 })
+    const ours = globalThis.console.log
+    const theirs = jest.fn((...args) => ours(...args))
+    globalThis.console.log = theirs
+
+    stopCallbacks.forEach((cb) => cb())
+    expect(globalThis.console.log).toBe(theirs)
+
+    startCallbacks.forEach((cb) => cb())
+    globalThis.console.log('after restart')
+    expect(theirs).toHaveBeenCalledTimes(1)
+    expect(mockApp.send).toHaveBeenCalledTimes(1)
+  })
 })

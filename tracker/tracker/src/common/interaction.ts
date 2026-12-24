@@ -37,6 +37,7 @@ export type ToWorkerData =
   | Array<Message>
   | 'forceFlushBatch'
   | 'closing'
+  | 'online'
   | 'check_queue'
 
 type Failure = {

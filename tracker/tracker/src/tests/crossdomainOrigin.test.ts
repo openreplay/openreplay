@@ -55,6 +55,7 @@ describe('crossdomain message origins', () => {
     const source = childWindow()
 
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://ads.example.net',
       data: { line: SIGNAL, context: 'x' },
@@ -62,6 +63,7 @@ describe('crossdomain message origins', () => {
     expect(source.postMessage).not.toHaveBeenCalled()
 
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://widget.example.com',
       data: { line: SIGNAL, context: 'y' },
@@ -77,7 +79,7 @@ describe('crossdomain message origins', () => {
     jest.spyOn(app, 'active').mockReturnValue(true)
     const source = childWindow()
 
-    app.crossDomainIframeListener({ source, origin: 'null', data: { line: SIGNAL, context: 'z' } })
+    app.crossDomainIframeListener({ currentTarget: window, source, origin: 'null', data: { line: SIGNAL, context: 'z' } })
 
     expect(source.postMessage).toHaveBeenCalledWith(expect.anything(), '*')
   })
@@ -91,7 +93,7 @@ describe('crossdomain message origins', () => {
     popup.parent = popup
     const nested = { postMessage: jest.fn(), parent: childWindow() }
     const post = (source: any, data: any) =>
-      app.crossDomainIframeListener({ source, origin: 'https://w.example', data })
+      app.crossDomainIframeListener({ currentTarget: window, source, origin: 'https://w.example', data })
     for (const source of [popup, nested, null]) {
       post(source, { line: SIGNAL, context: 'x' })
       post(source, { line: BATCH, messages: forged })
@@ -101,7 +103,14 @@ describe('crossdomain message origins', () => {
     expect(app.messages).toEqual([])
 
     const messages = [[27, 'child', '{}']]
-    post(childWindow(), { line: BATCH, messages })
+    const child = childWindow()
+    // in a part of the page that isn't recorded
+    post(child, { line: BATCH, messages })
+    expect(app.messages).toEqual([])
+
+    app.frameOf = () => document.createElement('iframe')
+    app.nodes.getID = () => 5
+    post(child, { line: BATCH, messages })
     expect(app.messages).toEqual(messages)
   })
 
@@ -116,6 +125,48 @@ describe('crossdomain message origins', () => {
     })
 
     expect(setToken).not.toHaveBeenCalled()
+  })
+
+  test('an ancestor above the parent is obeyed only with the key the parent window got', () => {
+    const page = {}
+    const parent = { parent: page, postMessage: jest.fn() }
+    jest.spyOn(window, 'parent', 'get').mockReturnValue(parent as any)
+    const app = makeApp({ enabled: true }, true)
+    const setToken = jest.spyOn(app.session, 'setSessionToken')
+    app.postToParent({ line: SIGNAL })
+    const { key } = (parent.postMessage as any).mock.calls[0][0]
+    const command = (data: object) =>
+      app.parentCrossDomainFrameListener({
+        source: page,
+        origin: 'https://shop.example',
+        data: { line: ASSIGN, id: 1, token: 'tok', ...data },
+      })
+
+    command({})
+    command({ key: 'guess' })
+    expect(setToken).not.toHaveBeenCalled()
+    command({ key })
+    expect(setToken).toHaveBeenCalledWith('tok', 'key')
+  })
+
+  test('an embedded page cannot make the parent remember any number of frames', () => {
+    jest.useFakeTimers()
+    const app = makeApp({ enabled: true })
+    const child = childWindow()
+    const poll = (context: string) =>
+      app.crossDomainIframeListener({
+        currentTarget: window,
+        source: child,
+        origin: 'https://w.example',
+        data: { line: 'polling', context },
+      })
+    for (let i = 0; i < 3000; i++) poll(`flood-${i}`)
+    expect(app.frameAnyLastSeen.size).toBe(1000)
+    jest.advanceTimersByTime(2000)
+    poll('real')
+    expect(app.frameAnyLastSeen.has('real')).toBe(true)
+    expect(app.frameAnyLastSeen.size).toBe(1000)
+    jest.useRealTimers()
   })
 
   test('a child with parentDomain only takes its token from that origin', () => {
@@ -228,7 +279,7 @@ describe('crossdomain child frames follow the level of their iframe on the paren
   })
 
   const fromChild = (data: Record<string, any>) =>
-    app.crossDomainIframeListener({ source, origin: ORIGIN, data: { context: 'c', ...data } })
+    app.crossDomainIframeListener({ currentTarget: window, source, origin: ORIGIN, data: { context: 'c', ...data } })
   const sentToChild = (line: string) =>
     source.postMessage.mock.calls.map((c: any[]) => c[0]).filter((m: any) => m.line === line)
   const batch = (level?: SanitizeLevel) =>
@@ -325,6 +376,7 @@ describe('stopping a crossdomain parent', () => {
 
     app.stop()
     app.crossDomainIframeListener({
+      currentTarget: window,
       source,
       origin: 'https://child.example',
       data: { line: POLL, context: 'c' },
@@ -376,7 +428,7 @@ describe('restarting a crossdomain parent', () => {
     }
     const parentWin = {
       postMessage: (data: any) =>
-        parent.crossDomainIframeListener({ source: childWin, origin: 'https://child.example', data }),
+        parent.crossDomainIframeListener({ currentTarget: window, source: childWin, origin: 'https://child.example', data }),
     }
     jest.spyOn(window, 'parent', 'get').mockReturnValue(parentWin as any)
     child = new App('key', undefined, options, () => {}, true) as any
@@ -439,5 +491,36 @@ describe('restarting a crossdomain parent', () => {
 
     expect(parent.active()).toBe(true)
     expect(child.active()).toBe(true)
+  })
+
+  test("a child's first start joins the session of the parent", async () => {
+    const stored = new Map<string, string>()
+    child.sessionStorage = {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => stored.set(k, v),
+      removeItem: (k: string) => stored.delete(k),
+    }
+    await startBoth()
+    const starts = (window.fetch as any).mock.calls.filter(([url]: any[]) => url.endsWith('/start'))
+    expect(JSON.parse(starts[1][1].body).token).toBe('tok')
+  })
+
+  test('id blocks of frames that are gone are used again, never one of a live frame', async () => {
+    await startBoth()
+    const signal = (context: string) =>
+      parent.crossDomainIframeListener({
+        currentTarget: window,
+        source: { parent: window, postMessage() {} },
+        origin: 'https://child.example',
+        data: { line: 'tracker inside a child iframe', context },
+      })
+    for (let i = 0; i < 200; i++) {
+      signal(`gone-${i}`)
+      poll()
+      await jest.advanceTimersByTimeAsync(250)
+    }
+    const live = parent.frameAlloc.get(child.contextId).order
+    const recent = [...Array(5)].map((_, i) => parent.frameAlloc.get(`gone-${195 + i}`).order)
+    expect(new Set([live, ...recent]).size).toBe(6)
   })
 })

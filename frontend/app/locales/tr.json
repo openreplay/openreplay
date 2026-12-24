@@ -1616,5 +1616,6 @@
   "Event property": "Olay özelliği",
   "Could not load properties": "Özellikler yüklenemedi",
   "Your team has no cards yet": "Ekibinizin henüz kartı yok",
-  "Cards your teammates make show up here.": "Ekip arkadaşlarınızın oluşturduğu kartlar burada görünür."
+  "Cards your teammates make show up here.": "Ekip arkadaşlarınızın oluşturduğu kartlar burada görünür.",
+  "Could not load the call servers. Calls may not connect.": "Arama sunucuları yüklenemedi. Aramalar bağlanmayabilir."
 }

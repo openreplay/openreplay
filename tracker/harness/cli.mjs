@@ -20,6 +20,7 @@ Full tracker (built dist, fake ingest, messages taken at the worker boundary):
   bytes     encoded bytes per scenario and per message type
   modules   interaction modules smoke test (inputs, clicks, scroll, iframes)
   leaks     listener-bearing churn (images, shadow roots, inputs), memory after GC
+  crossdomain  pages with cross-domain iframes: frames come, go, navigate, nest, restart
   features  module checks in a real browser (WebGL capture, adoptedStyleSheets)
 
 Other:
@@ -32,7 +33,7 @@ Options:
   --baseline=<ref>     also run against a git ref (branch, tag, sha), side by side
   --no-build           full-tracker suites: reuse this checkout's tracker dist
   --protocol=2         full-tracker suites: the fake ingest answers with protocol 2 (split streams)
-  --strict             exit 1 on any failure (core, e2e, modules, features)
+  --strict             exit 1 on any failure (core, e2e, modules, crossdomain, features)
   --timeout=120000     per scenario run, ms (core/perf/memory)
 `
 
@@ -51,6 +52,8 @@ async function main() {
     case 'modules':
     case 'leaks':
       return (await import('./suites/tracker.mjs')).runTrackerSuite(args.suite, args)
+    case 'crossdomain':
+      return (await import('./suites/crossdomain.mjs')).runCrossdomain(args)
     case 'features':
       return (await import('./suites/features.mjs')).runFeatures(args)
     case 'list':

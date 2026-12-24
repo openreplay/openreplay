@@ -1,51 +1,79 @@
-on:
-  pull_request:
-    types: [closed]
-    branches:
-      - main
+# Moves the latest release tag (e.g. v2.0.0) to the tip of main, then
+# publishes patch charts. Design and model: .github/specs/update-tag.
+#  - push trigger: fork merges get secrets too, so no run is red forever.
+#  - one run at a time: a queued run tags the tip, not its own commit.
+#  - lease on the old tag sha: an old run can never move the tag back.
+#  - publish is a job of this run: no dispatch that can get lost.
 name: Release tag update --force
 
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: update-tag
+  cancel-in-progress: false
+
+permissions: {}
+
 jobs:
-  deploy:
-    name: Build Patch from main
+  tag:
+    name: Move release tag to main
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: write # start helm-publish.yaml
-    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.merged == true) || github.event.inputs.services == 'true' }}
+    outputs:
+      tag: ${{ steps.move.outputs.tag }}
+      before: ${{ steps.move.outputs.before }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-      - name: Get latest release tag using GitHub API
-        id: get-latest-tag
-        run: |
-          LATEST_TAG=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/latest" \
-            | jq -r .tag_name)
-          
-          # Fallback to git command if API doesn't return a tag
-          if [ "$LATEST_TAG" == "null" ] || [ -z "$LATEST_TAG" ]; then
-            echo "Not found latest tag"
-            exit 100
-          fi
-          
-          echo "LATEST_TAG=$LATEST_TAG" >> $GITHUB_ENV
-          echo "Latest tag: $LATEST_TAG"
-
-      - name: Set Remote with GITHUB_TOKEN
-        run: |
-          git config --unset http.https://github.com/.extraheader
-          git remote set-url origin https://x-access-token:${{ secrets.ACTIONS_COMMMIT_TOKEN }}@github.com/${{ github.repository }}.git
-
-      - name: Push main branch to tag
+      - name: Get latest release tag
+        id: latest
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          git fetch --tags
-          git checkout main
-          BEFORE=$(git rev-parse "refs/tags/$LATEST_TAG^{commit}")
-          echo "Updating tag ${{ env.LATEST_TAG }} to point to latest commit on main"
-          git push origin HEAD:refs/tags/${{ env.LATEST_TAG }} --force
-          # Publishes patch charts if scripts/helmcharts changed
-          gh workflow run helm-publish.yaml --ref main -f tag="$LATEST_TAG" -f before="$BEFORE"
+          tag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "latest release tag '$tag' is not vX.Y.Z"; exit 1; }
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
+      - name: Set remote with commit token
+        env:
+          TOKEN: ${{ secrets.ACTIONS_COMMMIT_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: git remote set-url origin "https://x-access-token:$TOKEN@github.com/$REPO.git"
+
+      - name: Push tip of main to tag
+        id: move
+        env:
+          LATEST_TAG: ${{ steps.latest.outputs.tag }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "+refs/tags/$LATEST_TAG:refs/tags/$LATEST_TAG"
+          new=$(git rev-parse refs/remotes/origin/main)
+          old=$(git rev-parse "refs/tags/$LATEST_TAG")
+          if [[ $new == "$old" ]]; then
+            echo "$LATEST_TAG is already at $new"
+          else
+            echo "Moving $LATEST_TAG from $old to $new"
+            # Fails if the tag moved after the fetch, so the tag never goes back
+            git push --force-with-lease="refs/tags/$LATEST_TAG:$old" origin "$new:refs/tags/$LATEST_TAG"
+          fi
+          echo "tag=$LATEST_TAG" >>"$GITHUB_OUTPUT"
+          echo "before=$old" >>"$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish patch charts
+    needs: tag
+    uses: ./.github/workflows/helm-publish.yaml
+    permissions:
+      contents: write # chart git tag (openreplay-X.Y.N)
+      id-token: write # AWS OIDC
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      before: ${{ needs.tag.outputs.before }}
+    secrets: inherit

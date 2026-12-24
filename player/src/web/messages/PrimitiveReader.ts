@@ -40,6 +40,25 @@ export default class PrimitiveReader {
     return test(this.buf, this.p);
   }
 
+  get position(): number {
+    return this.p;
+  }
+
+  get nextByte(): number {
+    return this.buf[this.p];
+  }
+
+  /** Moves to the first place after `from` where `test` passes; stays put when there is none. */
+  seek(from: number, test: (buf: Uint8Array, p: number) => boolean): boolean {
+    for (let i = from + 1; i < this.buf.length; i++) {
+      if (test(this.buf, i)) {
+        this.p = i;
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Hands the unread bytes over (to a reader of another format) and empties the buffer. */
   takeRest(): Uint8Array {
     const rest = this.buf.subarray(this.p);
