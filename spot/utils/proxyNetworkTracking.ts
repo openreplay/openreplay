@@ -1,8 +1,12 @@
 import createNetworkProxy from "@openreplay/network-proxy";
 import type { INetworkMessage } from "@openreplay/network-proxy";
 import {
+  capBody,
+  filterBody,
+  filterHeaders,
   getTopWindow,
   getNetworkRequestType,
+  tryFilterUrl,
 } from "./networkTrackingUtils";
 import type { SpotNetworkRequest } from "./networkTrackingUtils";
 import { pageMessages } from "~/utils/pageMessages";
@@ -12,6 +16,8 @@ let restoreNetwork: (() => void) | undefined;
 export function startNetwork() {
   restoreNetwork?.();
   restoreNetwork = createNetworkProxy(getTopWindow(), {
+    // webRequest has all there is to know about a beacon
+    modules: { beacon: false },
     sendMessage: (msg) => {
       const event = createSpotNetworkRequest(msg);
       window.postMessage(
@@ -60,21 +66,23 @@ export function createSpotNetworkRequest(
   const resHeaders = response.headers ?? {};
   const responseBodySize = msg.responseSize || 0;
   const reqSize = msg.request ? msg.request.length : 0;
-  const body = getBody(request);
+  // the proxy puts the query here for a GET
+  const body = msg.method === "GET" ? "" : filterBody(getBody(request));
   const responseBody = getBody(response);
 
   return {
     method: msg.method,
     type: getNetworkRequestType(msg.requestType, msg.url),
-    body,
-    responseBody,
-    requestHeaders: reqHeaders,
-    responseHeaders: resHeaders,
-    time: msg.startTime,
+    body: capBody(body),
+    responseBody: capBody(responseBody),
+    requestHeaders: filterHeaders(reqHeaders),
+    responseHeaders: filterHeaders(resHeaders),
+    // msg.startTime counts from the page load
+    time: Date.now() - msg.duration,
     timestamp: Date.now(),
     statusCode: msg.status || 0,
     error: undefined,
-    url: msg.url,
+    url: tryFilterUrl(msg.url),
     fromCache: false,
     encodedBodySize: reqSize,
     responseBodySize,

@@ -14,7 +14,7 @@ export default defineUnlistedScript(() => {
     document.body.removeChild(el);
   }
 
-  function injectCSS() {
+  function createStyles() {
     const cssText = `
     .or-flex{display:flex}
     .or-items-center {align-items:center}
@@ -25,10 +25,10 @@ export default defineUnlistedScript(() => {
         border: 2px solid rgba(0, 0, 0, 0.1);
         border-radius: 50%;
         border-top-color: #394dfe;
-        animation: spin 0.6s linear infinite;
+        animation: or-spin 0.6s linear infinite;
       }
 
-      @keyframes spin {
+      @keyframes or-spin {
         to {
           transform: rotate(360deg);
         }
@@ -36,7 +36,7 @@ export default defineUnlistedScript(() => {
     `;
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
-    document.head.appendChild(styleEl);
+    return styleEl;
   }
 
   function createNotification(event) {
@@ -69,6 +69,7 @@ export default defineUnlistedScript(() => {
     };
 
     Object.assign(notification.style, styles);
+    notification.appendChild(createStyles());
     notification.appendChild(row);
     document.body.appendChild(notification);
 
@@ -113,7 +114,6 @@ export default defineUnlistedScript(() => {
     };
   }
 
-  injectCSS();
   if (!window.__or_clear_notifications) {
     window.__or_clear_notifications = initNotificationListener();
   }

@@ -193,34 +193,29 @@ export function filterHeaders(
   return filteredHeaders;
 }
 
+// "a=1&b=2", or "a=1,b=2" as the network proxy writes form data
+const formField = /(^|[&,])([^=&,]+)=([\s\S]*?)(?=[&,][^=&,]+=|$)/g;
+
+/** A name may be percent-encoded: "pass%77ord". */
+function isSensitiveField(name: string): boolean {
+  const decoded = new URLSearchParams(name).keys().next().value ?? "";
+  return sensitiveParams.has(decoded.trim().toLowerCase());
+}
+
 // JSON or form data
 export function filterBody(body: any): string {
   if (!body) {
     return body;
   }
-
-  let parsedBody;
-  let isJSON = false;
-
+  const text = typeof body === "string" ? body : JSON.stringify(body);
   try {
-    parsedBody = JSON.parse(body);
-    isJSON = true;
-  } catch (e) {
-    // not json
-  }
-
-  if (isJSON) {
+    const parsedBody = JSON.parse(text);
     obscureSensitiveData(parsedBody);
     return JSON.stringify(parsedBody);
-  } else {
-    const params = new URLSearchParams(body);
-    for (const key of params.keys()) {
-      if (sensitiveParams.has(key.toLowerCase())) {
-        params.set(key, "******");
-      }
-    }
-
-    return params.toString();
+  } catch (e) {
+    return text.replace(formField, (field, separator, key) =>
+      isSensitiveField(key) ? `${separator}${key}=******` : field,
+    );
   }
 }
 
@@ -257,6 +252,35 @@ export function tryFilterUrl(url: string) {
   }
 }
 
+const MAX_BODY_CHARS = 200_000;
+/** Keeps the events well under the 64 MB an extension message can carry. */
+const MAX_ALL_BODIES_CHARS = 5_000_000;
+const CUT_NOTE = "... [truncated by Spot]";
+
+/** Call it on masked bodies only: a cut JSON can't be parsed to be masked. */
+export function capBody(body: string, max = MAX_BODY_CHARS): string {
+  if (!body || body.length <= max) return body;
+  return body.slice(0, Math.max(0, max - CUT_NOTE.length)) + CUT_NOTE;
+}
+
+/** The newest requests keep their bodies first: the bug is usually at the end. */
+export function capBodies(requests: SpotNetworkRequest[]): SpotNetworkRequest[] {
+  let left = MAX_ALL_BODIES_CHARS;
+  const take = (body: string) => {
+    const kept = capBody(body, Math.min(left, MAX_BODY_CHARS));
+    left = Math.max(0, left - (kept?.length ?? 0));
+    return kept;
+  };
+  return [...requests]
+    .sort((a, b) => b.time - a.time)
+    .map((r) => ({
+      ...r,
+      responseBody: take(r.responseBody),
+      body: take(r.body),
+    }))
+    .reverse();
+}
+
 /** How far apart the two captures of one request may complete. */
 const MERGE_WINDOW_MS = 2000;
 
@@ -265,7 +289,7 @@ export function mergeRequests(
   proxyNetworkRequests: SpotNetworkRequest[],
 ): SpotNetworkRequest[] {
   const makeKey = (r: SpotNetworkRequest) =>
-    `${r.method}::${tryFilterUrl(r.url)}`;
+    `${r.method.toUpperCase()}::${tryFilterUrl(r.url)}`;
   const byKey = new Map<string, SpotNetworkRequest[]>();
   for (const proxyReq of proxyNetworkRequests) {
     const key = makeKey(proxyReq);
@@ -274,22 +298,30 @@ export function mergeRequests(
     else byKey.set(key, [proxyReq]);
   }
 
-  const merged: SpotNetworkRequest[] = [];
-  for (const original of webTrackedRequests) {
-    if (original.url.includes("ingest/v1/web/i")) continue;
-    const webReq = { ...original };
-    const candidates = byKey.get(makeKey(webReq));
+  const takeNearest = (r: SpotNetworkRequest, within: number) => {
+    const candidates = byKey.get(makeKey(r));
     let best = -1;
-    let bestDiff = MERGE_WINDOW_MS;
+    let bestDiff = within;
     candidates?.forEach((c, i) => {
-      const diff = Math.abs(c.timestamp - webReq.timestamp);
+      const diff = Math.abs(c.timestamp - r.timestamp);
       if (diff <= bestDiff) {
         best = i;
         bestDiff = diff;
       }
     });
-    const found = best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
+    return best >= 0 ? candidates!.splice(best, 1)[0] : undefined;
+  };
+
+  const isIngest = (r: SpotNetworkRequest) => r.url.includes("ingest/v1/web/i");
+  const merged: SpotNetworkRequest[] = [];
+  const unpaired: SpotNetworkRequest[] = [];
+  for (const original of webTrackedRequests) {
+    if (isIngest(original)) continue;
+    const webReq = { ...original };
+    const found = takeNearest(webReq, MERGE_WINDOW_MS);
     if (found) {
+      // webRequest only gives us POST bodies
+      webReq.body ||= found.body;
       if (
         found.responseBody &&
         found.responseBody.length > 0 &&
@@ -302,11 +334,19 @@ export function mergeRequests(
         }
       }
     } else {
+      unpaired.push(webReq);
       webReq.responseBody = JSON.stringify({
         message: "Spot was unable to track this request's data",
       });
     }
     merged.push(webReq);
+  }
+
+  // these are in the list already, only too far apart in time to be paired
+  unpaired.forEach((r) => takeNearest(r, Infinity));
+  // the rest was answered by the site's service worker: webRequest never saw it
+  for (const r of [...byKey.values()].flat()) {
+    if (r.url.startsWith("http") && !isIngest(r)) merged.push(r);
   }
 
   return merged;

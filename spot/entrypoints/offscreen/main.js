@@ -697,6 +697,7 @@ onMessage('offscr:start-recording', async ({ data: message }) => {
 onMessage('offscr:check-status', () => ({
   status: recorder.isRecording,
   time: recorder.duration,
+  hasVideo: recorder.recorded && recorder.videoBlob?.size > 0,
 }));
 
 onMessage('offscr:stop-discard', () => {
@@ -896,11 +897,23 @@ async function uploadSpot(data, video) {
     put(data.videoURL, video, 'video/webm'),
   ];
   const sent = files.map(() => false);
-  const confirm = () =>
+  const sendConfirm = () =>
     fetch(data.doneURL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${data.token}` },
     });
+  const confirm = async () => {
+    const resp = await sendConfirm();
+    if (resp.status !== 401) return resp;
+    // the token was replaced while the files were uploading
+    const token = await sendMessage('offscr:renew-token', {
+      rejected: data.token,
+      url: data.doneURL,
+    });
+    if (!token) return resp;
+    data.token = token;
+    return sendConfirm();
+  };
   const report = (result) =>
     void sendMessage('offscr:upload-result', {
       ...result,

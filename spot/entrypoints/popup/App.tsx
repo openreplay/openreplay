@@ -13,6 +13,7 @@ function App() {
   const {
     state,
     isSettingsOpen,
+    startError,
     startRecording,
     stopRecording,
     openSettings,
@@ -62,6 +63,11 @@ function App() {
                 startRecording={handleStartRecording}
                 stopRecording={handleStopRecording}
               />
+              {startError() ? (
+                <p class="text-xs text-red-600" role="alert">
+                  {startError()}
+                </p>
+              ) : null}
 
               {state() === AppState.READY && (
                 <AudioPicker

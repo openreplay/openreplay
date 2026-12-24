@@ -1483,6 +1483,8 @@
   "Assist (Live)": "Assist（ライブ）",
   "Assist (Call)": "Assist（通話）",
   "Change Spot Visibility": "Spot の公開範囲を変更",
+  "The video isn't here yet. It may still be uploading.": "動画はまだ届いていません。アップロード中の可能性があります。",
+  "The video couldn't be loaded. Its upload may not have finished.": "動画を読み込めませんでした。アップロードが完了していない可能性があります。",
   "Clear Drilldown": "ドリルダウンをクリア",
   "Select Series": "シリーズを選択",
   "Integrate Github": "GitHub を連携",
