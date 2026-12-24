@@ -15,7 +15,12 @@ sudo rm -rf /openreplay/storage
 cd "$SRC"
 git checkout -- vars.yaml   # fresh secrets for each install
 SKIP_K8S_TOOLS=1 SKIP_OR_INSTALL=1 bash init.sh
-sudo k3s ctr images import $NP_WORK/imgs-all.tar
+# build-all.sh makes the tar. Without it, k3s pulls the published images.
+if [ -f "$NP_WORK/imgs-all.tar" ]; then
+  sudo k3s ctr images import "$NP_WORK/imgs-all.tar"
+else
+  echo "images: no $NP_WORK/imgs-all.tar, using published images"
+fi
 # offlineMigration: schema comes from the migration image built from the branch.
 SKIP_K8S_INSTALL=1 SKIP_K8S_TOOLS=1 SKIP_ROTATE_SECRETS=1 \
   HELM_OPTIONS="-f $HOME/ee.yaml --set networkPolicy.enabled=$NP --set offlineMigration.enabled=true --timeout 20m" \

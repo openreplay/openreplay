@@ -56,7 +56,7 @@ expected.
 ## Self tests
 
 ```
-bash test-layout.sh && bash test-classify.sh && bash test-prefix.sh && bash test-build.sh
+bash test-layout.sh && bash test-classify.sh && bash test-prefix.sh && bash test-build.sh && bash test-reinstall.sh
 ```
 
 ## Test-box workarounds
