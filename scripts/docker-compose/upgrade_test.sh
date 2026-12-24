@@ -310,6 +310,59 @@ EOF
 	rm -rf "$root"
 }
 
+# v1.28 install.sh replaced change_me_jwt inside the other placeholders, so
+# 4 keys are COMMON_JWT_SECRET plus a fixed suffix. They rotate, also at
+# 30 chars or more. A user key with such a suffix stays.
+test_rotate_derived_keys() {
+	local root rc merged key r
+	root="$(make_rotation_sandbox)"
+	r=0123456789abcdef0123
+	cat >"$root/work/old.env" <<EOF
+COMMON_VERSION=v1.28.0
+COMMON_JWT_SECRET=${r}_refresh_set_by_the_user
+COMMON_JWT_SPOT_SECRET=${r}_spot
+COMMON_JWT_REFRESH_SECRET=${r}_refresh
+COMMON_JWT_SPOT_REFRESH_SECRET=${r}_spot_refresh
+COMMON_JWT_MCP_SECRET=my-own-secret-value-with-30-chars_mcp
+COMMON_TOKEN_SECRET=$(rep 8 20)
+COMMON_PG_PASSWORD=pw
+COMMON_ASSIST_JWT_SECRET="${r}_spot_refresh"
+COMMON_ASSIST_KEY=$(rep 7 20)
+EOF
+	run_upgrade "$root" old.env; rc=$?
+	merged="$root/work/common.env"
+	[[ $rc -eq 0 ]] && pass "derived: upgrade exits 0" || fail "derived: upgrade exits 0 (rc=$rc)"
+	for key in COMMON_JWT_SPOT_SECRET COMMON_JWT_REFRESH_SECRET COMMON_JWT_SPOT_REFRESH_SECRET COMMON_ASSIST_JWT_SECRET; do
+		[[ $(line_of "$key" "$merged") =~ ^$key=[0-9a-f]{128}$ ]] && pass "derived: $key rotates" || fail "derived: $key rotates"
+	done
+	grep -q 'COMMON_JWT_SPOT_REFRESH_SECRET, it was made from the old COMMON_JWT_SECRET' "$root/out" && pass "derived: tells why" || fail "derived: tells why"
+	grep -Fxq "COMMON_JWT_SECRET=${r}_refresh_set_by_the_user" "$merged" && pass "derived: suffix with more text stays" || fail "derived: suffix with more text stays"
+	grep -Fxq 'COMMON_JWT_MCP_SECRET=my-own-secret-value-with-30-chars_mcp' "$merged" && pass "derived: user key with suffix stays" || fail "derived: user key with suffix stays"
+	rm -rf "$root"
+
+	# A write that does nothing must also stop on a derived key.
+	root="$(make_rotation_sandbox)"
+	printf '#!/usr/bin/env bash\n%s\n' '[[ $1 == *common.env.* ]] && { rm -f "$1"; exit 0; }; exec /usr/bin/mv "$@"' >"$root/bin/mv"
+	chmod +x "$root/bin/mv"
+	cat >"$root/work/old.env" <<EOF
+COMMON_VERSION=v1.28.0
+COMMON_JWT_SECRET=$(rep 1 40)
+COMMON_JWT_SPOT_SECRET=$(rep 2 40)
+COMMON_JWT_REFRESH_SECRET=$(rep 3 40)
+COMMON_JWT_SPOT_REFRESH_SECRET=${r}_spot_refresh
+COMMON_JWT_MCP_SECRET=$(rep 5 40)
+COMMON_TOKEN_SECRET=$(rep 8 20)
+COMMON_PG_PASSWORD=pw
+COMMON_ASSIST_JWT_SECRET=$(rep 6 40)
+COMMON_ASSIST_KEY=$(rep 7 20)
+EOF
+	run_upgrade "$root" old.env; rc=$?
+	[[ $rc -ne 0 ]] && pass "derived no-op: upgrade exits non-zero" || fail "derived no-op: upgrade exits non-zero"
+	[[ ! -s "$root/calls" ]] && pass "derived no-op: no docker call" || fail "derived no-op: no docker call"
+	grep -q 'COMMON_JWT_SPOT_REFRESH_SECRET did not change: it was made from' "$root/out" && pass "derived no-op: tells why" || fail "derived no-op: tells why"
+	rm -rf "$root"
+}
+
 # fail_closed <name> <stub cmd> <stub body> <expected message>: a broken
 # write must stop the upgrade before migrate and compose up, keep the old
 # keys and leave no temp file.
@@ -336,7 +389,7 @@ test_rotate_fail_closed() {
 	# mv is also used by merge_envs: break it only for the rotation temp file.
 	fail_closed "mv fails" mv '[[ $1 == *common.env.* ]] && exit 1; exec /usr/bin/mv "$@"' 'Cannot write a new COMMON_JWT_SECRET'
 	# A write that returns 0 and does nothing: the final check must stop it.
-	fail_closed "mv no-op" mv '[[ $1 == *common.env.* ]] && { rm -f "$1"; exit 0; }; exec /usr/bin/mv "$@"' 'COMMON_JWT_SECRET has fewer than 30 characters'
+	fail_closed "mv no-op" mv '[[ $1 == *common.env.* ]] && { rm -f "$1"; exit 0; }; exec /usr/bin/mv "$@"' 'COMMON_JWT_SECRET did not change: it had 20 characters'
 }
 
 test_merge_sourceable
@@ -345,6 +398,7 @@ test_mcp_secret_wired
 test_upgrade_generates_new_secrets
 test_rotate_short_jwt_keys
 test_rotate_boundaries
+test_rotate_derived_keys
 test_rotate_fail_closed
 test_network_name
 test_compose_v2

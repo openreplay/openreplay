@@ -59,26 +59,33 @@ function generate_new_secrets() {
 JWT_KEYS="COMMON_JWT_SECRET COMMON_JWT_SPOT_SECRET COMMON_JWT_REFRESH_SECRET
 COMMON_JWT_SPOT_REFRESH_SECRET COMMON_JWT_MCP_SECRET COMMON_ASSIST_JWT_SECRET"
 
-# Length of the value of key $1 in common.env, without quotes.
-function jwt_key_length() {
+# Prints why key $1 in common.env needs a new value, or nothing.
+function jwt_key_problem() {
 	local value
 	value=$(grep -m1 "^$1=" "$new_env_file" | cut -d= -f2-)
 	value=${value#[\"\']}
 	value=${value%[\"\']}
-	echo "${#value}"
+	if [[ ${#value} -lt 30 ]]; then
+		echo "it had ${#value} characters"
+	# install.sh v1.28 and older replaced change_me_jwt inside the other
+	# placeholders: those keys are the 20-char JWT secret plus a suffix.
+	elif [[ $value =~ ^[0-9a-f]{20}_(spot|refresh|spot_refresh|mcp)$ ]]; then
+		echo "it was made from the old COMMON_JWT_SECRET"
+	fi
 }
 
 # Stop before migrate and docker compose up when a key stays short:
 # else chalice crash-loops.
 function rotate_short_jwt_secrets() {
-	local key new tmp warned=0
+	local key new tmp problem warned=0
 	for key in $JWT_KEYS; do
-		[[ $(jwt_key_length "$key") -ge 30 ]] && continue
+		problem=$(jwt_key_problem "$key")
+		[[ -z $problem ]] && continue
 		if [[ $warned -eq 0 ]]; then
 			warned=1
 			log_message "[WARN] New JWT secrets: all users must log in again after the upgrade."
 		fi
-		log_message "[INFO] New value for $key, it had $(jwt_key_length "$key") characters"
+		log_message "[INFO] New value for $key, $problem"
 		# Write a temp file next to common.env and rename it, so a failed
 		# command never leaves a broken common.env.
 		tmp=""
@@ -92,8 +99,9 @@ function rotate_short_jwt_secrets() {
 		fi
 	done
 	for key in $JWT_KEYS; do
-		if [[ $(jwt_key_length "$key") -lt 30 ]]; then
-			log_message "[ERROR] $key has fewer than 30 characters. The upgrade stops before the restart. Your old env is in $original_env_file."
+		problem=$(jwt_key_problem "$key")
+		if [[ -n $problem ]]; then
+			log_message "[ERROR] $key did not change: $problem. The upgrade stops before the restart. Your old env is in $original_env_file."
 			exit 1
 		fi
 	done
