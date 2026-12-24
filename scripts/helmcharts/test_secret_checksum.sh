@@ -25,11 +25,16 @@ CONSUMERS="api-openreplay assist-openreplay chalice-openreplay http-openreplay s
 KEYS="assistKey assistJWTSecret jwtSecret jwtSpotSecret tokenSecret jwtRefreshSecret jwtSpotRefreshSecret jwtMcpSecret scimAccessSecretKey scimRefreshSecretKey"
 L128="$(printf 'a%.0s' $(seq 128))"
 
-# sums <helm args...>: one line "<deployment> <checksum>" for each consumer
+# sums <helm args...>: one line "<deployment> <checksum>" for each consumer.
+# A failed render gives "render failed" and rc 1, so no case can pass on it.
 sums() {
-  helm template t "$CHART" -f "$VARS" "$@" 2>/dev/null |
-    yq -N 'select(.kind == "Deployment")
-      | .metadata.name + " " + (.spec.template.metadata.annotations["checksum/app-secrets"] // "none")' |
+  local out
+  if ! out="$(helm template t "$CHART" -f "$VARS" "$@" 2>/dev/null)"; then
+    echo "render failed"
+    return 1
+  fi
+  yq -N 'select(.kind == "Deployment")
+      | .metadata.name + " " + (.spec.template.metadata.annotations["checksum/app-secrets"] // "none")' <<<"$out" |
     grep -E "^($(tr ' ' '|' <<<"$CONSUMERS")) " | sort
 }
 
@@ -45,9 +50,11 @@ n=$(grep -cvE ' none$' <<<"$base")
 # C: a new value of each key changes the checksum of all 5 consumers.
 for key in $KEYS; do
   new="$(sums --set "global.${key}=${L128}")"
+  rc=$?
+  n=$(grep -cvE ' none$' <<<"$new")
   same=$(comm -12 <(echo "$base") <(echo "$new") | wc -l)
-  [[ $same == 0 ]] && pass "new ${key}: all 5 checksums change" ||
-    fail "new ${key}: all 5 checksums change ($same stay)"
+  [[ $rc == 0 && $n == 5 && $same == 0 ]] && pass "new ${key}: all 5 checksums change" ||
+    fail "new ${key}: all 5 checksums change (rc $rc, $n checksums, $same stay)"
 done
 
 # D: a change that is not a secret does not restart the pods.
