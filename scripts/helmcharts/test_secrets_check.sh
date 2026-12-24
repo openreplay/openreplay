@@ -34,11 +34,11 @@ declare -A KEYS=(
 )
 JWT_ENVS="ASSIST_JWT_SECRET JWT_SECRET JWT_SPOT_SECRET JWT_REFRESH_SECRET JWT_SPOT_REFRESH_SECRET JWT_MCP_SECRET"
 
-# check_container <name> <helm args...>: the secrets-check container as JSON
+# check_container <helm args...>: the container of the secrets-check Job as JSON
 check_container() {
   helm template t "$CHART" -f "$VARS" "$@" 2>/dev/null |
-    yq -o json -I0 'select(.kind == "Job" and .metadata.name == "databases-migrate")
-      | .spec.template.spec.initContainers[] | select(.name == "secrets-check")'
+    yq -o json -I0 'select(.kind == "Job" and .metadata.name == "secrets-check")
+      | .spec.template.spec.containers[] | select(.name == "secrets-check")'
 }
 
 # refs_ok <container json> <secret name>: each env reads <secret name>,
@@ -56,11 +56,11 @@ refs_ok() {
 # A: rendered, reads or-secrets, each key optional.
 c="$(check_container)"
 if [[ -z $c ]]; then
-  fail "secrets-check is an init container of databases-migrate"
+  fail "secrets-check is its own Job"
   echo "FAILED ($fails)"
   exit 1
 fi
-pass "secrets-check is an init container of databases-migrate"
+pass "secrets-check is its own Job"
 refs_ok "$c" or-secrets && pass "reads or-secrets, each key optional" ||
   fail "reads or-secrets, each key optional"
 
@@ -110,6 +110,38 @@ run SCIM_REFRESH_SECRET_KEY="$S20"
 rc=$?
 [[ $rc -ne 0 ]] && grep -q '^\[error\].*scim-refresh-secret-key' "$WORK/out" &&
   pass "short SCIM key: stop, name the key" || fail "short SCIM key: stop, name the key (rc $rc)"
+
+# D: the check runs on each helm upgrade, also when the migration does not.
+# (The local chart has no appVersion, so skipMigration is the case to render.)
+names="$(helm template t "$CHART" -f "$VARS" --set skipMigration=true 2>/dev/null |
+  yq 'select(.kind == "Job") | .metadata.name')"
+! grep -qx databases-migrate <<<"$names" && grep -qx secrets-check <<<"$names" &&
+  pass "skipMigration: no migration, the check still runs" ||
+  fail "skipMigration: no migration, the check still runs ($names)"
+
+# E: the check is a pre-install and pre-upgrade hook. Helm runs hooks by
+# weight, then by name. It must run after or-secrets and before the migration.
+helm template t "$CHART" -f "$VARS" 2>/dev/null |
+  yq -r 'select(.metadata.annotations."helm.sh/hook" != null)
+    | .metadata.annotations."helm.sh/hook-weight" + " " + .metadata.name' |
+  LC_ALL=C sort -k1,1n -k2,2 -s >"$WORK/hooks"
+pos() { grep -n " $1\$" "$WORK/hooks" | head -1 | cut -d: -f1; }
+ps=$(pos or-secrets) pc=$(pos secrets-check) pm=$(pos databases-migrate)
+[[ -n $ps && -n $pc && -n $pm && $ps -lt $pc && $pc -lt $pm ]] &&
+  pass "hook order: or-secrets, secrets-check, databases-migrate" ||
+  fail "hook order: or-secrets, secrets-check, databases-migrate ($(tr '\n' ',' <"$WORK/hooks"))"
+hooks="$(helm template t "$CHART" -f "$VARS" 2>/dev/null |
+  yq 'select(.kind == "Job" and .metadata.name == "secrets-check") | .metadata.annotations."helm.sh/hook"')"
+[[ "$hooks" == *pre-install* && "$hooks" == *pre-upgrade* ]] &&
+  pass "pre-install and pre-upgrade hook" || fail "pre-install and pre-upgrade hook ($hooks)"
+
+# F: one check only: the migration Job has no copy of it.
+init="$(helm template t "$CHART" -f "$VARS" 2>/dev/null |
+  yq 'select(.kind == "Job" and .metadata.name == "databases-migrate")
+    | .spec.template.spec.initContainers[].name')"
+[[ -n $init ]] && ! grep -qx secrets-check <<<"$init" &&
+  pass "databases-migrate has no secrets-check" ||
+  fail "databases-migrate has no secrets-check ($init)"
 
 # C: a new install that sets the SCIM keys from the vars.yaml comment passes.
 bad="$(grep -E '^\s*#?\s*scim(Access|Refresh)SecretKey:' "${HERE}/vars.yaml" |
