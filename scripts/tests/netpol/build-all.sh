@@ -19,12 +19,13 @@ done
 cd $S/api && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-chalice.log 2>&1 && ok chalice
 cd $S/assist && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-assist.log 2>&1 && ok assist
 cd $S/sourcemapreader && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-smr.log 2>&1 && ok sourcemapreader
+cd $S/ee/audits && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-audits.log 2>&1 && ok audits
 # The chart runs otel-collector without the -ee suffix.
 cd $S/otel-collector && IMAGE_TAG=$T bash build.sh >$NP_WORK/build-otel-collector.log 2>&1 && ok otel-collector
 cd $S && docker build -f scripts/dockerfiles/migration/Dockerfile -t ghcr.io/openreplay/migration:$T . >$NP_WORK/build-migration.log 2>&1 && ok migration
 
 imgs="ghcr.io/openreplay/migration:$T $R/otel-collector:$T"
-for s in api assets canvases db ender http images sink spot storage chalice assist sourcemapreader otlp tasks; do
+for s in api assets canvases db ender http images sink spot storage chalice assist sourcemapreader otlp tasks audits; do
   imgs="$imgs $R/$s:$T-ee"
 done
 docker image inspect $imgs >/dev/null   # fails if any tag is missing
