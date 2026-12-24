@@ -19,12 +19,20 @@
 (*                check_clickhouse_password does (:500).                   *)
 (* Probe = TRUE: chalice has a readinessProbe, so a pod is Ready only after*)
 (*        the secret check. Today it has none (measured on the VM).        *)
+(* Start = "v1": openreplay -u from v1.28.0. "v2": openreplay -R on v2.0.0,*)
+(*        the image does not change.                                       *)
+(* Enforce = TRUE: chalice v2 exits on a short key. FALSE: it only warns   *)
+(*        (#5410), so a v2 install can run with a short key.               *)
+(* Checksum = TRUE: the pod template has a hash of the JWT values. A pod   *)
+(*        reads secretKeyRef env values only at container start, and helm  *)
+(*        restarts it only when the pod template changes.                  *)
 (***************************************************************************)
 EXTENDS Naturals, TLC
 
-CONSTANTS Fix, Probe, MaxStops
+CONSTANTS Fix, Probe, MaxStops, Start, Enforce, Checksum
 
-ASSUME Fix \in {"none", "tmp", "disk"} /\ Probe \in BOOLEAN /\ MaxStops \in Nat
+ASSUME /\ Fix \in {"none", "tmp", "disk"} /\ Probe \in BOOLEAN /\ MaxStops \in Nat
+       /\ Start \in {"v1", "v2"} /\ Enforce \in BOOLEAN /\ Checksum \in BOOLEAN
 
 Long(v) == v > 0
 
@@ -33,10 +41,11 @@ variables
   diskVars = 0,        \* /var/lib/openreplay/vars.yaml
   tmpVars = 0,         \* merged vars.yaml in the tmp dir, lost on a stop
   secret = 0,          \* Secret app/or-secrets (jwt-secret, ...)
-  release = "v1",      \* chalice image of the deployed helm revision
+  release = Start,     \* chalice image of the deployed helm revision
   prevSecret = 0,      \* helm --atomic rollback target
-  prevRelease = "v1",
+  prevRelease = Start,
   pod = "up",          \* chalice pod: "starting" | "up" | "crash"
+  podSecret = 0,       \* key in the env of the running chalice container
   result = "none",     \* last CLI result: "none" | "ok" | "err"
   stops = 0,           \* CLI stops (kill, ssh drop, CLI self-update, CH gate)
   nextId = 1,
@@ -55,6 +64,13 @@ define
   \* A later "openreplay -r" applies vars.yaml. It must not bring back a
   \* short secret that the cluster no longer has.
   DiskNotBehindCluster == Long(secret) => Long(diskVars)
+  \* A running pod uses the key of the Secret. Else a new or scaled pod
+  \* (or assist) signs with another key, and tokens fail between them.
+  NoStaleKey == pod = "up" => podSecret = secret
+  \* Helm restarts a pod only when its pod template changes.
+  Restarts(s1, r1, s2, r2) == r1 # r2 \/ (Checksum /\ s1 # s2)
+  \* Reach only: must fail, else the design passes because it never rotates.
+  NeverRotated == logouts = 0
 
   EventuallyOk == <>(result = "ok")
 end define;
@@ -85,11 +101,11 @@ Run:
       or
         await stops < MaxStops; stops := stops + 1; goto Run;
       end either;
-    \* c3: helm upgrade. A changed release or Secret restarts the pod.
+    \* c3: helm upgrade. A changed pod template restarts the pod.
     C3:
       either
         \* Test before the writes: a later statement in a step sees new values.
-        if secret # tmpVars \/ release # "v2" then
+        if Restarts(secret, release, tmpVars, "v2") then
           pod := "starting";
         end if;
         if secret # tmpVars then
@@ -111,9 +127,11 @@ Run:
         if secret # prevSecret then
           logouts := logouts + 1;
         end if;
+        if Restarts(secret, release, prevSecret, prevRelease) then
+          pod := "starting";
+        end if;
         secret := prevSecret;
         release := prevRelease;
-        pod := "starting";
         result := "err";
         goto Run;
       or
@@ -132,8 +150,9 @@ K:
   while pc["cli"] # "Done" \/ pod # "up" do
     await pod \in {"starting", "crash"};
     if pod = "starting" then
-      \* chalice v1.28.0 has no length check.
-      pod := IF release = "v1" \/ Long(secret) THEN "up" ELSE "crash";
+      \* chalice v1.28.0 has no length check. A new container reads the Secret.
+      podSecret := secret;
+      pod := IF release = "v1" \/ ~Enforce \/ Long(secret) THEN "up" ELSE "crash";
     else
       \* CrashLoopBackOff: a new container reads the Secret again.
       pod := "starting";
@@ -142,9 +161,9 @@ K:
 end process;
 
 end algorithm; *)
-\* BEGIN TRANSLATION (chksum(pcal) = "66594af1" /\ chksum(tla) = "1ba1ad65")
+\* BEGIN TRANSLATION (chksum(pcal) = "564b829f" /\ chksum(tla) = "1fb0b8d1")
 VARIABLES pc, diskVars, tmpVars, secret, release, prevSecret, prevRelease, 
-          pod, result, stops, nextId, logouts
+          pod, podSecret, result, stops, nextId, logouts
 
 (* define statement *)
 HelmSeesReady == IF Probe THEN pod = "up" ELSE pod \in {"starting", "up"}
@@ -158,11 +177,18 @@ AtMostOneLogout == logouts <= 1
 
 DiskNotBehindCluster == Long(secret) => Long(diskVars)
 
+
+NoStaleKey == pod = "up" => podSecret = secret
+
+Restarts(s1, r1, s2, r2) == r1 # r2 \/ (Checksum /\ s1 # s2)
+
+NeverRotated == logouts = 0
+
 EventuallyOk == <>(result = "ok")
 
 
 vars == << pc, diskVars, tmpVars, secret, release, prevSecret, prevRelease, 
-           pod, result, stops, nextId, logouts >>
+           pod, podSecret, result, stops, nextId, logouts >>
 
 ProcSet == {"cli"} \cup {"kubelet"}
 
@@ -170,10 +196,11 @@ Init == (* Global variables *)
         /\ diskVars = 0
         /\ tmpVars = 0
         /\ secret = 0
-        /\ release = "v1"
+        /\ release = Start
         /\ prevSecret = 0
-        /\ prevRelease = "v1"
+        /\ prevRelease = Start
         /\ pod = "up"
+        /\ podSecret = 0
         /\ result = "none"
         /\ stops = 0
         /\ nextId = 1
@@ -186,7 +213,8 @@ Run == /\ pc["cli"] = "Run"
              THEN /\ pc' = [pc EXCEPT !["cli"] = "C1"]
              ELSE /\ pc' = [pc EXCEPT !["cli"] = "Done"]
        /\ UNCHANGED << diskVars, tmpVars, secret, release, prevSecret, 
-                       prevRelease, pod, result, stops, nextId, logouts >>
+                       prevRelease, pod, podSecret, result, stops, nextId, 
+                       logouts >>
 
 C1 == /\ pc["cli"] = "C1"
       /\ \/ /\ IF Fix = "disk" /\ ~Long(diskVars)
@@ -201,7 +229,7 @@ C1 == /\ pc["cli"] = "C1"
             /\ pc' = [pc EXCEPT !["cli"] = "Run"]
             /\ UNCHANGED <<diskVars, nextId>>
       /\ UNCHANGED << tmpVars, secret, release, prevSecret, prevRelease, pod, 
-                      result, logouts >>
+                      podSecret, result, logouts >>
 
 C2 == /\ pc["cli"] = "C2"
       /\ \/ /\ IF Fix = "tmp" /\ ~Long(diskVars)
@@ -216,10 +244,10 @@ C2 == /\ pc["cli"] = "C2"
             /\ pc' = [pc EXCEPT !["cli"] = "Run"]
             /\ UNCHANGED <<tmpVars, nextId>>
       /\ UNCHANGED << diskVars, secret, release, prevSecret, prevRelease, pod, 
-                      result, logouts >>
+                      podSecret, result, logouts >>
 
 C3 == /\ pc["cli"] = "C3"
-      /\ \/ /\ IF secret # tmpVars \/ release # "v2"
+      /\ \/ /\ IF Restarts(secret, release, tmpVars, "v2")
                   THEN /\ pod' = "starting"
                   ELSE /\ TRUE
                        /\ pod' = pod
@@ -237,7 +265,7 @@ C3 == /\ pc["cli"] = "C3"
             /\ stops' = stops + 1
             /\ pc' = [pc EXCEPT !["cli"] = "Run"]
             /\ UNCHANGED <<secret, release, prevSecret, prevRelease, pod, logouts>>
-      /\ UNCHANGED << diskVars, tmpVars, result, nextId >>
+      /\ UNCHANGED << diskVars, tmpVars, podSecret, result, nextId >>
 
 C4 == /\ pc["cli"] = "C4"
       /\ \/ /\ HelmSeesReady
@@ -248,9 +276,12 @@ C4 == /\ pc["cli"] = "C4"
                   THEN /\ logouts' = logouts + 1
                   ELSE /\ TRUE
                        /\ UNCHANGED logouts
+            /\ IF Restarts(secret, release, prevSecret, prevRelease)
+                  THEN /\ pod' = "starting"
+                  ELSE /\ TRUE
+                       /\ pod' = pod
             /\ secret' = prevSecret
             /\ release' = prevRelease
-            /\ pod' = "starting"
             /\ result' = "err"
             /\ pc' = [pc EXCEPT !["cli"] = "Run"]
             /\ stops' = stops
@@ -258,14 +289,15 @@ C4 == /\ pc["cli"] = "C4"
             /\ stops' = stops + 1
             /\ pc' = [pc EXCEPT !["cli"] = "Run"]
             /\ UNCHANGED <<secret, release, pod, result, logouts>>
-      /\ UNCHANGED << diskVars, tmpVars, prevSecret, prevRelease, nextId >>
+      /\ UNCHANGED << diskVars, tmpVars, prevSecret, prevRelease, podSecret, 
+                      nextId >>
 
 C5 == /\ pc["cli"] = "C5"
       /\ diskVars' = tmpVars
       /\ result' = "ok"
       /\ pc' = [pc EXCEPT !["cli"] = "Run"]
       /\ UNCHANGED << tmpVars, secret, release, prevSecret, prevRelease, pod, 
-                      stops, nextId, logouts >>
+                      podSecret, stops, nextId, logouts >>
 
 cli == Run \/ C1 \/ C2 \/ C3 \/ C4 \/ C5
 
@@ -273,11 +305,13 @@ K == /\ pc["kubelet"] = "K"
      /\ IF pc["cli"] # "Done" \/ pod # "up"
            THEN /\ pod \in {"starting", "crash"}
                 /\ IF pod = "starting"
-                      THEN /\ pod' = (IF release = "v1" \/ Long(secret) THEN "up" ELSE "crash")
+                      THEN /\ podSecret' = secret
+                           /\ pod' = (IF release = "v1" \/ ~Enforce \/ Long(secret) THEN "up" ELSE "crash")
                       ELSE /\ pod' = "starting"
+                           /\ UNCHANGED podSecret
                 /\ pc' = [pc EXCEPT !["kubelet"] = "K"]
            ELSE /\ pc' = [pc EXCEPT !["kubelet"] = "Done"]
-                /\ pod' = pod
+                /\ UNCHANGED << pod, podSecret >>
      /\ UNCHANGED << diskVars, tmpVars, secret, release, prevSecret, 
                      prevRelease, result, stops, nextId, logouts >>
 

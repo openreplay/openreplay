@@ -527,6 +527,43 @@ function check_clickhouse_password() {
     rm -f "$tmp"
 }
 
+# chalice wants JWT and SCIM secrets of 30 or more characters, and the
+# secrets-check migration hook stops the upgrade on a shorter one. A
+# v1.28.0 install has 20, and the upgrade keeps old values. Give each short
+# key a new value in vars.yaml before helm, one key at a time: a stop and
+# rerun then rotates only the keys that are still short
+# (specs/CheckJwtSecrets.tla).
+function check_jwt_secrets() {
+    local vars="${OR_DIR}/vars.yaml" tmp out key value secret warned=0
+    secret=$(yq 'explode(.) | .global.orAppSecrets.existingSecret // ""' "$vars")
+    if [[ -n $secret ]]; then
+        log warn "The JWT secrets are in your Secret ${BWHITE}${secret}${YELLOW}. Each JWT and SCIM key in it must have 30 or more characters, else the upgrade stops."
+        return
+    fi
+    for key in assistJWTSecret jwtSecret jwtSpotSecret jwtRefreshSecret jwtSpotRefreshSecret jwtMcpSecret scimAccessSecretKey scimRefreshSecretKey; do
+        value=$(yq "explode(.) | .global.${key} // \"\"" "$vars")
+        [[ -z $value || ${#value} -ge 30 ]] && continue
+        # Warn before the write: after a stop, the rerun finds a long key.
+        [[ $key == scim* ]] && log warn "New ${key}: connect SCIM again in your IdP after the upgrade."
+        [[ $key != scim* && $warned -eq 0 ]] && warned=1 &&
+            log warn "New JWT secrets: all users must log in again after the upgrade."
+        log info "New value for ${BWHITE}global.${key}${GREEN}, it had ${#value} characters"
+        # Write a temp file next to vars.yaml and rename it, so a failed yq,
+        # a full disk or a stop never leaves a broken vars.yaml.
+        if ! out=$(NEW_SECRET=$(openssl rand -hex 64) yq ".global.${key} = strenv(NEW_SECRET)" "$vars") || [[ -z $out ]]; then
+            log err "Cannot write a new global.${key} to ${vars}. The file did not change. Fix the error and rerun the same command."
+        fi
+        tmp=$(sudo mktemp "${vars}.XXXXXX") &&
+            printf '%s\n' "$out" | sudo tee "$tmp" >/dev/null &&
+            sudo chmod --reference="$vars" "$tmp" &&
+            sudo chown --reference="$vars" "$tmp" &&
+            sudo mv "$tmp" "$vars" || {
+            [[ -n $tmp ]] && sudo rm -f "$tmp"
+            log err "Cannot write a new global.${key} to ${vars}. The file did not change. Fix the error and rerun the same command."
+        }
+    done
+}
+
 # OSS never upgrades the databases chart after install, so a release upgrade
 # moves the ClickHouse server to the release image on the statefulset
 # directly. Run from scripts/helmcharts, after vars.yaml is merged: a tag
@@ -709,6 +746,7 @@ function upgrade() {
     fi
 
     [[ $RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password
+    [[ $RELEASE_UPGRADE -eq 1 ]] && check_jwt_secrets
 
     clone_repo
     err_cd openreplay/scripts/helmcharts
@@ -757,6 +795,9 @@ function upgrade() {
 
 function reload() {
     err_cd $OR_DIR/openreplay/scripts/helmcharts
+    # Give short keys new values before helm. Else the secrets-check hook
+    # stops the reload.
+    check_jwt_secrets
     sudo cp -f $OR_DIR/vars.yaml .
     or_helm_upgrade reload
     return
