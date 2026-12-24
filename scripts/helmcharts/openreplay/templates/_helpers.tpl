@@ -198,6 +198,20 @@ optional: true
 {{- end}}
 
 {{- /*
+checksum/app-secrets pod annotation: a hash of the app secrets in or-secrets.
+The pods read them with secretKeyRef, so a new value reaches running pods
+only when the pod template changes. With existingSecret helm cannot see the
+values, so there is no annotation.
+*/ -}}
+{{- define "openreplay.appSecretsChecksum" -}}
+{{- $g := .Values.global -}}
+{{- if not ($g.orAppSecrets).existingSecret -}}
+{{- $v := list $g.assistKey $g.assistJWTSecret $g.jwtSecret $g.jwtSpotSecret $g.tokenSecret $g.jwtRefreshSecret $g.jwtSpotRefreshSecret $g.jwtMcpSecret $g.scimAccessSecretKey $g.scimRefreshSecretKey -}}
+checksum/app-secrets: {{ toJson $v | sha256sum | quote }}
+{{- end -}}
+{{- end -}}
+
+{{- /*
 {{- include "openreplay.env" (dict "ctx" . "skippedKeys" list("KEY1" "KEY2"))}}
 */}}
 {{- define "openreplay.env" -}}
