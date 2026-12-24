@@ -87,6 +87,62 @@ else
 	fail "common.env has no value for: $missing"
 fi
 
+# T8: process-secrets.sh copies each secretKeyRef value from or-secrets.
+#     An optional key that or-secrets does not have stays unset: else
+#     "null" goes through base64 -d and the env gets 3 junk bytes.
+mkdir -p "$TMP/ps/yamls"
+cat >"$TMP/ps/yamls/or-secrets.yaml" <<EOF
+kind: Secret
+data:
+  jwt-secret: $(printf 'present-value' | base64)
+EOF
+cat >"$TMP/ps/yamls/chalice-openreplay.yaml" <<'EOF'
+spec:
+  template:
+    spec:
+      containers:
+        - env:
+            - name: KEEP
+              value: "1"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: or-secrets
+                  key: jwt-secret
+            - name: SCIM_ACCESS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: or-secrets
+                  key: scim-access-secret-key
+                  optional: true
+EOF
+(cd "$TMP/ps" && bash "$HACKS/process-secrets.sh") >/dev/null 2>&1
+envs="$(yq '.spec.template.spec.containers[0].env[] | .name + "=" + (.value // "<none>")' "$TMP/ps/yamls/chalice-openreplay.yaml")"
+if grep -qx 'JWT_SECRET=present-value' <<<"$envs"; then
+	pass "process-secrets copies a present secret"
+else
+	fail "process-secrets copies a present secret: $(tr '\n' ';' <<<"$envs")"
+fi
+if grep -q '^SCIM_ACCESS_SECRET_KEY=' <<<"$envs"; then
+	fail "process-secrets drops an absent optional secret: $(grep SCIM <<<"$envs" | LC_ALL=C od -c | head -2 | tr '\n' ' ')"
+else
+	pass "process-secrets drops an absent optional secret"
+fi
+if grep -qx 'KEEP=1' <<<"$envs"; then
+	pass "process-secrets keeps plain values"
+else
+	fail "process-secrets keeps plain values"
+fi
+
+# T9: chalice refuses SCIM and JWT keys with fewer than 30 characters, so
+#     no env file may carry junk bytes such as a decoded "null".
+bad="$(LC_ALL=C grep -lP '[^\x00-\x7F]' "$HACKS"/../docker-envs/*.env)"
+if [ -z "$bad" ]; then
+	pass "docker-envs have only ASCII"
+else
+	fail "docker-envs have non-ASCII bytes: $bad"
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then
 	echo "ALL PASS"

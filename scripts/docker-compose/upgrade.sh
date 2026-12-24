@@ -54,6 +54,59 @@ function generate_new_secrets() {
 	done
 }
 
+# Chalice refuses JWT keys with fewer than 30 characters. Old installs have
+# 20-char keys, and merge_envs keeps them: give each short key a new value.
+JWT_KEYS="COMMON_JWT_SECRET COMMON_JWT_SPOT_SECRET COMMON_JWT_REFRESH_SECRET
+COMMON_JWT_SPOT_REFRESH_SECRET COMMON_JWT_MCP_SECRET COMMON_ASSIST_JWT_SECRET"
+
+# Prints why key $1 in common.env needs a new value, or nothing.
+function jwt_key_problem() {
+	local value
+	value=$(grep -m1 "^$1=" "$new_env_file" | cut -d= -f2-)
+	value=${value#[\"\']}
+	value=${value%[\"\']}
+	if [[ ${#value} -lt 30 ]]; then
+		echo "it had ${#value} characters"
+	# install.sh v1.28 and older replaced change_me_jwt inside the other
+	# placeholders: those keys are the 20-char JWT secret plus a suffix.
+	elif [[ $value =~ ^[0-9a-f]{20}_(spot|refresh|spot_refresh|mcp)$ ]]; then
+		echo "it was made from the old COMMON_JWT_SECRET"
+	fi
+}
+
+# Stop before migrate and docker compose up when a key stays short:
+# else chalice crash-loops.
+function rotate_short_jwt_secrets() {
+	local key new tmp problem warned=0
+	for key in $JWT_KEYS; do
+		problem=$(jwt_key_problem "$key")
+		[[ -z $problem ]] && continue
+		if [[ $warned -eq 0 ]]; then
+			warned=1
+			log_message "[WARN] New JWT secrets: all users must log in again after the upgrade."
+		fi
+		log_message "[INFO] New value for $key, $problem"
+		# Write a temp file next to common.env and rename it, so a failed
+		# command never leaves a broken common.env.
+		tmp=""
+		if ! new=$(openssl rand -hex 64) || [[ ! $new =~ ^[0-9a-f]{128}$ ]] ||
+			! tmp=$(mktemp "${new_env_file}.XXXXXX") ||
+			! awk -v k="$key" -v v="$new" 'index($0, k "=") != 1 { print } END { print k "=" v }' "$new_env_file" >"$tmp" ||
+			! mv "$tmp" "$new_env_file"; then
+			[[ -n $tmp ]] && rm -f "$tmp"
+			log_message "[ERROR] Cannot write a new $key to common.env. Your old env is in $original_env_file. Fix the error and run the upgrade again."
+			exit 1
+		fi
+	done
+	for key in $JWT_KEYS; do
+		problem=$(jwt_key_problem "$key")
+		if [[ -n $problem ]]; then
+			log_message "[ERROR] $key did not change: $problem. The upgrade stops before the restart. Your old env is in $original_env_file."
+			exit 1
+		fi
+	done
+}
+
 # Function to normalize version numbers for comparison
 function normalise_version {
 	echo "$1" | awk -F. '{ printf("%03d%03d%03d\n", $1, $2, $3); }'
@@ -129,6 +182,7 @@ function migrate() {
 # Merge environment variables and perform migration
 merge_envs
 generate_new_secrets
+rotate_short_jwt_secrets
 migrate
 
 # Load variables from common.env into the current shell's environment
