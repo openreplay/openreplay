@@ -54,8 +54,8 @@ spec:
         - port: 8888
           protocol: TCP
 ---
-# Egress goes anywhere except the cloud metadata endpoint (AWS, GCP and Azure
-# use the same IP).
+# Egress goes anywhere except the cloud credential endpoints in
+# networkPolicy.blockedCIDRs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -71,8 +71,9 @@ spec:
         - namespaceSelector: {}
         - ipBlock:
             cidr: 0.0.0.0/0
-            except:
-              - 169.254.169.254/32
+            {{- with $.Values.networkPolicy.blockedCIDRs }}
+            except: {{- toYaml . | nindent 14 }}
+            {{- end }}
 ---
 # Edge: the internet reaches ingress-nginx on 80 and 443.
 apiVersion: networking.k8s.io/v1

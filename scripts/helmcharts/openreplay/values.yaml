@@ -153,4 +153,10 @@ networkPolicy:
   enabled: false
   # Namespace of the Prometheus that scrapes the metrics port 8888.
   monitoringNamespace: observability
+  # Pods cannot reach these cloud credential endpoints. Remove an entry if a
+  # workload gets its cloud role from it. Set to null to remove all.
+  blockedCIDRs:
+    - 169.254.169.254/32  # instance metadata (AWS, GCP, Azure)
+    - 169.254.170.23/32   # EKS Pod Identity Agent
+    - 169.254.170.2/32    # ECS container credentials
 

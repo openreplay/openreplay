@@ -240,6 +240,12 @@ networkPolicy:
   appNamespace: app
   # Namespace of the Prometheus that scrapes the exporters.
   monitoringNamespace: observability
+  # Pods cannot reach these cloud credential endpoints. Remove an entry if a
+  # workload gets its cloud role from it. Set to null to remove all.
+  blockedCIDRs:
+    - 169.254.169.254/32  # instance metadata (AWS, GCP, Azure)
+    - 169.254.170.23/32   # EKS Pod Identity Agent
+    - 169.254.170.2/32    # ECS container credentials
   # Pods in monitoringNamespace that can scrape. The Prometheus Operator sets
   # this label on each Prometheus pod. To allow every pod there, set the
   # label to null ({} does not work: helm merges it with this default).

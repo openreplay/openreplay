@@ -26,8 +26,8 @@ cloud metadata endpoint. Vault is not in scope: no policy selects it.
     "selector" (dict "app.kubernetes.io/name" "minio" "app.kubernetes.io/instance" $rel))
 }}
 ---
-# Egress goes anywhere except the cloud metadata endpoint (AWS, GCP and Azure
-# use the same IP), so a compromised store cannot read node credentials.
+# Egress goes anywhere except the cloud credential endpoints in
+# networkPolicy.blockedCIDRs, so a compromised store cannot read cloud keys.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -45,8 +45,9 @@ spec:
         - namespaceSelector: {}
         - ipBlock:
             cidr: 0.0.0.0/0
-            except:
-              - 169.254.169.254/32
+            {{- with $.Values.networkPolicy.blockedCIDRs }}
+            except: {{- toYaml . | nindent 14 }}
+            {{- end }}
 {{- range $stores }}
 {{- if .on }}
 ---

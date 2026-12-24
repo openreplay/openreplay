@@ -30,7 +30,8 @@ ON=(--set networkPolicy.enabled=true)
 # Bundle: {pods: [{ns,name,labels,ip,text}], pols: [{ns,name,spec}]}.
 # Pseudo peers: ext (internet client), mon (Prometheus), mon-other (another
 # pod in the monitoring namespace), stranger (pod in
-# another namespace), imds (cloud metadata), web (internet host).
+# another namespace), imds (cloud metadata), pod-identity (EKS Pod Identity
+# Agent), ecs-creds (ECS container credentials), web (internet host).
 BUILD='[ .[] | select(.d != null) ] as $docs
 | { pods: ([ $docs[] | select(.d.kind | IN("Deployment","StatefulSet","DaemonSet","Job","CronJob"))
       | .ns as $ns | .d as $d
@@ -43,6 +44,8 @@ BUILD='[ .[] | select(.d != null) ] as $docs
         {ns: "observability", name: "mon-other", labels: {"app.kubernetes.io/name": "grafana"}, ip: null},
         {ns: "default", name: "stranger", labels: {app: "x"}, ip: null},
         {ns: "", name: "imds", labels: null, ip: "169.254.169.254"},
+        {ns: "", name: "pod-identity", labels: null, ip: "169.254.170.23"},
+        {ns: "", name: "ecs-creds", labels: null, ip: "169.254.170.2"},
         {ns: "", name: "web", labels: null, ip: "1.1.1.1"} ]),
     pols: [ $docs[] | select(.d.kind == "NetworkPolicy") | {ns, name: .d.metadata.name, spec: .d.spec} ] }'
 
@@ -172,7 +175,8 @@ METRICS='. as $root | .pods[] | select(.ns == "app" and (.text | test("\"contain
 # metadata. Vault is not in scope (see NO_VAULT).
 EGRESS='. as $root | .pods[] | select(.ns | IN("app", "db"))
 | select(.name | IN("efs-cleaner", "databases-vault", "databases-vault-agent-injector") | not) | . as $s
-| (if ($root | egress_ok($s; pod("imds"))) then "FAIL: \(.name) -> metadata allowed" else "PASS: \(.name) -> metadata denied" end),
+| (("imds", "pod-identity", "ecs-creds") as $c
+    | if ($root | egress_ok($s; pod($c))) then "FAIL: \(.name) -> \($c) allowed" else "PASS: \(.name) -> \($c) denied" end),
   (if ($root | egress_ok($s; pod("web"))) then "PASS: \(.name) -> internet allowed" else "FAIL: \(.name) -> internet denied" end),
   (if ($root | egress_ok($s; pod("postgresql"))) then "PASS: \(.name) -> db pods allowed" else "FAIL: \(.name) -> db pods denied" end)'
 
@@ -291,6 +295,26 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.monitoringPodSelector.
   allow mon-other postgresql 9187
   deny mon-other postgresql 5432
 else fail "EE render with all monitoring pods failed"; fi
+
+# B17: an operator can remove a credential endpoint from the block list, for
+# example when a workload gets its cloud role from EKS Pod Identity.
+egress() { # src dst want(true|false)
+  if [ "$(q 'egress_ok(pod($a); pod($b))' "$1" "$2")" = "$3" ]; then
+    pass "$1 -> $2 egress $3"; else fail "$1 -> $2 egress want $3"; fi
+}
+B="$TMP/ee-blocked.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.blockedCIDRs={169.254.169.254/32}'; then
+  for s in api-openreplay postgresql; do
+    egress "$s" pod-identity true
+    egress "$s" imds false
+  done
+else fail "EE render with a custom block list failed"; fi
+
+# B18: an empty block list removes the except list, and pods reach metadata.
+B="$TMP/ee-unblocked.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.blockedCIDRs=null'; then
+  for s in api-openreplay postgresql; do egress "$s" imds true; done
+else fail "EE render with no block list failed"; fi
 
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
