@@ -9,15 +9,18 @@ R=public.ecr.aws/p1t3u8a3
 T=v1.28.0
 S=${OR_SRC:-$HOME/or-np2}
 export PUSH_IMAGE=0 DOCKER_REPO=$R
+mkdir -p "$NP_WORK"
 ok() { echo "BUILT $1"; }
 
 cd $S/backend
-for s in api assets canvases db ender http images sink spot storage; do
+for s in api assets canvases db ender http images otlp sink spot storage tasks; do
   IMAGE_TAG=$T-ee bash build.sh ee $s >$NP_WORK/build-$s.log 2>&1 && ok $s || { echo "FAILED $s"; tail -5 $NP_WORK/build-$s.log; exit 1; }
 done
 cd $S/api && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-chalice.log 2>&1 && ok chalice
 cd $S/assist && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-assist.log 2>&1 && ok assist
 cd $S/sourcemapreader && IMAGE_TAG=$T-ee bash build.sh ee >$NP_WORK/build-smr.log 2>&1 && ok sourcemapreader
+# The chart runs otel-collector without the -ee suffix.
+cd $S/otel-collector && IMAGE_TAG=$T bash build.sh >$NP_WORK/build-otel-collector.log 2>&1 && ok otel-collector
 cd $S && docker build -f scripts/dockerfiles/migration/Dockerfile -t ghcr.io/openreplay/migration:$T . >$NP_WORK/build-migration.log 2>&1 && ok migration
 
 imgs="ghcr.io/openreplay/migration:$T $R/otel-collector:$T"
