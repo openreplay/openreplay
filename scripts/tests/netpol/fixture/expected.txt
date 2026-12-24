@@ -1,0 +1,8 @@
+probe 1
+metadata 1
+startup 1
+unknown 2
+policy-miss 2
+UNKNOWN 1 app/chalice-openreplay-x -> app/sourcemapreader-openreplay-x:8888
+UNKNOWN 1 107.174.119.131 -> app/openreplay-ingress-nginx-controller-x:443
+MISS 2 app/openreplay-sourcemapreader

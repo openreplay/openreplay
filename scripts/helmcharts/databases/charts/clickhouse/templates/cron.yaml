@@ -30,6 +30,17 @@ spec:
           tolerations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          # A new pod can get network up to a few seconds after it starts when
+          # NetworkPolicies are on. Wait, so that the backup call is not lost.
+          initContainers:
+          - name: wait-for-clickhouse
+            image: alpine/curl:8.17.0
+            {{- with .Values.backupCronResources }}
+            resources:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            command: ["curl", "-sS", "-o", "/dev/null", "--retry", "60", "--retry-delay", "1",
+              "--retry-connrefused", "http://clickhouse-openreplay-clickhouse:7171/backup/list"]
           containers:
           - name: clickhouse-backup
             image: alpine/curl:8.23.0
@@ -42,9 +53,9 @@ spec:
               - -c
             args:
               - |
-                set -x
+                set -ex
                 BACKUP_NAME=openreplay_clickhouse_backup$(date -u +%Y-%m-%dT%H-%M-%S)
-                curl -XPOST http://clickhouse-openreplay-clickhouse:7171/backup/create?name=$BACKUP_NAME
+                curl -fsS -XPOST http://clickhouse-openreplay-clickhouse:7171/backup/create?name=$BACKUP_NAME
                 sleep 10
                 # Upload backup
                 # curl -XPOST http://clickhouse-openreplay-clickhouse:7171/backup/upload/$BACKUP_NAME

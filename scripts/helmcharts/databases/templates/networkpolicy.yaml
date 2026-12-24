@@ -1,0 +1,100 @@
+{{- /*
+NetworkPolicies for the db namespace (OR-4089).
+Each store allows only the app pods in networkPolicy.clients, every pod of
+this namespace (replication, backups, password jobs) and the Prometheus pods
+on the metrics ports. The cluster drops all other ingress. Egress is open except the
+cloud credential endpoints.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $rel := .Release.Name }}
+{{- /* Kafka clients use every enabled client listener: plain and SSL. */ -}}
+{{- $kl := .Values.kafka.listeners }}
+{{- $kafkaPorts := list }}
+{{- if $kl.client.enabled }}{{ $kafkaPorts = append $kafkaPorts $kl.client.port }}{{ end }}
+{{- if $kl.ssl.enabled }}{{ $kafkaPorts = append $kafkaPorts $kl.ssl.port }}{{ end }}
+{{- /* Each store chart builds its name label from nameOverride. Use the same rule. */ -}}
+{{- $name := dict }}
+{{- range $k := list "postgresql" "redis" "clickhouse" "kafka" "minio" }}
+{{- $_ := set $name $k (default $k (index $.Values $k "nameOverride") | trunc 63 | trimSuffix "-") }}
+{{- end }}
+{{- /* The same rule as the postgresql.port helper of the postgresql chart. */ -}}
+{{- $pgPort := (.Values.global.postgresql).servicePort | default ((.Values.postgresql.service).port) | default 5432 | int }}
+{{- $stores := list
+  (dict "key" "postgresql" "on" .Values.postgresql.enabled "ports" (list $pgPort)
+    "selector" (dict "app.kubernetes.io/name" $name.postgresql "app.kubernetes.io/instance" $rel))
+  (dict "key" "redis" "on" .Values.redis.enabled "ports" (list 6379)
+    "selector" (dict "app" $name.redis "release" $rel))
+  (dict "key" "clickhouse" "on" .Values.clickhouse.enabled "ports" (list 8123 9000)
+    "selector" (dict "app.kubernetes.io/name" $name.clickhouse "app.kubernetes.io/instance" $rel))
+  (dict "key" "kafka" "on" .Values.kafka.enabled "ports" $kafkaPorts
+    "selector" (dict "app.kubernetes.io/name" $name.kafka "app.kubernetes.io/instance" $rel))
+  (dict "key" "minio" "on" .Values.minio.enabled "ports" (list 9000)
+    "selector" (dict "app.kubernetes.io/name" $name.minio "app.kubernetes.io/instance" $rel))
+}}
+---
+# Egress goes anywhere except the cloud credential endpoints in
+# networkPolicy.blockedCIDRs, so a compromised store cannot read cloud keys.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $rel }}-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $.Values.networkPolicy.blockedCIDRs }}
+            except: {{- toYaml . | nindent 14 }}
+            {{- end }}
+{{- range $stores }}
+{{- if .on }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $rel }}-{{ .key }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml .selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.appNamespace }}
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: {{ toJson (index $np.clients .key) }}
+      ports:
+        {{- range .ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+    - from:
+        - podSelector: {}
+    {{- with (index $np.metricsPorts .key) }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml ($np.monitoringPodSelector | default dict) | nindent 14 }}
+      ports:
+        {{- range . }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

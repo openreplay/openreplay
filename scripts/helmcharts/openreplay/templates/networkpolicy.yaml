@@ -1,0 +1,135 @@
+{{- /*
+NetworkPolicies for the app namespace (OR-4089).
+Model: each pod that listens allows only its known callers; the cluster drops
+all other ingress. Egress is open except the cloud metadata endpoint, so a
+compromised pod (SSRF) cannot read node credentials.
+Database ingress is in the databases chart (templates/networkpolicy.yaml).
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- if not (index .Values "ingress-nginx" "enabled") }}
+{{- fail "networkPolicy.enabled needs ingress-nginx.enabled: the app policies allow edge traffic only from the bundled ingress-nginx" }}
+{{- end }}
+{{- $inst := .Release.Name }}
+{{- $edge := list "ingress-nginx" }}
+{{- /* Listening pods and their callers, besides the base rule below. */ -}}
+{{- $targets := list
+  (dict "name" "frontend" "port" 8080 "from" $edge)
+  (dict "name" "chalice" "port" 8000 "from" $edge)
+  (dict "name" "api" "port" 8080 "from" $edge)
+  (dict "name" "http" "port" 8080 "from" $edge)
+  (dict "name" "canvases" "port" 8080 "from" $edge)
+  (dict "name" "images" "port" 8080 "from" $edge)
+  (dict "name" "otlp" "port" 8080 "from" $edge)
+  (dict "name" "spot" "port" 8080 "from" $edge)
+  (dict "name" "assist" "port" 9001 "from" (list "ingress-nginx" "chalice" "api"))
+  (dict "name" "sourcemapreader" "port" 9000 "from" (list "chalice"))
+  (dict "name" "otel-collector" "port" 4318 "from" (list "otlp"))
+}}
+---
+# Base: isolates every pod of the release. Allows the metrics port from
+# Prometheus and from the chalice health check.
+# Each policy has one direction: kube-router (k3s) runs a two-direction policy
+# for both directions of a packet, so an egress rule "to any pod" would also
+# accept ingress between the pods it selects.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $inst }}-base
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $inst }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: chalice
+              app.kubernetes.io/instance: {{ $inst }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (.Values.networkPolicy.monitoringPodSelector | default dict) | nindent 14 }}
+      ports:
+        - port: 8888
+          protocol: TCP
+---
+# Egress goes anywhere except the cloud credential endpoints in
+# networkPolicy.blockedCIDRs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $inst }}-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $inst }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $.Values.networkPolicy.blockedCIDRs }}
+            except: {{- toYaml . | nindent 14 }}
+            {{- end }}
+---
+# Edge: the internet reaches ingress-nginx on 80 and 443.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $inst }}-ingress-nginx
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ingress-nginx
+      app.kubernetes.io/instance: {{ $inst }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 80
+          protocol: TCP
+        - port: 443
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (.Values.networkPolicy.monitoringPodSelector | default dict) | nindent 14 }}
+      ports:
+        - port: 9113
+          protocol: TCP
+{{- range $targets }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $inst }}-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .name }}
+      app.kubernetes.io/instance: {{ $inst }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $inst }}
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: {{ toJson .from }}
+      ports:
+        - port: {{ .port }}
+          protocol: TCP
+{{- end }}
+{{- end }}
