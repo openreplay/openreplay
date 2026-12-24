@@ -18,8 +18,10 @@ cloud credential endpoints.
 {{- range $k := list "postgresql" "redis" "clickhouse" "kafka" "minio" }}
 {{- $_ := set $name $k (default $k (index $.Values $k "nameOverride") | trunc 63 | trimSuffix "-") }}
 {{- end }}
+{{- /* The same rule as the postgresql.port helper of the postgresql chart. */ -}}
+{{- $pgPort := (.Values.global.postgresql).servicePort | default ((.Values.postgresql.service).port) | default 5432 | int }}
 {{- $stores := list
-  (dict "key" "postgresql" "on" .Values.postgresql.enabled "ports" (list 5432)
+  (dict "key" "postgresql" "on" .Values.postgresql.enabled "ports" (list $pgPort)
     "selector" (dict "app.kubernetes.io/name" $name.postgresql "app.kubernetes.io/instance" $rel))
   (dict "key" "redis" "on" .Values.redis.enabled "ports" (list 6379)
     "selector" (dict "app" $name.redis "release" $rel))

@@ -334,6 +334,17 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set postgresql.nameOverride=pg2 \
   deny stranger minio 9000
 else fail "EE render with store nameOverride failed"; fi
 
+# B21: the postgresql chart listens on global.postgresql.servicePort, else on
+# postgresql.service.port. The policy must open the port that it listens on.
+for p in "postgresql.service.port=5433" "global.postgresql.servicePort=5434"; do
+  B="$TMP/ee-pg-port.json"; port=${p##*=}
+  if render "$B" "${EE[@]}" "${ON[@]}" --set "$p"; then
+    allow api-openreplay postgresql "$port"
+    deny api-openreplay postgresql 5432
+    deny stranger postgresql "$port"
+  else fail "EE render with $p failed"; fi
+done
+
 # B10: OSS (no kafka, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then
