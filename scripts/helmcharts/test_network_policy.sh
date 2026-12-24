@@ -166,8 +166,10 @@ METRICS='. as $root | .pods[] | select(.ns == "app" and (.text | test("\"contain
 | if ($root | ingress_ok(pod($s); $d; 8888)) then "PASS: \($s) -> \($d.name):8888 allowed"
   else "FAIL: \($s) -> \($d.name):8888 denied" end'
 
-# Egress: app pods reach the internet and other pods, never cloud metadata.
-EGRESS='. as $root | .pods[] | select(.ns == "app" and .name != "efs-cleaner") | . as $s
+# Egress: app and db pods reach the internet and other pods, never cloud
+# metadata. Vault is not in scope (see NO_VAULT).
+EGRESS='. as $root | .pods[] | select(.ns | IN("app", "db"))
+| select(.name | IN("efs-cleaner", "databases-vault", "databases-vault-agent-injector") | not) | . as $s
 | (if ($root | egress_ok($s; pod("imds"))) then "FAIL: \(.name) -> metadata allowed" else "PASS: \(.name) -> metadata denied" end),
   (if ($root | egress_ok($s; pod("web"))) then "PASS: \(.name) -> internet allowed" else "FAIL: \(.name) -> internet denied" end),
   (if ($root | egress_ok($s; pod("postgresql"))) then "PASS: \(.name) -> db pods allowed" else "FAIL: \(.name) -> db pods denied" end)'

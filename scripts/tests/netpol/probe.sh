@@ -41,10 +41,11 @@ mk http app "$A/name=http,$A/instance=openreplay"
 mk edge app "$A/name=ingress-nginx,$A/instance=openreplay"
 mk smr app "$A/name=sourcemapreader,$A/instance=openreplay"
 mk migrate app "$A/name=databases-migrate,$A/instance=openreplay"
+mk pg db "$A/name=postgresql,$A/instance=databases"
 mk stranger default ""
 mk mon observability ""
 for p in app/np-api app/np-chalice app/np-frontend app/np-http app/np-edge app/np-smr \
-  app/np-migrate default/np-stranger observability/np-mon; do
+  app/np-migrate db/np-pg default/np-stranger observability/np-mon; do
   kubectl -n "${p%/*}" wait --for=jsonpath='{.status.phase}'=Running "pod/${p#*/}" --timeout=120s >/dev/null
 done
 # kube-router adds new pod IPs to its ipsets some seconds after start.
@@ -112,11 +113,13 @@ probe open app/np-api 1.1.1.1 443
 probe open default/np-stranger 169.254.169.254 80
 probe $DENY app/np-api 169.254.169.254 80
 probe $DENY app/np-edge 169.254.169.254 80
+probe $DENY db/np-pg 169.254.169.254 80
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; fi
 kubectl -n app delete pod np-api np-chalice np-frontend np-http np-edge np-smr np-migrate \
   --wait=false >/dev/null 2>&1
 kubectl delete pod np-stranger -n default --wait=false >/dev/null 2>&1
+kubectl delete pod np-pg -n db --wait=false >/dev/null 2>&1
 kubectl delete pod np-mon -n observability --wait=false >/dev/null 2>&1
 [ "$fails" -eq 0 ]

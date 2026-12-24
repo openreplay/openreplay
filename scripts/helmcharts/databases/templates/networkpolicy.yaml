@@ -2,8 +2,8 @@
 NetworkPolicies for the db namespace (OR-4089).
 Each store allows only the app pods in networkPolicy.clients, every pod of
 this namespace (replication, backups, password jobs) and the monitoring
-namespace. The cluster drops all other ingress. Vault is not in scope: no
-policy selects it.
+namespace. The cluster drops all other ingress. Egress is open except the
+cloud metadata endpoint. Vault is not in scope: no policy selects it.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
@@ -25,6 +25,28 @@ policy selects it.
   (dict "key" "minio" "on" .Values.minio.enabled "ports" (list 9000)
     "selector" (dict "app.kubernetes.io/name" "minio" "app.kubernetes.io/instance" $rel))
 }}
+---
+# Egress goes anywhere except the cloud metadata endpoint (AWS, GCP and Azure
+# use the same IP), so a compromised store cannot read node credentials.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $rel }}-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [vault, vault-agent-injector]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
 {{- range $stores }}
 {{- if .on }}
 ---
