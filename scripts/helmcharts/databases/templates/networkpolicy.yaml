@@ -13,17 +13,22 @@ cloud credential endpoints.
 {{- $kafkaPorts := list }}
 {{- if $kl.client.enabled }}{{ $kafkaPorts = append $kafkaPorts $kl.client.port }}{{ end }}
 {{- if $kl.ssl.enabled }}{{ $kafkaPorts = append $kafkaPorts $kl.ssl.port }}{{ end }}
+{{- /* Each store chart builds its name label from nameOverride. Use the same rule. */ -}}
+{{- $name := dict }}
+{{- range $k := list "postgresql" "redis" "clickhouse" "kafka" "minio" }}
+{{- $_ := set $name $k (default $k (index $.Values $k "nameOverride") | trunc 63 | trimSuffix "-") }}
+{{- end }}
 {{- $stores := list
   (dict "key" "postgresql" "on" .Values.postgresql.enabled "ports" (list 5432)
-    "selector" (dict "app.kubernetes.io/name" "postgresql" "app.kubernetes.io/instance" $rel))
+    "selector" (dict "app.kubernetes.io/name" $name.postgresql "app.kubernetes.io/instance" $rel))
   (dict "key" "redis" "on" .Values.redis.enabled "ports" (list 6379)
-    "selector" (dict "app" "redis" "release" $rel))
+    "selector" (dict "app" $name.redis "release" $rel))
   (dict "key" "clickhouse" "on" .Values.clickhouse.enabled "ports" (list 8123 9000)
-    "selector" (dict "app.kubernetes.io/name" "clickhouse" "app.kubernetes.io/instance" $rel))
+    "selector" (dict "app.kubernetes.io/name" $name.clickhouse "app.kubernetes.io/instance" $rel))
   (dict "key" "kafka" "on" .Values.kafka.enabled "ports" $kafkaPorts
-    "selector" (dict "app.kubernetes.io/name" "kafka" "app.kubernetes.io/instance" $rel))
+    "selector" (dict "app.kubernetes.io/name" $name.kafka "app.kubernetes.io/instance" $rel))
   (dict "key" "minio" "on" .Values.minio.enabled "ports" (list 9000)
-    "selector" (dict "app.kubernetes.io/name" "minio" "app.kubernetes.io/instance" $rel))
+    "selector" (dict "app.kubernetes.io/name" $name.minio "app.kubernetes.io/instance" $rel))
 }}
 ---
 # Egress goes anywhere except the cloud credential endpoints in

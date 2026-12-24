@@ -307,6 +307,21 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.blockedCIDRs=null'; th
   for s in api-openreplay postgresql; do egress "$s" imds true; done
 else fail "EE render with no block list failed"; fi
 
+# B19: a store nameOverride changes the pod label. The policy must follow the
+# label, or no policy selects the store and every pod can reach it.
+B="$TMP/ee-name-override.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set postgresql.nameOverride=pg2 \
+  --set redis.nameOverride=rd2 --set clickhouse.nameOverride=ch2 \
+  --set kafka.nameOverride=kf2 --set minio.nameOverride=mn2; then
+  report "$ISOLATED"
+  for t in postgresql:5432 redis-master:6379 kafka:9092 databases-ch2:9000; do
+    allow api-openreplay "${t%:*}" "${t#*:}"
+    deny stranger "${t%:*}" "${t#*:}"
+  done
+  allow sourcemapreader-openreplay minio 9000
+  deny stranger minio 9000
+else fail "EE render with store nameOverride failed"; fi
+
 # B10: OSS (no kafka, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"
 if render "$B" "${OSS[@]}" "${ON[@]}"; then
