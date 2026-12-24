@@ -159,5 +159,14 @@ grep -A1 'RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password$' "$CLI" |
   grep -q 'RELEASE_UPGRADE -eq 1 ]] && check_jwt_secrets$' &&
   pass "upgrade() calls check_jwt_secrets" || fail "upgrade() calls check_jwt_secrets"
 
+# J: reload() (-R and -e) sets skipMigration, so the hook does not run.
+# It must fix vars.yaml before it copies the file for helm.
+reload_body="$(awk '/^function reload\(\)/,/^}/' "$CLI")"
+chk=$(grep -n '^ *check_jwt_secrets$' <<<"$reload_body" | head -1 | cut -d: -f1)
+cpl=$(grep -n 'cp -f \$OR_DIR/vars.yaml' <<<"$reload_body" | head -1 | cut -d: -f1)
+[[ -n $chk && -n $cpl && $chk -lt $cpl ]] &&
+  pass "reload() calls check_jwt_secrets before the copy" ||
+  fail "reload() calls check_jwt_secrets before the copy"
+
 if [ "$fails" -ne 0 ]; then echo "FAILED ($fails)"; exit 1; fi
 echo "ALL PASS"

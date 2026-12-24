@@ -786,6 +786,8 @@ function upgrade() {
 
 function reload() {
     err_cd $OR_DIR/openreplay/scripts/helmcharts
+    # reload sets skipMigration, so the secrets-check hook does not run.
+    check_jwt_secrets
     sudo cp -f $OR_DIR/vars.yaml .
     or_helm_upgrade reload
     return
