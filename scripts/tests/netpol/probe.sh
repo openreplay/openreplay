@@ -29,6 +29,10 @@ mk() { # name ns labels
     --override-type=strategic --overrides='{"spec":{"containers":[{"name":"np-'"$1"'","ports":'"$p"',"readinessProbe":{"exec":{"command":["false"]},"periodSeconds":5}}]}}' \
     --command -- sleep 3600 >/dev/null 2>&1
 }
+# Baseline (no NetworkPolicy in the cluster): every flow is open, so each
+# probe wants open. With policies, the deny probes want closed.
+np=$(kubectl get netpol -A --no-headers) || { echo "FAIL: cannot list NetworkPolicies"; exit 1; }
+if [ -n "$np" ]; then DENY=closed; else DENY=open; echo "== baseline: no policies, every flow open"; fi
 kubectl create ns observability >/dev/null 2>&1 || true
 mk api app "$A/name=api,$A/instance=openreplay"
 mk chalice app "$A/name=chalice,$A/instance=openreplay"
@@ -87,27 +91,27 @@ probe open observability/np-mon $API 8888
 probe open observability/np-mon $PG 5432
 
 echo "== denied: callers not in the lists"
-probe closed app/np-frontend $PG 5432
-probe closed app/np-frontend $RD 6379
-probe closed app/np-frontend $MN 9000
-probe closed app/np-http $ASSIST 9001
-probe closed app/np-api $SMR 9000
-probe closed app/np-http $API 8888
-probe closed default/np-stranger $API 8080
-probe closed default/np-stranger $FE 8080
-probe closed default/np-stranger $PG 5432
-probe closed default/np-stranger $RD 6379
-probe closed default/np-stranger $MN 9000
-probe closed default/np-stranger $CH 9000
-probe closed default/np-stranger $API 8888
+probe $DENY app/np-frontend $PG 5432
+probe $DENY app/np-frontend $RD 6379
+probe $DENY app/np-frontend $MN 9000
+probe $DENY app/np-http $ASSIST 9001
+probe $DENY app/np-api $SMR 9000
+probe $DENY app/np-http $API 8888
+probe $DENY default/np-stranger $API 8080
+probe $DENY default/np-stranger $FE 8080
+probe $DENY default/np-stranger $PG 5432
+probe $DENY default/np-stranger $RD 6379
+probe $DENY default/np-stranger $MN 9000
+probe $DENY default/np-stranger $CH 9000
+probe $DENY default/np-stranger $API 8888
 
 echo "== egress"
 probe open app/np-api 1.1.1.1 443
 # Metadata: a listener on 169.254.169.254:80 on the node. The pod without a
 # policy proves the listener is reachable; the app pod must be blocked.
 probe open default/np-stranger 169.254.169.254 80
-probe closed app/np-api 169.254.169.254 80
-probe closed app/np-edge 169.254.169.254 80
+probe $DENY app/np-api 169.254.169.254 80
+probe $DENY app/np-edge 169.254.169.254 80
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; fi
