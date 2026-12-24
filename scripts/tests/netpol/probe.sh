@@ -43,7 +43,8 @@ mk smr app "$A/name=sourcemapreader,$A/instance=openreplay"
 mk migrate app "$A/name=databases-migrate,$A/instance=openreplay"
 mk pg db "$A/name=postgresql,$A/instance=databases"
 mk stranger default ""
-mk mon observability ""
+# np-mon has the label that the Prometheus Operator sets on Prometheus pods.
+mk mon observability "$A/name=prometheus"
 for p in app/np-api app/np-chalice app/np-frontend app/np-http app/np-edge app/np-smr \
   app/np-migrate db/np-pg default/np-stranger observability/np-mon; do
   kubectl -n "${p%/*}" wait --for=jsonpath='{.status.phase}'=Running "pod/${p#*/}" --timeout=120s >/dev/null
@@ -89,7 +90,6 @@ probe open app/np-migrate $CH 9000
 probe open app/np-migrate $MN 9000
 probe open default/np-stranger $EDGE 80
 probe open observability/np-mon $API 8888
-probe open observability/np-mon $PG 5432
 
 echo "== denied: callers not in the lists"
 probe $DENY app/np-frontend $PG 5432
@@ -105,6 +105,9 @@ probe $DENY default/np-stranger $RD 6379
 probe $DENY default/np-stranger $MN 9000
 probe $DENY default/np-stranger $CH 9000
 probe $DENY default/np-stranger $API 8888
+# Prometheus reaches only the store metrics ports, not the data ports.
+probe $DENY observability/np-mon $PG 5432
+probe $DENY observability/np-mon $CH 9000
 
 echo "== egress"
 probe open app/np-api 1.1.1.1 443
