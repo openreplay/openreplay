@@ -163,7 +163,17 @@ compact JSON and the model presents it.
 | `get_smart_test` | Scenario, steps, expected result + recent runs |
 | `list_smart_test_runs` | Runs across the project or for one test, filterable by status |
 | `get_smart_test_run` | Per-step results, failing step and error, JS errors, failed requests |
-| `run_smart_test` | Start a run now (the only tool that changes anything on the instance) |
+| `run_smart_test` | Start a run now |
+
+### Card tools (opt-in)
+
+Listed only with `OPENREPLAY_ALLOW_WRITES=true` (the `allow_writes` setting). They save what a
+view tool drew, so the team can find it in OpenReplay.
+
+| Tool | Purpose |
+|------|---------|
+| `save_card` | Save the chart of `view_chart`, `view_funnel`, `view_user_journey` or `view_web_vitals` as a card (same arguments, no date range); optionally add it to a dashboard by name or id |
+| `add_card_to_dashboard` | Add a saved card to a dashboard |
 
 Tools prefixed with `_` (`_refresh_replay_urls`, `_fetch_mob_file`, `_fetch_css`, `_widget_data`) are app-only
 (`visibility: ["app"]`): the UI calls them and hosts hide them from the model.
@@ -174,7 +184,10 @@ Tools prefixed with `_` (`_refresh_replay_urls`, `_fetch_mob_file`, `_fetch_css`
   (`/account` → `plan.features`, as in the OpenReplay UI); FOSS and EE don't list them.
 - `OPENREPLAY_TOOLSETS` (or the `toolsets` setting): comma list of `sessions`, `analytics`, `logs`,
   `agents`, `raw`. Unset = all. Login, projects and docs are always there.
-- `OPENREPLAY_READ_ONLY=true` (the `read_only` setting) hides `run_smart_test`.
+- `OPENREPLAY_READ_ONLY=true` (the `read_only` setting) hides every tool that changes something on
+  the instance: `run_smart_test` and the card tools.
+- `OPENREPLAY_ALLOW_WRITES=true` (the `allow_writes` setting) lists the card tools (`save_card`,
+  `add_card_to_dashboard`). Off by default; `OPENREPLAY_READ_ONLY` wins over it.
 - `OPENREPLAY_TOKEN` (the `token` setting): a token for service accounts instead of the browser login.
   It is used only together with `OPENREPLAY_URL`, the instance it belongs to, and never written to
   disk. A browser login replaces it until the token setting changes.
