@@ -28,7 +28,8 @@ OSS=(--set global.domainName=or.example.com)
 ON=(--set networkPolicy.enabled=true)
 
 # Bundle: {pods: [{ns,name,labels,ip,text}], pols: [{ns,name,spec}]}.
-# Pseudo peers: ext (internet client), mon (Prometheus), stranger (pod in
+# Pseudo peers: ext (internet client), mon (Prometheus), mon-other (another
+# pod in the monitoring namespace), stranger (pod in
 # another namespace), imds (cloud metadata), web (internet host).
 BUILD='[ .[] | select(.d != null) ] as $docs
 | { pods: ([ $docs[] | select(.d.kind | IN("Deployment","StatefulSet","DaemonSet","Job","CronJob"))
@@ -38,7 +39,8 @@ BUILD='[ .[] | select(.d != null) ] as $docs
           inits: [ ($t.spec.initContainers // [])[] | {name, text: tojson} ],
           text: ((($t.spec.containers // []) + ($t.spec.initContainers // [])) | tojson) } ]
     + [ {ns: "", name: "ext", labels: null, ip: "203.0.113.7"},
-        {ns: "observability", name: "mon", labels: {app: "prometheus"}, ip: null},
+        {ns: "observability", name: "mon", labels: {"app.kubernetes.io/name": "prometheus"}, ip: null},
+        {ns: "observability", name: "mon-other", labels: {"app.kubernetes.io/name": "grafana"}, ip: null},
         {ns: "default", name: "stranger", labels: {app: "x"}, ip: null},
         {ns: "", name: "imds", labels: null, ip: "169.254.169.254"},
         {ns: "", name: "web", labels: null, ip: "1.1.1.1"} ]),
@@ -222,6 +224,14 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
     sourcemapreader-openreplay:9000 sink-openreplay:8888; do
     deny stranger "${t%:*}" "${t#*:}"
   done
+  # Monitoring: only Prometheus pods, only on the store metrics ports.
+  for t in postgresql:9187 redis-master:9121 databases-clickhouse:9363 minio:9000; do
+    allow mon "${t%:*}" "${t#*:}"
+    deny mon-other "${t%:*}" "${t#*:}"
+  done
+  for t in postgresql:5432 redis-master:6379 databases-clickhouse:9000 databases-clickhouse:8123 kafka:9092; do
+    deny mon "${t%:*}" "${t#*:}"
+  done
   # Inside ns db: replication and backup.
   allow clickhouse-backup databases-clickhouse 7171
   allow kafka kafka 9093
@@ -273,6 +283,14 @@ if render "$B" "${EE[@]}" --set clickhouse.backupCronResources.requests.cpu=10m;
   if [ "$n" = 0 ]; then pass "backup init containers use backupCronResources"
   else fail "$n backup init containers without backupCronResources"; fi
 else fail "EE render with backup resources failed"; fi
+
+# B16: an operator can open the metrics ports to every monitoring pod.
+# Helm merges maps, so the default label must be set to null, not {}.
+B="$TMP/ee-mon-all.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.monitoringPodSelector.app\.kubernetes\.io/name=null'; then
+  allow mon-other postgresql 9187
+  deny mon-other postgresql 5432
+else fail "EE render with all monitoring pods failed"; fi
 
 # B10: OSS (no kafka, vault, connector) renders, and has no dead policies.
 B="$TMP/oss-on.json"

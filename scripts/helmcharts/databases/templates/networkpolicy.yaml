@@ -1,8 +1,8 @@
 {{- /*
 NetworkPolicies for the db namespace (OR-4089).
 Each store allows only the app pods in networkPolicy.clients, every pod of
-this namespace (replication, backups, password jobs) and the monitoring
-namespace. The cluster drops all other ingress. Egress is open except the
+this namespace (replication, backups, password jobs) and the Prometheus pods
+on the metrics ports. The cluster drops all other ingress. Egress is open except the
 cloud metadata endpoint. Vault is not in scope: no policy selects it.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
@@ -77,9 +77,20 @@ spec:
         {{- end }}
     - from:
         - podSelector: {}
+    {{- with (index $np.metricsPorts .key) }}
+    - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ $np.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml ($np.monitoringPodSelector | default dict) | nindent 14 }}
+      ports:
+        {{- range . }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

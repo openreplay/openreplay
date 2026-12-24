@@ -240,6 +240,19 @@ networkPolicy:
   appNamespace: app
   # Namespace of the Prometheus that scrapes the exporters.
   monitoringNamespace: observability
+  # Pods in monitoringNamespace that can scrape. The Prometheus Operator sets
+  # this label on each Prometheus pod. To allow every pod there, set the
+  # label to null ({} does not work: helm merges it with this default).
+  monitoringPodSelector:
+    app.kubernetes.io/name: prometheus
+  # Metrics ports that the monitoring pods can reach on each store.
+  # An empty list gives the monitoring pods no access to that store.
+  metricsPorts:
+    postgresql: [9187]   # postgresql.metrics.enabled
+    redis: [9121]        # redis.metrics.enabled
+    clickhouse: [9363]   # ClickHouse Prometheus endpoint, when configured
+    kafka: []
+    minio: [9000]        # /minio/v2/metrics is on the API port
   # Pods in appNamespace (by app.kubernetes.io/name) that can call each store.
   # Pods in this namespace can always call each store.
   clients:
