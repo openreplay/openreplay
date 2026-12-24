@@ -6,10 +6,12 @@
 (*    check_clickhouse_password (openreplay-cli:711): each short key in    *)
 (*    /var/lib/openreplay/vars.yaml gets a new long value before helm.     *)
 (*    With global.orAppSecrets.existingSecret it returns without a write.  *)
-(*  - secrets-check, an init container of the pre-upgrade hook Job         *)
-(*    databases-migrate (templates/job.yaml, hook weight -5). It reads the *)
-(*    Secret that chalice reads and fails the hook when a JWT key is       *)
-(*    missing or empty, or a set key of the list is short.                 *)
+(*  - secrets-check, its own pre-install and pre-upgrade hook Job          *)
+(*    (templates/secrets-check.yaml, hook weight -6, after or-secrets by   *)
+(*    name, before databases-migrate at -5). It runs on each helm          *)
+(*    upgrade, also with skipMigration and without a version change. It    *)
+(*    reads the Secret that chalice reads and fails the hook when a JWT    *)
+(*    key is missing or empty, or a set key of the list is short.          *)
 (* JwtSecretUpgrade.tla proved "write the disk before helm".               *)
 (*                                                                         *)
 (* RULES                                                                   *)
@@ -61,16 +63,14 @@
 (*    :34), so helm writes it before secrets-check runs and the --atomic   *)
 (*    rollback does not put the old Secret back. With existingSecret it    *)
 (*    has no app keys (:12).                                               *)
-(*  - The Job is rendered only on a version change (job.yaml:21-22). The   *)
-(*    post-upgrade hook writes ConfigMap openreplay-version                *)
-(*    (templates/configmap.yaml:26), so a rerun after a helm success has   *)
-(*    no Job (migrated = TRUE).                                            *)
+(*  - Helm runs hooks of the same weight by name (pkg/action/hooks.go,     *)
+(*    hookByWeight, v3 and v4), so or-secrets runs before secrets-check.   *)
 (*  - chalice v2.0.0: short key = warning only; missing or empty JWT key = *)
 (*    SecretError, crash loop (env_secrets.py). chalice has no             *)
 (*    readinessProbe, so helm --wait can pass before the crash: Wait can   *)
 (*    always succeed in the model (worst case).                            *)
-(*  LIMITS: forceMigration, skipMigration, openreplay -r and a user who    *)
-(*  makes a good Secret bad again are not in the model.                    *)
+(*  LIMITS: openreplay -R/-e (reload also calls check_jwt_secrets) and a   *)
+(*  user who makes a good Secret bad again are not in the model.           *)
 (*                                                                         *)
 (* CONSTANTS                                                               *)
 (*  Mode "perKey"  : design. A key gets a new value if it is short.        *)
@@ -150,7 +150,6 @@ variables
   secret \in IF existing THEN UserSecrets ELSE {disk},
   secret0 = secret,          \* the Secret at the start (never changes)
   tmp = disk,                \* merged vars.yaml in the tmp dir
-  migrated = FALSE,          \* ConfigMap openreplay-version = v2.0.0
   result = "none",           \* last CLI result: "none" | "ok" | "err"
   lastErr = "none",          \* where the last err came from: "cli" | "hook" | "helm"
   stops = 0,
@@ -165,7 +164,7 @@ variables
 
 define
   TypeOK ==
-    /\ existing \in BOOLEAN /\ migrated \in BOOLEAN /\ warned \in BOOLEAN
+    /\ existing \in BOOLEAN /\ warned \in BOOLEAN
     /\ disk \in [AllKeys -> Vals] /\ orig \in [AllKeys -> Vals]
     /\ secret \in [AllKeys -> Vals] /\ secret0 \in [AllKeys -> Vals]
     /\ tmp \in [AllKeys -> Vals]
@@ -299,22 +298,22 @@ Run:
       or
         await stops < MaxStops; stops := stops + 1; goto Run;
       end either;
-    \* pre-upgrade hook weight -5: secrets-check in the Job databases-migrate.
+    \* pre-upgrade hook weight -6, after or-secrets: the Job secrets-check.
+    \* It runs on each helm upgrade, also on a rerun after a success.
     \* A failed hook: helm upgrade fails, --atomic rollback, the old release stays.
     Hook:
       either
-        if Check /\ ~migrated /\ ~CheckPasses(secret) then
+        if Check /\ ~CheckPasses(secret) then
           result := "err"; lastErr := "hook";
           goto Run;
         end if;
       or
         await stops < MaxStops; stops := stops + 1; goto Run;
       end either;
-    \* helm --wait --atomic, then the post-upgrade hook (ConfigMap openreplay-version).
-    \* On an error helm rolls back; the hook Secret stays.
+    \* helm --wait --atomic. On an error helm rolls back; the hook Secret stays.
     Wait:
       either
-        migrated := TRUE;
+        skip;
       or
         await stops < MaxStops; stops := stops + 1;
         result := "err"; lastErr := "helm";
@@ -355,13 +354,13 @@ Fix:
 end process;
 
 end algorithm; *)
-\* BEGIN TRANSLATION (chksum(pcal) = "656498ba" /\ chksum(tla) = "fcfad3ea")
-VARIABLES pc, existing, disk, orig, secret, secret0, tmp, migrated, result, 
-          lastErr, stops, nextId, changes, warned, i, rot, group, rotScim
+\* BEGIN TRANSLATION (chksum(pcal) = "9346c55c" /\ chksum(tla) = "e55eaebf")
+VARIABLES pc, existing, disk, orig, secret, secret0, tmp, result, lastErr, 
+          stops, nextId, changes, warned, i, rot, group, rotScim
 
 (* define statement *)
 TypeOK ==
-  /\ existing \in BOOLEAN /\ migrated \in BOOLEAN /\ warned \in BOOLEAN
+  /\ existing \in BOOLEAN /\ warned \in BOOLEAN
   /\ disk \in [AllKeys -> Vals] /\ orig \in [AllKeys -> Vals]
   /\ secret \in [AllKeys -> Vals] /\ secret0 \in [AllKeys -> Vals]
   /\ tmp \in [AllKeys -> Vals]
@@ -417,8 +416,8 @@ NeverStopBetweenWrites ==
 NeverHookErr == lastErr # "hook"
 
 
-vars == << pc, existing, disk, orig, secret, secret0, tmp, migrated, result, 
-           lastErr, stops, nextId, changes, warned, i, rot, group, rotScim >>
+vars == << pc, existing, disk, orig, secret, secret0, tmp, result, lastErr, 
+           stops, nextId, changes, warned, i, rot, group, rotScim >>
 
 ProcSet == {"cli"} \cup {"user"}
 
@@ -429,7 +428,6 @@ Init == (* Global variables *)
         /\ secret \in IF existing THEN UserSecrets ELSE {disk}
         /\ secret0 = secret
         /\ tmp = disk
-        /\ migrated = FALSE
         /\ result = "none"
         /\ lastErr = "none"
         /\ stops = 0
@@ -452,8 +450,8 @@ Run == /\ pc["cli"] = "Run"
                   /\ pc' = [pc EXCEPT !["cli"] = "Gate"]
              ELSE /\ pc' = [pc EXCEPT !["cli"] = "Done"]
                   /\ UNCHANGED << i, rot, group, rotScim >>
-       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                       result, lastErr, stops, nextId, changes, warned >>
+       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, result, 
+                       lastErr, stops, nextId, changes, warned >>
 
 Gate == /\ pc["cli"] = "Gate"
         /\ \/ /\ IF existing
@@ -472,8 +470,8 @@ Gate == /\ pc["cli"] = "Gate"
               /\ stops' = stops + 1
               /\ pc' = [pc EXCEPT !["cli"] = "Run"]
               /\ UNCHANGED <<result, lastErr, group>>
-        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                        nextId, changes, warned, i, rot, rotScim >>
+        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, nextId, 
+                        changes, warned, i, rot, rotScim >>
 
 Keys == /\ pc["cli"] = "Keys"
         /\ IF i <= Len(KeyList)
@@ -487,8 +485,8 @@ Keys == /\ pc["cli"] = "Keys"
                               /\ i' = i
               ELSE /\ pc' = [pc EXCEPT !["cli"] = "Merge"]
                    /\ UNCHANGED << i, rot >>
-        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                        result, lastErr, stops, nextId, changes, warned, group, 
+        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, result, 
+                        lastErr, stops, nextId, changes, warned, group, 
                         rotScim >>
 
 KWrite == /\ pc["cli"] = "KWrite"
@@ -504,8 +502,8 @@ KWrite == /\ pc["cli"] = "KWrite"
                 /\ stops' = stops + 1
                 /\ pc' = [pc EXCEPT !["cli"] = "Run"]
                 /\ UNCHANGED <<disk, nextId, rotScim>>
-          /\ UNCHANGED << existing, orig, secret, secret0, tmp, migrated, 
-                          result, lastErr, changes, warned, i, rot, group >>
+          /\ UNCHANGED << existing, orig, secret, secret0, tmp, result, 
+                          lastErr, changes, warned, i, rot, group >>
 
 KAfter == /\ pc["cli"] = "KAfter"
           /\ \/ /\ IF IsScim(KeyList[i]) /\ Warn = "after"
@@ -519,9 +517,8 @@ KAfter == /\ pc["cli"] = "KAfter"
                 /\ stops' = stops + 1
                 /\ pc' = [pc EXCEPT !["cli"] = "Run"]
                 /\ UNCHANGED <<warned, i>>
-          /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                          result, lastErr, nextId, changes, rot, group, 
-                          rotScim >>
+          /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, result, 
+                          lastErr, nextId, changes, rot, group, rotScim >>
 
 KWarn == /\ pc["cli"] = "KWarn"
          /\ \/ /\ IF Warn = "before"
@@ -534,9 +531,8 @@ KWarn == /\ pc["cli"] = "KWarn"
                /\ stops' = stops + 1
                /\ pc' = [pc EXCEPT !["cli"] = "Run"]
                /\ UNCHANGED warned
-         /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                         result, lastErr, nextId, changes, i, rot, group, 
-                         rotScim >>
+         /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, result, 
+                         lastErr, nextId, changes, i, rot, group, rotScim >>
 
 Merge == /\ pc["cli"] = "Merge"
          /\ \/ /\ tmp' = disk
@@ -546,9 +542,9 @@ Merge == /\ pc["cli"] = "Merge"
                /\ stops' = stops + 1
                /\ pc' = [pc EXCEPT !["cli"] = "Run"]
                /\ tmp' = tmp
-         /\ UNCHANGED << existing, disk, orig, secret, secret0, migrated, 
-                         result, lastErr, nextId, changes, warned, i, rot, 
-                         group, rotScim >>
+         /\ UNCHANGED << existing, disk, orig, secret, secret0, result, 
+                         lastErr, nextId, changes, warned, i, rot, group, 
+                         rotScim >>
 
 Helm == /\ pc["cli"] = "Helm"
         /\ \/ /\ IF ~existing
@@ -565,11 +561,11 @@ Helm == /\ pc["cli"] = "Helm"
               /\ stops' = stops + 1
               /\ pc' = [pc EXCEPT !["cli"] = "Run"]
               /\ UNCHANGED <<secret, changes>>
-        /\ UNCHANGED << existing, disk, orig, secret0, tmp, migrated, result, 
-                        lastErr, nextId, warned, i, rot, group, rotScim >>
+        /\ UNCHANGED << existing, disk, orig, secret0, tmp, result, lastErr, 
+                        nextId, warned, i, rot, group, rotScim >>
 
 Hook == /\ pc["cli"] = "Hook"
-        /\ \/ /\ IF Check /\ ~migrated /\ ~CheckPasses(secret)
+        /\ \/ /\ IF Check /\ ~CheckPasses(secret)
                     THEN /\ result' = "err"
                          /\ lastErr' = "hook"
                          /\ pc' = [pc EXCEPT !["cli"] = "Run"]
@@ -580,11 +576,11 @@ Hook == /\ pc["cli"] = "Hook"
               /\ stops' = stops + 1
               /\ pc' = [pc EXCEPT !["cli"] = "Run"]
               /\ UNCHANGED <<result, lastErr>>
-        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                        nextId, changes, warned, i, rot, group, rotScim >>
+        /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, nextId, 
+                        changes, warned, i, rot, group, rotScim >>
 
 Wait == /\ pc["cli"] = "Wait"
-        /\ \/ /\ migrated' = TRUE
+        /\ \/ /\ TRUE
               /\ pc' = [pc EXCEPT !["cli"] = "Save"]
               /\ UNCHANGED <<result, lastErr, stops>>
            \/ /\ stops < MaxStops
@@ -592,7 +588,6 @@ Wait == /\ pc["cli"] = "Wait"
               /\ result' = "err"
               /\ lastErr' = "helm"
               /\ pc' = [pc EXCEPT !["cli"] = "Run"]
-              /\ UNCHANGED migrated
         /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, nextId, 
                         changes, warned, i, rot, group, rotScim >>
 
@@ -604,9 +599,8 @@ Save == /\ pc["cli"] = "Save"
               /\ stops' = stops + 1
               /\ pc' = [pc EXCEPT !["cli"] = "Run"]
               /\ disk' = disk
-        /\ UNCHANGED << existing, orig, secret, secret0, tmp, migrated, result, 
-                        lastErr, nextId, changes, warned, i, rot, group, 
-                        rotScim >>
+        /\ UNCHANGED << existing, orig, secret, secret0, tmp, result, lastErr, 
+                        nextId, changes, warned, i, rot, group, rotScim >>
 
 End == /\ pc["cli"] = "End"
        /\ \/ /\ IF Warn = "end" /\ rotScim
@@ -619,9 +613,8 @@ End == /\ pc["cli"] = "End"
              /\ stops' = stops + 1
              /\ pc' = [pc EXCEPT !["cli"] = "Run"]
              /\ UNCHANGED warned
-       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                       result, lastErr, nextId, changes, i, rot, group, 
-                       rotScim >>
+       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, result, 
+                       lastErr, nextId, changes, i, rot, group, rotScim >>
 
 Fin == /\ pc["cli"] = "Fin"
        /\ \/ /\ result' = "ok"
@@ -631,9 +624,8 @@ Fin == /\ pc["cli"] = "Fin"
              /\ stops' = stops + 1
              /\ pc' = [pc EXCEPT !["cli"] = "Run"]
              /\ UNCHANGED result
-       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, migrated, 
-                       lastErr, nextId, changes, warned, i, rot, group, 
-                       rotScim >>
+       /\ UNCHANGED << existing, disk, orig, secret, secret0, tmp, lastErr, 
+                       nextId, changes, warned, i, rot, group, rotScim >>
 
 cli == Run \/ Gate \/ Keys \/ KWrite \/ KAfter \/ KWarn \/ Merge \/ Helm
           \/ Hook \/ Wait \/ Save \/ End \/ Fin
@@ -644,9 +636,8 @@ Fix == /\ pc["user"] = "Fix"
              ELSE /\ TRUE
                   /\ UNCHANGED secret
        /\ pc' = [pc EXCEPT !["user"] = "Done"]
-       /\ UNCHANGED << existing, disk, orig, secret0, tmp, migrated, result, 
-                       lastErr, stops, nextId, changes, warned, i, rot, group, 
-                       rotScim >>
+       /\ UNCHANGED << existing, disk, orig, secret0, tmp, result, lastErr, 
+                       stops, nextId, changes, warned, i, rot, group, rotScim >>
 
 user == Fix
 
