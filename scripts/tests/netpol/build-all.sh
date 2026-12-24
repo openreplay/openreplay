@@ -6,8 +6,10 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 NP_WORK=${NP_WORK:-/tmp/np}   # runs, caches, image tar; outside the repo
 R=public.ecr.aws/p1t3u8a3
-T=v1.28.0
 S=${OR_SRC:-$HOME/or-np2}
+# The chart renders each image tag from its AppVersion.
+T=$(sed -nE 's/^AppVersion: *"?([^" ]+)"?.*/\1/p' $S/scripts/helmcharts/openreplay/Chart.yaml)
+[ -n "$T" ] || { echo "no AppVersion in $S/scripts/helmcharts/openreplay/Chart.yaml"; exit 1; }
 export PUSH_IMAGE=0 DOCKER_REPO=$R
 mkdir -p "$NP_WORK"
 ok() { echo "BUILT $1"; }
