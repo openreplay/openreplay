@@ -153,6 +153,12 @@ networkPolicy:
   enabled: false
   # Namespace of the Prometheus that scrapes the metrics port 8888.
   monitoringNamespace: observability
+  # Only these pods in the monitoring namespace can reach the metrics ports.
+  # The Prometheus Operator puts this label on each Prometheus pod. To allow
+  # every pod there, set the label to null ({} does not work: helm merges it
+  # with this default).
+  monitoringPodSelector:
+    app.kubernetes.io/name: prometheus
   # Pods cannot reach these cloud credential endpoints. Remove an entry if a
   # workload gets its cloud role from it. Set to null to remove all.
   blockedCIDRs:

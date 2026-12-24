@@ -158,10 +158,13 @@ ONE_TYPE='.pols[]
   else "FAIL: policy \(.name) has policyTypes \(.spec.policyTypes | join(","))" end'
 
 # Metrics on :8888 stay reachable for Prometheus and the chalice health check.
+# Other pods in the monitoring namespace (mon-other) cannot reach them.
 METRICS='. as $root | .pods[] | select(.ns == "app" and (.text | test("\"containerPort\":8888")))
-| . as $d | ("mon", "chalice-openreplay") as $s
-| if ($root | ingress_ok(pod($s); $d; 8888)) then "PASS: \($s) -> \($d.name):8888 allowed"
-  else "FAIL: \($s) -> \($d.name):8888 denied" end'
+| . as $d | (("mon", "chalice-openreplay") as $s
+  | if ($root | ingress_ok(pod($s); $d; 8888)) then "PASS: \($s) -> \($d.name):8888 allowed"
+    else "FAIL: \($s) -> \($d.name):8888 denied" end),
+  (if ($root | ingress_ok(pod("mon-other"); $d; 8888)) then "FAIL: mon-other -> \($d.name):8888 allowed"
+    else "PASS: mon-other -> \($d.name):8888 denied" end)'
 
 # Egress: app and db pods reach the internet and other pods, never cloud
 # metadata.
@@ -198,6 +201,7 @@ if render "$B" "${EE[@]}" "${ON[@]}"; then
   allow ext openreplay-ingress-nginx-controller 443
   allow ext openreplay-ingress-nginx-controller 80
   allow mon openreplay-ingress-nginx-controller 9113
+  deny mon-other openreplay-ingress-nginx-controller 9113
   deny ext api-openreplay 8080
   deny ext postgresql 5432
   for t in frontend-openreplay:8080 chalice-openreplay:8000 api-openreplay:8080 \
@@ -286,6 +290,14 @@ if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.monitoringPodSelector.
   allow mon-other postgresql 9187
   deny mon-other postgresql 5432
 else fail "EE render with all monitoring pods failed"; fi
+
+# B20: the same override opens the app metrics ports to every monitoring pod.
+B="$TMP/ee-app-mon-all.json"
+if render "$B" "${EE[@]}" "${ON[@]}" --set 'networkPolicy.monitoringPodSelector.app\.kubernetes\.io/name=null'; then
+  allow mon-other api-openreplay 8888
+  allow mon-other openreplay-ingress-nginx-controller 9113
+  deny mon-other api-openreplay 8080
+else fail "EE render with all monitoring pods (app) failed"; fi
 
 # B17: an operator can remove a credential endpoint from the block list, for
 # example when a workload gets its cloud role from EKS Pod Identity.

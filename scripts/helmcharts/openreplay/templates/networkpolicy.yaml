@@ -50,6 +50,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (.Values.networkPolicy.monitoringPodSelector | default dict) | nindent 14 }}
       ports:
         - port: 8888
           protocol: TCP
@@ -97,6 +100,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (.Values.networkPolicy.monitoringPodSelector | default dict) | nindent 14 }}
       ports:
         - port: 9113
           protocol: TCP
