@@ -28,6 +28,8 @@ VARS="$OR_DIR/vars.yaml"
 # The CLI writes $OR_DIR with sudo. log err exits, as in the CLI.
 # shellcheck disable=SC2034 # used by the eval'd function
 GREEN='' YELLOW='' RED='' BWHITE='' NC=''
+# shellcheck disable=SC2034,SC2016 # used by the eval'd function; literal regex
+APP_NS=$(sed -n 's/^APP_NS="\${APP_NS:-\(.*\)}"$/\1/p' "$CLI") # the CLI default
 sudo() { echo "WRITE $*" >&2; "$@"; }
 log() {
   local level=$1
@@ -153,6 +155,17 @@ setup "$(all_jwt "$S20")
 run_check
 unchanged && [[ "$(cat "$WORK/rc")" == 0 ]] && grep -q '^\[warn\].*my-secret' "$WORK/out" &&
   pass "existingSecret: warn, no write, no stop" || fail "existingSecret: warn, no write, no stop"
+
+# H2: pods read the keys only at start, and helm cannot see a user Secret.
+# So the warning must give the command that restarts the 5 consumers.
+RESTART="rollout restart deploy -l 'app.kubernetes.io/name in (api,assist,chalice,http,spot)'"
+grep -qF "kubectl -n app $RESTART" "$WORK/out" &&
+  pass "existingSecret: warning gives the restart command" ||
+  fail "existingSecret: warning gives the restart command"
+(APP_NS=ops-app check_jwt_secrets) >"$WORK/out" 2>&1
+grep -qF "kubectl -n ops-app $RESTART" "$WORK/out" &&
+  pass "existingSecret: restart command uses APP_NS" ||
+  fail "existingSecret: restart command uses APP_NS"
 
 # I: upgrade() calls it right after check_clickhouse_password.
 grep -A1 'RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password$' "$CLI" |
