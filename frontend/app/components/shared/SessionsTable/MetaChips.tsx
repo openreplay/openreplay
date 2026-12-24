@@ -9,6 +9,7 @@ export interface MetaChipsProps {
   metadata: Record<string, string | null>;
   max?: number;
   onPick?: (key: string, value: string) => void;
+  onMore?: () => void;
   empty?: ReactNode;
 }
 
@@ -16,6 +17,7 @@ export function MetaChips({
   metadata,
   max = 2,
   onPick,
+  onMore,
   empty = null,
 }: MetaChipsProps) {
   const { t } = useTranslation();
@@ -49,7 +51,10 @@ export function MetaChips({
           </span>
         ),
       )}
-      <MoreCount hidden={pairs.slice(max).map(([k, v]) => `${k}: ${v}`)} />
+      <MoreCount
+        hidden={pairs.slice(max).map(([k, v]) => `${k}: ${v}`)}
+        onOpen={onMore}
+      />
     </span>
   );
 }
