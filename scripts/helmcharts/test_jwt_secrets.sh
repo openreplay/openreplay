@@ -167,6 +167,20 @@ grep -qF "kubectl -n ops-app $RESTART" "$WORK/out" &&
   pass "existingSecret: restart command uses APP_NS" ||
   fail "existingSecret: restart command uses APP_NS"
 
+# H3: each chart takes its name label from nameOverride, so the selector
+# must use the override when vars.yaml has one.
+setup "$(all_jwt "$S20")
+  orAppSecrets:
+    existingSecret: my-secret
+api:
+  nameOverride: custom-api
+spot:
+  nameOverride: my-spot"
+run_check
+grep -qF "kubectl -n app rollout restart deploy -l 'app.kubernetes.io/name in (custom-api,assist,chalice,http,my-spot)'" "$WORK/out" &&
+  pass "existingSecret: restart command uses nameOverride" ||
+  fail "existingSecret: restart command uses nameOverride"
+
 # I: upgrade() calls it right after check_clickhouse_password.
 grep -A1 'RELEASE_UPGRADE -eq 1 ]] && check_clickhouse_password$' "$CLI" |
   grep -q 'RELEASE_UPGRADE -eq 1 ]] && check_jwt_secrets$' &&

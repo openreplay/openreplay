@@ -534,12 +534,15 @@ function check_clickhouse_password() {
 # rerun then rotates only the keys that are still short
 # (specs/CheckJwtSecrets.tla).
 function check_jwt_secrets() {
-    local vars="${OR_DIR}/vars.yaml" tmp out key value secret warned=0
+    local vars="${OR_DIR}/vars.yaml" tmp out key value secret names warned=0
     secret=$(yq 'explode(.) | .global.orAppSecrets.existingSecret // ""' "$vars")
     if [[ -n $secret ]]; then
+        # Each chart takes its name label from nameOverride, as Helm's default does.
+        names=$(yq 'explode(.) as $v | ["api","assist","chalice","http","spot"]
+            | map(. as $c | ($v[$c].nameOverride | select(. != null and . != "")) // $c) | join(",")' "$vars")
         log warn "The JWT secrets are in your Secret ${BWHITE}${secret}${YELLOW}. Each JWT and SCIM key in it must have 30 or more characters, else the upgrade stops.
           Pods read the keys only when they start. After you change a key, restart them:
-          ${BWHITE}kubectl -n ${APP_NS} rollout restart deploy -l 'app.kubernetes.io/name in (api,assist,chalice,http,spot)'${YELLOW}"
+          ${BWHITE}kubectl -n ${APP_NS} rollout restart deploy -l 'app.kubernetes.io/name in (${names})'${YELLOW}"
         return
     fi
     for key in assistJWTSecret jwtSecret jwtSpotSecret jwtRefreshSecret jwtSpotRefreshSecret jwtMcpSecret scimAccessSecretKey scimRefreshSecretKey; do
