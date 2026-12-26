@@ -304,7 +304,7 @@ webhooksCleanup:
   # -- Create a helm pre-delete hook to cleanup webhooks.
   enabled: false
   # -- `kubectl` image to run commands for deleting webhooks.
-  image: cgr.dev/chainguard/kubectl:latest-dev@sha256:0af3505ef0702351ba67ccd086e6857b5e2e2a2db0d4f1caf96d94d326b66bb7
+  image: cgr.dev/chainguard/kubectl:latest-dev@sha256:fafefa430e20493eb18e68183695a8fd770824c17000de273219e4a836070129
   # -- Image pull secrets
   imagePullSecrets: []
 
@@ -399,7 +399,7 @@ cleanupJobs:
       repository: chainguard/kubectl
       # -- Image tag
       # Defaults to `latest` if omitted
-      tag: 'latest-dev@sha256:0af3505ef0702351ba67ccd086e6857b5e2e2a2db0d4f1caf96d94d326b66bb7'
+      tag: 'latest-dev@sha256:fafefa430e20493eb18e68183695a8fd770824c17000de273219e4a836070129'
       # -- (string) Image pull policy
       # Defaults to image.pullPolicy if omitted
       pullPolicy: ~
@@ -444,7 +444,7 @@ cleanupJobs:
       repository: chainguard/kubectl
       # -- Image tag
       # Defaults to `latest` if omitted
-      tag: 'latest-dev@sha256:0af3505ef0702351ba67ccd086e6857b5e2e2a2db0d4f1caf96d94d326b66bb7'
+      tag: 'latest-dev@sha256:fafefa430e20493eb18e68183695a8fd770824c17000de273219e4a836070129'
       # -- (string) Image pull policy
       # Defaults to image.pullPolicy if omitted
       pullPolicy: ~
