@@ -18,7 +18,7 @@
 
 # Built in its own stage so it runs alongside the Go module fetch.
 FROM node:24-slim AS frontend
-COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
 COPY player /src/player
 COPY frontend /src/frontend
 RUN cd /src/player && bun install --frozen-lockfile
@@ -43,8 +43,8 @@ COPY --from=node:26-trixie-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:26-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-COPY --from=clickhouse/clickhouse-server:26.11 /usr/bin/clickhouse /usr/bin/clickhouse
-COPY --from=clickhouse/clickhouse-server:26.11 /etc/clickhouse-server /etc/clickhouse-server
+COPY --from=clickhouse/clickhouse-server:26.12 /usr/bin/clickhouse /usr/bin/clickhouse
+COPY --from=clickhouse/clickhouse-server:26.12 /etc/clickhouse-server /etc/clickhouse-server
 # rustfs is a musl build; debian's `musl` package provides its loader.
 COPY --from=rustfs/rustfs:1.0.0-beta.1 /usr/bin/rustfs /usr/bin/rustfs
 
