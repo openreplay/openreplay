@@ -101,7 +101,11 @@ def check_connexion():
     import socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(config("EMAIL_CHECK_TIMEOUT", cast=int, default=5))
-    result = sock.connect_ex((config("EMAIL_HOST"), config("EMAIL_PORT", cast=int)))
+    try:
+        result = sock.connect_ex((config("EMAIL_HOST"), config("EMAIL_PORT", cast=int)))
+    except OSError as e:  # connect_ex raises socket.gaierror if the host name can't be resolved
+        logger.error(e)
+        result = e
     sock.close()
     if not (result == 0):
         error = f"""!! SMTP {config("EMAIL_HOST")}:{config("EMAIL_PORT", cast=int)} is unreachable
@@ -110,4 +114,11 @@ f'please make sure the host&port are correct, and the SMTP protocol is authorize
         sock.close()
         return False, error
 
-    return SMTPClient().test_configuration()
+    try:
+        client = SMTPClient()
+    except Exception as e:  # for example ssl.SSLError or smtplib.SMTPServerDisconnected
+        logger.error(f'!! SMTP connexion error to {config("EMAIL_HOST")}:{config("EMAIL_PORT", cast=int)}')
+        logger.error(e)
+        return False, e
+
+    return client.test_configuration()
