@@ -88,7 +88,12 @@ def has_smtp():
         return VALID_SMTP
 
     if config("EMAIL_HOST") is not None and len(config("EMAIL_HOST")) > 0:
-        VALID_SMTP, SMTP_ERROR = check_connexion()
+        try:
+            VALID_SMTP, SMTP_ERROR = check_connexion()
+        except Exception as e:  # for example a host name that can't be resolved, a bad port or a failed SSL handshake
+            logger.error(f'!! SMTP check failed for {config("EMAIL_HOST")}:{config("EMAIL_PORT", default="")}')
+            logger.error(e)
+            VALID_SMTP, SMTP_ERROR = False, e
         return VALID_SMTP
     elif not SMTP_NOTIFIED:
         SMTP_NOTIFIED = True
@@ -101,11 +106,7 @@ def check_connexion():
     import socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(config("EMAIL_CHECK_TIMEOUT", cast=int, default=5))
-    try:
-        result = sock.connect_ex((config("EMAIL_HOST"), config("EMAIL_PORT", cast=int)))
-    except OSError as e:  # connect_ex raises socket.gaierror if the host name can't be resolved
-        logger.error(e)
-        result = e
+    result = sock.connect_ex((config("EMAIL_HOST"), config("EMAIL_PORT", cast=int)))
     sock.close()
     if not (result == 0):
         error = f"""!! SMTP {config("EMAIL_HOST")}:{config("EMAIL_PORT", cast=int)} is unreachable
@@ -114,11 +115,4 @@ f'please make sure the host&port are correct, and the SMTP protocol is authorize
         sock.close()
         return False, error
 
-    try:
-        client = SMTPClient()
-    except Exception as e:  # for example ssl.SSLError or smtplib.SMTPServerDisconnected
-        logger.error(f'!! SMTP connexion error to {config("EMAIL_HOST")}:{config("EMAIL_PORT", cast=int)}')
-        logger.error(e)
-        return False, e
-
-    return client.test_configuration()
+    return SMTPClient().test_configuration()

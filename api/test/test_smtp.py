@@ -32,10 +32,18 @@ def _raise(error):
 
 
 def test_unresolvable_host_disables_smtp(monkeypatch, smtp):
-    monkeypatch.setattr(socket.socket, "connect_ex",
-                        _raise(socket.gaierror(socket.EAI_NONAME, "Name or service not known")))
+    error = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+    monkeypatch.setattr(socket.socket, "connect_ex", _raise(error))
     assert smtp.has_smtp() is False
-    assert "smtp.example.com:587" in smtp.SMTP_ERROR
+    assert smtp.SMTP_ERROR is error
+
+
+@pytest.mark.parametrize("port", ["99999", "smtp", ""])
+def test_invalid_port_disables_smtp(monkeypatch, smtp, port):
+    monkeypatch.setenv("EMAIL_HOST", "127.0.0.1")  # no name lookup, the port alone is wrong
+    monkeypatch.setenv("EMAIL_PORT", port)
+    assert smtp.has_smtp() is False
+    assert isinstance(smtp.SMTP_ERROR, (OverflowError, ValueError))
 
 
 def test_unreachable_port_disables_smtp(monkeypatch, smtp):
