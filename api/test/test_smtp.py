@@ -2,6 +2,7 @@ import importlib.util
 import smtplib
 import socket
 import ssl
+import threading
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,21 @@ def test_invalid_port_disables_smtp(monkeypatch, smtp, port):
     monkeypatch.setenv("EMAIL_PORT", port)
     assert smtp.has_smtp() is False
     assert isinstance(smtp.SMTP_ERROR, (OverflowError, ValueError))
+
+
+@pytest.mark.parametrize("use_ssl", ["false", "true"])
+def test_silent_server_disables_smtp(monkeypatch, smtp, use_ssl):
+    # EMAIL_USE_SSL=false on port 465: the server waits for the client, so it never sends a greeting
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        hang_up = threading.Timer(10, server.close)  # without a time limit in the check, fail instead of hanging
+        hang_up.start()
+        monkeypatch.setenv("EMAIL_HOST", "127.0.0.1")
+        monkeypatch.setenv("EMAIL_PORT", str(server.getsockname()[1]))
+        monkeypatch.setenv("EMAIL_USE_SSL", use_ssl)
+        monkeypatch.setenv("EMAIL_CHECK_TIMEOUT", "1")
+        assert smtp.has_smtp() is False
+        hang_up.cancel()
+    assert "timed out" in str(smtp.SMTP_ERROR)
 
 
 def test_unreachable_port_disables_smtp(monkeypatch, smtp):
