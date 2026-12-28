@@ -4,7 +4,7 @@ certifi==2026.11.20
 #required dependencies
 urllib3==2.8.1
 requests==2.34.2
-boto3==1.45.3
+boto3==1.45.8
 pyjwt==2.15.1
 psycopg2-binary==2.9.13
 psycopg[pool,binary]==3.3.10
