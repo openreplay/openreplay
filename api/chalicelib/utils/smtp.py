@@ -17,17 +17,19 @@ class EmptySMTP:
 class SMTPClient:
     server = None
 
-    def __init__(self):
+    def __init__(self, timeout=None):
         if config("EMAIL_HOST") is None or len(config("EMAIL_HOST")) == 0:
             return
         elif not config("EMAIL_USE_SSL", cast=bool):
-            self.server = smtplib.SMTP(host=config("EMAIL_HOST"), port=config("EMAIL_PORT", cast=int))
+            self.server = smtplib.SMTP(host=config("EMAIL_HOST"), port=config("EMAIL_PORT", cast=int), timeout=timeout)
         else:
             if len(config("EMAIL_SSL_KEY")) == 0 or len(config("EMAIL_SSL_CERT")) == 0:
-                self.server = smtplib.SMTP_SSL(host=config("EMAIL_HOST"), port=config("EMAIL_PORT", cast=int))
+                self.server = smtplib.SMTP_SSL(host=config("EMAIL_HOST"), port=config("EMAIL_PORT", cast=int),
+                                               timeout=timeout)
             else:
                 self.server = smtplib.SMTP_SSL(host=config("EMAIL_HOST"), port=config("EMAIL_PORT", cast=int),
-                                               keyfile=config("EMAIL_SSL_KEY"), certfile=config("EMAIL_SSL_CERT"))
+                                               keyfile=config("EMAIL_SSL_KEY"), certfile=config("EMAIL_SSL_CERT"),
+                                               timeout=timeout)
 
     def __enter__(self):
         if self.server is None:
@@ -88,7 +90,12 @@ def has_smtp():
         return VALID_SMTP
 
     if config("EMAIL_HOST") is not None and len(config("EMAIL_HOST")) > 0:
-        VALID_SMTP, SMTP_ERROR = check_connexion()
+        try:
+            VALID_SMTP, SMTP_ERROR = check_connexion()
+        except Exception as e:  # for example a host name that can't be resolved, a bad port or a failed SSL handshake
+            logger.error(f'!! SMTP check failed for {config("EMAIL_HOST")}:{config("EMAIL_PORT", default="")}')
+            logger.error(e)
+            VALID_SMTP, SMTP_ERROR = False, e
         return VALID_SMTP
     elif not SMTP_NOTIFIED:
         SMTP_NOTIFIED = True
@@ -110,4 +117,6 @@ f'please make sure the host&port are correct, and the SMTP protocol is authorize
         sock.close()
         return False, error
 
-    return SMTPClient().test_configuration()
+    # The port is open, but the server may never answer: with EMAIL_USE_SSL=false on port 465, both sides wait.
+    # Allow more time than for the port, because some servers delay their greeting on purpose.
+    return SMTPClient(timeout=config("EMAIL_CHECK_TIMEOUT", cast=int, default=30)).test_configuration()
