@@ -21,6 +21,7 @@ type fakeWebhooks struct {
 	saveErr   error
 	deleteErr error
 	deletedID int64
+	saved     bool
 }
 
 func (f *fakeWebhooks) List(context.Context, uint64) ([]*Webhook, error) {
@@ -28,6 +29,7 @@ func (f *fakeWebhooks) List(context.Context, uint64) ([]*Webhook, error) {
 }
 
 func (f *fakeWebhooks) Save(_ context.Context, _ uint64, req *WebhookRequest) (*Webhook, error) {
+	f.saved = true
 	if f.saveErr != nil {
 		return nil, f.saveErr
 	}
@@ -40,8 +42,12 @@ func (f *fakeWebhooks) Delete(_ context.Context, _ uint64, id int64) error {
 }
 
 func newRequest(vars map[string]string, body string) *api.RequestContext {
+	return newRequestAs("admin", vars, body)
+}
+
+func newRequestAs(role string, vars map[string]string, body string) *api.RequestContext {
 	r := httptest.NewRequest(http.MethodPost, "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), "userData", &user.User{Role: "member"}))
+	r = r.WithContext(context.WithValue(r.Context(), "userData", &user.User{Role: role}))
 	r = mux.SetURLVars(r, vars)
 	return &api.RequestContext{Request: r, Body: []byte(body)}
 }
@@ -52,6 +58,36 @@ func TestListWebhooksIsNeverNull(t *testing.T) {
 	body, _ := json.Marshal(resp)
 	if string(body) != "[]" {
 		t.Fatalf("got %s, want []", body)
+	}
+}
+
+func TestWebhookRoles(t *testing.T) {
+	tests := []struct {
+		role     string
+		wantCode int
+	}{
+		{"owner", 0},
+		{"admin", 0},
+		{"member", http.StatusUnauthorized},
+		{"service", http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.role, func(t *testing.T) {
+			svc := &fakeWebhooks{list: make([]*Webhook, 0)}
+			h := &handlersImpl{log: logger.New(), service: svc}
+			allowed := tt.wantCode == 0
+			if _, code, err := h.listWebhooks(newRequestAs(tt.role, nil, "")); code != 0 || err != nil {
+				t.Fatalf("list: got %d (%v), want 0", code, err)
+			}
+			_, code, err := h.saveWebhook(newRequestAs(tt.role, nil, `{"name":"a","endpoint":"https://x.io"}`))
+			if code != tt.wantCode || svc.saved != allowed {
+				t.Fatalf("save: got %d (%v), saved %t", code, err, svc.saved)
+			}
+			_, code, err = h.deleteWebhook(newRequestAs(tt.role, map[string]string{"webhookId": "12"}, ""))
+			if code != tt.wantCode || (svc.deletedID == 12) != allowed {
+				t.Fatalf("delete: got %d (%v), deleted %d", code, err, svc.deletedID)
+			}
+		})
 	}
 }
 

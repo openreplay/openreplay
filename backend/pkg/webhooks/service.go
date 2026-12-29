@@ -105,14 +105,14 @@ func (s *webhooksImpl) Save(ctx context.Context, tenantID uint64, req *WebhookRe
 		return w, nil
 	}
 
-	headerSet := ``
+	header := `CASE WHEN webhooks.endpoint = @endpoint THEN webhooks.auth_header END`
 	if req.action != keepAuthHeader {
-		headerSet = `, auth_header = @authHeader`
+		header = `@authHeader`
 	}
 	args["webhookId"] = *req.ID()
 	w, err := scanWebhook(s.pgconn.QueryRow(`
 		UPDATE public.webhooks
-		SET endpoint = @endpoint, name = @name`+headerSet+`
+		SET endpoint = @endpoint, name = @name, auth_header = `+header+`
 		WHERE webhooks.webhook_id = @webhookId
 		  AND webhooks.deleted_at IS NULL
 		  AND webhooks.type = 'webhook'
