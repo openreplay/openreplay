@@ -2394,6 +2394,8 @@
   "You're viewing the original recording. Processed Spot will be available here shortly.": "You're viewing the original recording. Processed Spot will be available here shortly.",
   "Your processed Spot is ready!": "Your processed Spot is ready!",
   "Loading the recording…": "Загрузка записи…",
+  "The video isn't here yet. It may still be uploading.": "Видео пока недоступно. Возможно, оно ещё загружается.",
+  "The video couldn't be loaded. Its upload may not have finished.": "Не удалось открыть видео. Возможно, его загрузка не завершилась.",
   "Get the extension": "Установить расширение",
   "Play {{title}}": "Воспроизвести {{title}}",
   "Select {{title}}": "Выбрать {{title}}",

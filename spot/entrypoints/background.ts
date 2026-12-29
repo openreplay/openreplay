@@ -4,7 +4,7 @@ import {
   getFinalRequests,
   stopTrackingNetwork,
 } from "~/utils/networkTracking";
-import { mergeRequests } from "~/utils/networkTrackingUtils";
+import { capBodies, mergeRequests } from "~/utils/networkTrackingUtils";
 import type { SpotNetworkRequest } from "~/utils/networkTrackingUtils";
 import { safeApiUrl, webappUrl } from "~/utils/smallUtils";
 import { videoTime, toVideoClock } from "~/utils/timeline";
@@ -330,7 +330,7 @@ export default defineBackground(() => {
     }
     stopNetworkCapture();
     injectNetworkRequests = [];
-    return network;
+    return capBodies(network);
   }
 
   async function setPending(next: PendingSpot | null): Promise<void> {
@@ -446,6 +446,7 @@ export default defineBackground(() => {
   ): Promise<boolean> {
     // the staleness check below reads the in-memory mirror
     await recStateReady;
+    const { recording } = recState;
     const status = await sendMessage("offscr:check-status").catch(() => ({
       status: false,
       time: 0,
@@ -464,7 +465,7 @@ export default defineBackground(() => {
       },
       tabId,
       // the retries can outlive the state they were started for
-      () => recState.recording !== rec.recording,
+      () => stopping || recState.recording !== recording,
     );
   }
 
@@ -497,22 +498,42 @@ export default defineBackground(() => {
   browser.webNavigation.onCompleted.addListener(async (details) => {
     if (details.frameId !== 0) return; // top frame only
     const rec = await recStateStore.getValue();
-    if (rec.recording === "stopped") return;
+    if (rec.recording === "stopped") {
+      // a reload took the save dialog with it: bring it back, unless a save it started goes through
+      await saving;
+      if ((await getPending())?.tabId === details.tabId) {
+        await mountUi({ ...rec, recording: "finished" }, details.tabId);
+      }
+      return;
+    }
+    if (rec.area === "desktop" && details.tabId !== rec.previousTab) {
+      // e.g. a new tab page, which could not take the UI when it was opened
+      if ((await frontTab()) === details.tabId) follow();
+      return;
+    }
     if (
       rec.area === "tab" &&
       (rec.trackedTab == null || details.tabId !== rec.trackedTab)
     ) {
       return;
     }
-    await mountUi(rec, rec.area === "desktop" ? null : rec.activeTabId);
+    await mountUi(rec, uiTab(rec));
   });
+
+  const frontTab = async (): Promise<number | undefined> =>
+    (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;
 
   /** Desktop recording: move the UI to whichever tab the user switches to. */
   let following: Promise<void> = Promise.resolve();
-  async function followTab(tabId: number): Promise<void> {
+  let stopping = false;
+  async function followFront(): Promise<void> {
     const rec = await recStateStore.getValue();
     if (rec.recording === "stopped" || rec.area !== "desktop") return;
-    if (tabId === rec.previousTab) return;
+    // the tab that ended the recording is waiting for its video
+    if (stopping) return;
+    // asked now, not taken from the event: focus and tab events can cross
+    const tabId = await frontTab();
+    if (tabId == null || tabId === rec.previousTab) return;
 
     if (networkCapture === "debugger" && rec.withNetwork) {
       attachDebuggerToTab(tabId).catch(() => {});
@@ -525,15 +546,18 @@ export default defineBackground(() => {
     }
     await setRecState({ previousTab: tabId });
   }
-  browser.tabs.onActivated.addListener(({ tabId }) => {
+  function follow() {
     // one at a time: quick tab switches would otherwise each read a stale
     // previous tab and leave the UI mounted in several of them
-    following = following.then(() => followTab(tabId)).catch(() => {});
-  });
+    following = following.then(followFront).catch(() => {});
+  }
+  browser.tabs.onActivated.addListener(follow);
+  browser.windows.onFocusChanged.addListener(follow);
 
-  /** Tab recording: discard if the recorded tab is closed. */
+  /** Closing the recorded tab discards; closing the one with the UI moves it. */
   browser.tabs.onRemoved.addListener(async (tabId) => {
     const rec = await recStateStore.getValue();
+    if (rec.area === "desktop" && tabId === rec.previousTab) follow();
     if (rec.area !== "tab" || tabId !== rec.trackedTab) return;
     if (rec.recording !== "stopped" || (await getPending())) {
       await discardRecording();
@@ -547,6 +571,17 @@ export default defineBackground(() => {
   });
 
   onMessage("popup:start", async ({ data }) => {
+    const pageId = await resolveTabId();
+    // refused at once where extensions can't run: chrome://, the web store
+    const allowed = await browser.scripting
+      .executeScript({
+        target: { tabId: pageId! },
+        func: () => {},
+        injectImmediately: true,
+      })
+      .catch(() => null);
+    if (!allowed) return false;
+
     lastStartReq = {
       area: data.area,
       mic: data.mic,
@@ -559,10 +594,7 @@ export default defineBackground(() => {
       audioPerm: permToState(data.permissions, data.mic),
     });
 
-    if (data.area === "tab") {
-      const tabId = await resolveTabId();
-      if (tabId != null) await setRecState({ activeTabId: tabId });
-    }
+    if (data.area === "tab") await setRecState({ activeTabId: pageId });
 
     const mounted = await sendToTab(
       "content:mount",
@@ -578,6 +610,7 @@ export default defineBackground(() => {
       await resetRecState();
       notifyPopup("popup:stopped");
     }
+    return mounted;
   });
 
   onMessage("ort:countend", async ({ data, sender }) => {
@@ -749,13 +782,33 @@ export default defineBackground(() => {
     return events.sort((a, b) => a.time - b.time);
   });
 
-  onMessage("ort:stop", async ({ sender }) => {
+  onMessage("ort:stop", ({ sender }) => {
+    stopping = true;
+    return stopRecording(sender?.tab?.id).finally(() => {
+      stopping = false;
+    });
+  });
+  async function stopRecording(tabId?: number) {
     await recStateReady;
+    const kept = await getPending();
+    if (kept) {
+      // the page with the save dialog was reloaded: it only needs the video
+      pending = kept;
+      const video = await sendMessage("offscr:stop-recording").catch(() => ({
+        status: "error" as const,
+      }));
+      if (video.status !== "ok") await discardRecording();
+      return video;
+    }
     if (recState.recording === "stopped") {
       console.error("Spot: stop called on a stopped recording");
       return { status: "stopped" };
     }
-    const rec = recState;
+    // the tab that ended the recording gets the video
+    const rec =
+      recState.area === "desktop" && tabId != null
+        ? await setRecState({ previousTab: tabId })
+        : recState;
     const network = collectNetwork(rec);
     const r = await sendMessage("offscr:stop-recording").catch(() => ({
       status: "error" as const,
@@ -774,12 +827,12 @@ export default defineBackground(() => {
         p.end === null ? { ...p, end: Date.now() } : p,
       ),
       duration: r.duration ?? 0,
-      tabId: uiTab(rec) ?? sender?.tab?.id ?? null,
+      tabId: uiTab(rec) ?? tabId ?? null,
     });
     buffers = makeBuffers();
     await setRecState({ recording: "stopped" });
     return r;
-  });
+  }
 
   // The preview in the save dialog needs the video; the upload does not, it
   // goes out from the offscreen document that recorded it.
@@ -833,7 +886,12 @@ export default defineBackground(() => {
     notifyPopup("popup:mic-status", { status: true });
   });
 
-  onMessage("ort:save-spot", ({ data }) => saveSpot(data.spot));
+  let saving: Promise<unknown> | null = null;
+  onMessage("ort:save-spot", ({ data }) => {
+    const result = saveSpot(data.spot);
+    saving = result.catch(() => {});
+    return result;
+  });
 
   /**
    * Create the Spot and hand the upload to the offscreen document. Nothing is
@@ -849,6 +907,13 @@ export default defineBackground(() => {
     settingsCache = settings;
     if (!(await refreshToken())) {
       return { ok: false, error: "Log in to OpenReplay, then save again" };
+    }
+    // checked first: every retry past this point would create one more Spot
+    const { hasVideo } = await sendMessage("offscr:check-status").catch(() => ({
+      hasVideo: false,
+    }));
+    if (!hasVideo) {
+      return { ok: false, error: "The recorded video is no longer available" };
     }
 
     const crop = meta.crop ?? null;
@@ -924,6 +989,14 @@ export default defineBackground(() => {
     void pushToTab("content:spot-saved", { url: viewUrl }, spot.tabId);
     return { ok: true };
   }
+
+  onMessage("offscr:renew-token", async ({ data }) => {
+    const stored = await jwtTokenStore.getValue();
+    await refreshToken(stored === data.rejected);
+    // the user may have moved to another instance since the upload began
+    const { ingestPoint } = await settingsStore.getValue();
+    return data.url.startsWith(`${safeApiUrl(ingestPoint)}/`) ? jwtToken : "";
+  });
 
   onMessage("offscr:upload-result", ({ data }) => {
     const { ok, error, retrying, ctx } = data;

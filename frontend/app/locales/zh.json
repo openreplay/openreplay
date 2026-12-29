@@ -2280,6 +2280,8 @@
   "You're viewing the original recording. Processed Spot will be available here shortly.": "You're viewing the original recording. Processed Spot will be available here shortly.",
   "Your processed Spot is ready!": "Your processed Spot is ready!",
   "Loading the recording…": "正在加载录制…",
+  "The video isn't here yet. It may still be uploading.": "视频尚未就绪，可能仍在上传。",
+  "The video couldn't be loaded. Its upload may not have finished.": "无法加载视频，上传可能尚未完成。",
   "Get the extension": "获取扩展",
   "Play {{title}}": "播放 {{title}}",
   "Select {{title}}": "选择 {{title}}",

@@ -23,7 +23,8 @@ const Header: Component<HeaderProps> = (props) => {
 
   return (
     <div class="flex items-center gap-1">
-      <div
+      <button
+        type="button"
         class="flex items-center gap-1 cursor-pointer hover:opacity-50"
         onClick={openOrSite}
       >
@@ -31,15 +32,18 @@ const Header: Component<HeaderProps> = (props) => {
         <div class="text-neutral-600">
           <span class="text-lg font-semibold text-black">OpenReplay Spot</span>
         </div>
-      </div>
+      </button>
 
       <div class="ml-auto flex items-center gap-2">
         <div class="text-sm tooltip tooltip-bottom" data-tip="My Spots">
-          <div onClick={openHomePage}>
-            <div class="cursor-pointer p-2 hover:bg-indigo-lightest rounded-full">
-              <HomePageSvg />
-            </div>
-          </div>
+          <button
+            type="button"
+            aria-label="My Spots"
+            class="block cursor-pointer p-2 hover:bg-indigo-lightest rounded-full"
+            onClick={openHomePage}
+          >
+            <HomePageSvg />
+          </button>
         </div>
 
         <div
@@ -50,6 +54,7 @@ const Header: Component<HeaderProps> = (props) => {
             href="https://join.slack.com/t/openreplay/shared_invite/zt-2brqlwcis-k7OtqHkW53EAoTRqPjCmyg"
             target="_blank"
             rel="noopener noreferrer"
+            aria-label="Get help on Slack"
           >
             <div class="cursor-pointer p-2 hover:bg-indigo-lightest rounded-full">
               <SlackSvg />
@@ -57,14 +62,15 @@ const Header: Component<HeaderProps> = (props) => {
           </a>
         </div>
 
-        <div
-          class="text-sm tooltip tooltip-bottom"
-          data-tip="Settings"
-          onClick={props.openSettings}
-        >
-          <div class="cursor-pointer p-2 hover:bg-indigo-lightest rounded-full">
+        <div class="text-sm tooltip tooltip-bottom" data-tip="Settings">
+          <button
+            type="button"
+            aria-label="Settings"
+            class="block cursor-pointer p-2 hover:bg-indigo-lightest rounded-full"
+            onClick={props.openSettings}
+          >
             <SettingsSvg />
-          </div>
+          </button>
         </div>
       </div>
     </div>

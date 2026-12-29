@@ -6,6 +6,7 @@ import { onMessage, sendMessage } from "~/utils/messaging";
 export function useAppState() {
   const [state, setState] = createSignal<AppState>(AppState.LOGIN);
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
+  const [startError, setStartError] = createSignal("");
 
   onMount(() => {
     onMessage("popup:no-login", () => {
@@ -30,11 +31,17 @@ export function useAppState() {
     audioId: string,
     permissions: boolean
   ) => {
+    setStartError("");
     setState(AppState.STARTING);
-    await sendMessage("popup:start", { area, mic, audioId, permissions }).catch(
-      () => {},
-    );
-    window.close();
+    const started = await sendMessage("popup:start", {
+      area,
+      mic,
+      audioId,
+      permissions,
+    }).catch(() => false);
+    if (started) return window.close();
+    setState(AppState.READY);
+    setStartError("Spot can't run on this page. Open a website and try again.");
   };
 
   const stopRecording = (mic: boolean, audioId: string) => {
@@ -47,6 +54,7 @@ export function useAppState() {
   return {
     state,
     isSettingsOpen,
+    startError,
     startRecording,
     stopRecording,
     openSettings,

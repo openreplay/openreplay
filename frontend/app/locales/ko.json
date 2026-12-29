@@ -2280,6 +2280,8 @@
   "You're viewing the original recording. Processed Spot will be available here shortly.": "You're viewing the original recording. Processed Spot will be available here shortly.",
   "Your processed Spot is ready!": "Your processed Spot is ready!",
   "Loading the recording…": "녹화 로딩 중…",
+  "The video isn't here yet. It may still be uploading.": "동영상이 아직 준비되지 않았습니다. 업로드 중일 수 있습니다.",
+  "The video couldn't be loaded. Its upload may not have finished.": "동영상을 불러올 수 없습니다. 업로드가 완료되지 않았을 수 있습니다.",
   "Get the extension": "확장 프로그램 받기",
   "Play {{title}}": "{{title}} 재생",
   "Select {{title}}": "{{title}} 선택",

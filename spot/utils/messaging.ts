@@ -59,7 +59,7 @@ export interface ProtocolMap {
     mic: boolean;
     audioId: string;
     permissions: boolean;
-  }): void;
+  }): boolean;
   "popup:stop"(data: { mic: boolean; audioId: string }): void;
   "popup:check-status"(): void;
   "popup:get-audio-perm"(): void;
@@ -154,7 +154,7 @@ export interface ProtocolMap {
     token: string;
     ctx: UploadContext;
   }): boolean;
-  "offscr:check-status"(): { status: boolean; time: number };
+  "offscr:check-status"(): { status: boolean; time: number; hasVideo: boolean };
   "offscr:stop-discard"(): void;
   "offscr:pause-recording"(): void;
   "offscr:resume-recording"(): void;
@@ -176,6 +176,8 @@ export interface ProtocolMap {
     retrying?: boolean;
     ctx: UploadContext;
   }): void;
+  /** Resolves to the token `url` takes now, "" when not logged in to its instance. */
+  "offscr:renew-token"(data: { rejected: string; url: string }): string;
   /** The capture stopped by itself: sharing was ended or the limit was hit. */
   "offscr:capture-ended"(): void;
 
@@ -183,7 +185,7 @@ export interface ProtocolMap {
   "audio:audio-perm"(): void;
 }
 
-export const { sendMessage, onMessage } =
+export const { sendMessage, onMessage, removeAllListeners } =
   defineExtensionMessaging<ProtocolMap>();
 
 /**

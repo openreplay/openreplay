@@ -162,7 +162,7 @@ input[type="range"] {
   z-index: 999;
 }
 
-input[type="range"]:focus {
+input[type="range"]:focus:not(:focus-visible) {
   outline: none;
 }
 

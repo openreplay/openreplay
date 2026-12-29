@@ -2318,6 +2318,8 @@
   "You're viewing the original recording. Processed Spot will be available here shortly.": "You're viewing the original recording. Processed Spot will be available here shortly.",
   "Your processed Spot is ready!": "Your processed Spot is ready!",
   "Loading the recording…": "Loading the recording…",
+  "The video isn't here yet. It may still be uploading.": "The video isn't here yet. It may still be uploading.",
+  "The video couldn't be loaded. Its upload may not have finished.": "The video couldn't be loaded. Its upload may not have finished.",
   "Get the extension": "Get the extension",
   "Play {{title}}": "Play {{title}}",
   "Select {{title}}": "Select {{title}}",

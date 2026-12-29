@@ -96,7 +96,7 @@ func (s *spotsImpl) Add(user *user.User, name, comment string, duration int, cro
 		return nil, fmt.Errorf("duration should be greater than 0")
 	}
 	if len(name) > MaxNameLength {
-		name = name[:MaxNameLength]
+		name = strings.ToValidUTF8(name[:MaxNameLength], "")
 	}
 
 	createdAt := time.Now()
@@ -310,7 +310,7 @@ func (s *spotsImpl) UpdateName(user *user.User, spotID uint64, newName string) (
 		return nil, fmt.Errorf("new name is required")
 	}
 	if len(newName) > MaxNameLength {
-		newName = newName[:MaxNameLength]
+		newName = strings.ToValidUTF8(newName[:MaxNameLength], "")
 	}
 	return s.updateName(spotID, newName, user)
 }
