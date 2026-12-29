@@ -11,21 +11,21 @@ import (
 )
 
 type WebVitalsMetric struct {
-	Min       float64 `json:"Min"`
-	MinStatus string  `json:"MinStatus"`
-	Avg       float64 `json:"Avg"`
-	AvgStatus string  `json:"AvgStatus"`
-	Max       float64 `json:"Max"`
-	MaxStatus string  `json:"MaxStatus"`
-	P50       float64 `json:"P50"`
-	P50Status string  `json:"P50Status"`
-	P75       float64 `json:"P75"`
-	P75Status string  `json:"P75Status"`
-	P90       float64 `json:"P90"`
-	P90Status string  `json:"P90Status"`
-	Good      []int   `json:"good"`
-	Medium    []int   `json:"medium"`
-	Bad       []int   `json:"bad"`
+	Min       float64   `json:"Min"`
+	MinStatus string    `json:"MinStatus"`
+	Avg       float64   `json:"Avg"`
+	AvgStatus string    `json:"AvgStatus"`
+	Max       float64   `json:"Max"`
+	MaxStatus string    `json:"MaxStatus"`
+	P50       float64   `json:"P50"`
+	P50Status string    `json:"P50Status"`
+	P75       float64   `json:"P75"`
+	P75Status string    `json:"P75Status"`
+	P90       float64   `json:"P90"`
+	P90Status string    `json:"P90Status"`
+	Good      []float64 `json:"good"`
+	Medium    []float64 `json:"medium"`
+	Bad       []float64 `json:"bad"`
 }
 
 type WebVitalsResponse struct {
@@ -37,13 +37,16 @@ type WebVitalsResponse struct {
 	Cls                      WebVitalsMetric `json:"cls"`
 }
 
-var webVitalsRanges = map[string]struct{ good, medium, bad []int }{
-	"dom_building_time":           {good: []int{0, 300}, medium: []int{301, 600}, bad: []int{601}},
-	"ttfb":                        {good: []int{0, 200}, medium: []int{201, 600}, bad: []int{601}},
-	"speed_index":                 {good: []int{0, 3400}, medium: []int{3401, 5800}, bad: []int{5801}},
-	"first_contentful_paint_time": {good: []int{0, 1800}, medium: []int{1801, 3000}, bad: []int{3001}},
-	"largest_contentful_paint":    {good: []int{0, 2500}, medium: []int{2501, 4000}, bad: []int{4001}},
-	"cumulative_layout_shift":     {good: []int{0, 10}, medium: []int{11, 25}, bad: []int{26}},
+// webVitalsRanges are also sent to the UI, which filters sessions with them.
+// The values are decimals: a rating goes up to its upper edge, included, and
+// the next one starts right above it (see statusFor). CLS is a score, not ms.
+var webVitalsRanges = map[string]struct{ good, medium, bad []float64 }{
+	"dom_building_time":           {good: []float64{0, 300}, medium: []float64{301, 600}, bad: []float64{601}},
+	"ttfb":                        {good: []float64{0, 200}, medium: []float64{201, 600}, bad: []float64{601}},
+	"speed_index":                 {good: []float64{0, 3400}, medium: []float64{3401, 5800}, bad: []float64{5801}},
+	"first_contentful_paint_time": {good: []float64{0, 1800}, medium: []float64{1801, 3000}, bad: []float64{3001}},
+	"largest_contentful_paint":    {good: []float64{0, 2500}, medium: []float64{2501, 4000}, bad: []float64{4001}},
+	"cumulative_layout_shift":     {good: []float64{0, 0.1}, medium: []float64{0.1, 0.25}, bad: []float64{0.25}},
 }
 
 type scannedValues struct {
@@ -145,7 +148,7 @@ func safeFloat64(val interface{}) float64 {
 	return 0
 }
 
-func buildDefaultMetric(r struct{ good, medium, bad []int }) WebVitalsMetric {
+func buildDefaultMetric(r struct{ good, medium, bad []float64 }) WebVitalsMetric {
 	return WebVitalsMetric{
 		Min:       0,
 		MinStatus: "good",
@@ -165,24 +168,24 @@ func buildDefaultMetric(r struct{ good, medium, bad []int }) WebVitalsMetric {
 	}
 }
 
-func buildMetricFromValues(min, max, avg, p50, p75, p90 interface{}, r struct{ good, medium, bad []int }) WebVitalsMetric {
+func buildMetricFromValues(min, max, avg, p50, p75, p90 interface{}, r struct{ good, medium, bad []float64 }) WebVitalsMetric {
 	return buildMetric(
 		safeFloat64(min), safeFloat64(avg), safeFloat64(max),
 		safeFloat64(p50), safeFloat64(p75), safeFloat64(p90), r)
 }
 
-func statusFor(v float64, r struct{ good, medium, bad []int }) string {
+func statusFor(v float64, r struct{ good, medium, bad []float64 }) string {
 	switch {
-	case v >= float64(r.good[0]) && v <= float64(r.good[1]):
+	case v >= r.good[0] && v <= r.good[1]:
 		return "good"
-	case v >= float64(r.medium[0]) && v <= float64(r.medium[1]):
+	case v > r.good[1] && v <= r.medium[1]:
 		return "medium"
 	default:
 		return "bad"
 	}
 }
 
-func buildMetric(min, avg, max, p50, p75, p90 float64, r struct{ good, medium, bad []int }) WebVitalsMetric {
+func buildMetric(min, avg, max, p50, p75, p90 float64, r struct{ good, medium, bad []float64 }) WebVitalsMetric {
 	return WebVitalsMetric{
 		Min:       min,
 		MinStatus: statusFor(min, r),
