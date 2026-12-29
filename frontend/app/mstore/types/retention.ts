@@ -44,9 +44,13 @@ export class RetentionCohort {
   /** `back[d]` users back on day `d` itself, `back[0]` is everyone; `null` is
       a day that has not happened, a missing index is past the window */
   back: (number | null)[] = [];
+  /** the line: `eligible[d]` users whose day `d` has come, what `back[d]` is a
+      share of; a missing index is all the users */
+  eligible: (number | null)[] = [];
 
   /** `{ usersCount, uuidUsersCount, days, uuidDays }`, `days[i]` back on day
-      i + 1, followed for `follow` days from `date` */
+      i + 1, followed for `follow` days from `date`; the line has `eligible` and
+      `uuidEligible` too */
   fromJSON(json: any, date: number, follow: number) {
     const today = startOfDay(Date.now());
     const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -55,11 +59,15 @@ export class RetentionCohort {
     this.date = date;
     this.users = both(json.usersCount, json.uuidUsersCount) ?? 0;
     this.back = [this.users];
+    this.eligible = [this.users];
+    const eligible = list(json.eligible);
+    const uuidEligible = list(json.uuidEligible);
     // past what the API followed ends the row; `null` is a day not over yet
     const end = Math.min(follow, Math.max(days.length, uuidDays.length));
     for (let k = 1; k <= end; k++) {
       const n = both(days[k - 1], uuidDays[k - 1]);
       this.back.push(n == null || addDays(date, k) > today ? null : n);
+      this.eligible.push(both(eligible[k - 1], uuidEligible[k - 1]));
     }
     return this;
   }
@@ -68,7 +76,8 @@ export class RetentionCohort {
   share(day: number): number | null | undefined {
     const n = this.back[day];
     if (n === undefined || n === null) return n;
-    return this.users ? (n / this.users) * 100 : 0;
+    const of = this.eligible[day] ?? this.users;
+    return of ? (n / of) * 100 : 0;
   }
 }
 
