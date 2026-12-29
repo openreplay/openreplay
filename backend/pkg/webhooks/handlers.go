@@ -10,8 +10,9 @@ import (
 )
 
 var (
-	errInternal    = errors.New("internal server error")
-	errInvalidBody = errors.New("invalid request body")
+	errInternal     = errors.New("internal server error")
+	errInvalidBody  = errors.New("invalid request body")
+	errRoleRequired = errors.New("You need a different role to access this resource")
 )
 
 type handlersImpl struct {
@@ -48,6 +49,13 @@ func (h *handlersImpl) fail(r *api.RequestContext, action string, err error) (an
 	return nil, http.StatusInternalServerError, errInternal
 }
 
+func requireAdmin(r *api.RequestContext) error {
+	if !api.GetUser(r.Request).IsAdmin() {
+		return errRoleRequired
+	}
+	return nil
+}
+
 func (h *handlersImpl) listWebhooks(r *api.RequestContext) (any, int, error) {
 	list, err := h.service.List(r.Request.Context(), api.GetUser(r.Request).TenantID)
 	if err != nil {
@@ -57,6 +65,9 @@ func (h *handlersImpl) listWebhooks(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) saveWebhook(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	req := &WebhookRequest{}
 	if err := json.Unmarshal(r.Body, req); err != nil {
 		return nil, http.StatusBadRequest, errInvalidBody
@@ -72,6 +83,9 @@ func (h *handlersImpl) saveWebhook(r *api.RequestContext) (any, int, error) {
 }
 
 func (h *handlersImpl) deleteWebhook(r *api.RequestContext) (any, int, error) {
+	if err := requireAdmin(r); err != nil {
+		return nil, http.StatusUnauthorized, err
+	}
 	webhookID, err := api.GetPathParam(r.Request, "webhookId", api.ParseInt)
 	if err != nil || webhookID <= 0 {
 		return nil, http.StatusBadRequest, errors.New("invalid webhook id")
