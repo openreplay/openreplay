@@ -32,10 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Replayer UI smoke tests
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Use Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.nvmrc
 
@@ -44,7 +44,7 @@ jobs:
           bun-version: 1.4.5
 
       - name: Cache frontend bun cache and modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.bun/install/cache
@@ -54,7 +54,7 @@ jobs:
             ${{ runner.os }}-frontend-bun-
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/bun.lock') }}
@@ -100,7 +100,7 @@ jobs:
 
       - name: Upload Debug
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: 'playwright-report'
           path: frontend/test-results

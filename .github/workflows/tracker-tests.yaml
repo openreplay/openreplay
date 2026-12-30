@@ -29,7 +29,7 @@ jobs:
       pull-requests: write
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         # Full history for the merge-base with the base branch; blobs are fetched lazily.
         with:
           fetch-depth: 0
@@ -40,7 +40,7 @@ jobs:
           bun-version: 1.4.5
 
       - name: Cache bun install cache and modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.bun/install/cache
