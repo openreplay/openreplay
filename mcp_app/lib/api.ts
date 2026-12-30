@@ -63,7 +63,11 @@ const API_TIMEOUT_MS = 45_000;
 export type TokenCheck = {token: string; appUrl: string};
 
 // `check` is for trying a candidate token; everything else uses the stored one.
-export async function makeApiRequest(endpoint: string, options: RequestInit = {}, check?: TokenCheck) {
+// `emptyOk`: the endpoint answers 200 with no body at all (the Go API's
+// ResponseOK, e.g. adding a card to a dashboard); that reads as {} instead of
+// as a missing endpoint. Only for calls that expect it: the index.html
+// fallback has a body, but an empty answer elsewhere still means something is wrong.
+export async function makeApiRequest(endpoint: string, {emptyOk, ...options}: RequestInit & {emptyOk?: boolean} = {}, check?: TokenCheck) {
     if (!check) {
         if (!state.jwt) throw new NotAuthenticatedError();
     }
@@ -97,6 +101,7 @@ export async function makeApiRequest(endpoint: string, options: RequestInit = {}
     // Self-hosted instances answer unknown API paths with the frontend's
     // index.html and a 200, so the status alone doesn't prove we hit the API.
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (emptyOk && !contentType && (await response.clone().text()) === "") return {};
     if (!contentType.includes("json")) {
         // A redirect to HTML is an auth proxy (SSO, Cloudflare Access) sending
         // us to its login page, not a missing endpoint. Our JWT can't get past
@@ -630,98 +635,55 @@ export async function listProjects(check?: TokenCheck) {
     }));
 }
 
-// Fetch sessions timeseries chart data
-export async function fetchSessionsTimeseries(
-    siteId: string,
-    startTimestamp: number,
-    endTimestamp: number,
-    density: number = 24,
-    filters: any[] = [],
-) {
-    console.error(`[SERVER] Fetching sessions timeseries for site ${siteId} (${startTimestamp} - ${endTimestamp}, density: ${density})...`);
+// --- Cards ---
+//
+// A card is what the frontend's Widget.toJson sends: /cards/try charts it over
+// a date range (the view tools) and /cards stores it (save_card). Both start
+// from the same builder, so a saved card is the chart the user was shown.
 
+export type Card = Record<string, any>;
 
-    const payload = {
-        startTimestamp,
-        endTimestamp,
-        density,
+// One series over the filters, as the frontend's FilterSeries sends it.
+function cardSeries(filters: any[], name = "Series 1") {
+    return {
+        name,
+        filter: {
+            filters,
+            excludes: [],
+            eventsOrder: "then",
+            startTimestamp: 0,
+            endTimestamp: 0,
+            page: 1,
+            limit: 10,
+        },
+    };
+}
+
+export function timeseriesCard(filters: any[] = []): Card {
+    return {
         metricOf: "sessionCount",
         metricValue: [],
         metricType: "timeseries",
         metricFormat: "sessionCount",
         viewType: "lineChart",
         name: "Sessions Over Time",
-        series: [
-            {
-                seriesId: null,
-                name: "Sessions",
-                filter: {
-                    filters: filters,
-                    excludes: [],
-                    eventsOrder: "then",
-                    startTimestamp: 0,
-                    endTimestamp: 0,
-                    page: 1,
-                    limit: 10,
-                },
-            },
-        ],
-        page: 1,
-        limit: 20,
-        sortOrder: "desc",
+        series: [{seriesId: null, ...cardSeries(filters, "Sessions")}],
     };
-
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/try`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
-
-    console.error(`[SERVER] Got ${data?.length || 0} timeseries data points`);
-    return data;
 }
 
-// Fetch path analysis (user journey / sankey) data
-export async function fetchPathAnalysis(
-    siteId: string,
-    startTimestamp: number,
-    endTimestamp: number,
-    startPoint?: string,
-    filters: any[] = [],
-) {
-    console.error(`[SERVER] Fetching path analysis for site ${siteId} (start point: ${startPoint || "auto"})...`);
-
-
-    const payload = {
-        startTimestamp,
-        endTimestamp,
-        density: 5,
+export function pathAnalysisCard(startPoint?: string, filters: any[] = []): Card {
+    return {
         metricOf: "sessionCount",
         metricValue: ["location"],
         metricType: "pathAnalysis",
         metricFormat: "sessionCount",
         viewType: "lineChart",
         name: "User Journey",
-        series: [
-            {
-                name: "Series 1",
-                filter: {
-                    filters: filters,
-                    excludes: [],
-                    eventsOrder: "then",
-                    startTimestamp: 0,
-                    endTimestamp: 0,
-                    page: 1,
-                    limit: 10,
-                },
-            },
-        ],
-        page: 1,
+        series: [cardSeries(filters)],
         rows: 5,
         stepsBefore: 0,
         stepsAfter: 5,
         columns: 4,
-        limit: 20,
-        sortOrder: "desc",
         hideExcess: true,
         startType: "start",
         // The frontend puts the start path in LOCATION's urlPath property.
@@ -739,26 +701,9 @@ export async function fetchPathAnalysis(
         ],
         excludes: [],
     };
-
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/try`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
-
-    console.error(`[SERVER] Got path analysis: ${data?.nodes?.length || 0} nodes, ${data?.links?.length || 0} links`);
-    return data;
 }
 
-// Fetch Web Vitals data
-export async function fetchWebVitals(
-    siteId: string,
-    startTimestamp: number,
-    endTimestamp: number,
-    filters: any[] = [],
-) {
-    console.error(`[SERVER] Fetching web vitals for site ${siteId}...`);
-
-
+export function webVitalsCard(filters: any[] = []): Card {
     // The endpoint needs exactly one event in the series (the frontend caps it
     // at one). Without a page filter from the caller, use the frontend's
     // default: LOCATION with urlPath "is any".
@@ -774,41 +719,132 @@ export async function fetchWebVitals(
         autoCaptured: true,
         isSegment: false,
     };
-
-    const payload = {
-        startTimestamp,
-        endTimestamp,
-        density: 24,
+    return {
         metricOf: "webVitalUrl",
         metricValue: [],
         metricType: "webVital",
         metricFormat: "sessionCount",
         viewType: "chart",
         name: "Web Vitals",
-        series: [
-            {
-                name: "Series 1",
-                filter: {
-                    filters: hasEvent ? filters : [locationFilter, ...filters],
-                    excludes: [],
-                    eventsOrder: "then",
-                    startTimestamp: 0,
-                    endTimestamp: 0,
-                    page: 1,
-                    limit: 10,
-                },
-            },
-        ],
-        page: 1,
-        limit: 20,
-        sortOrder: "desc",
+        series: [cardSeries(hasEvent ? filters : [locationFilter, ...filters])],
     };
+}
 
+// A table card's series keeps the Filter default, "then", as in the frontend
+// (metricStore.changeType leaves it alone), so the same filters match the
+// same sessions as in session search and the trend chart.
+export function tableCard(metricOf: string, filters: any[] = []): Card {
+    return {
+        metricOf,
+        metricValue: [],
+        metricType: "table",
+        metricFormat: "sessionCount",
+        viewType: "table",
+        name: `Top ${metricOf}`,
+        // Only the errors table reads it: most sessions first, for "top errors".
+        ...(metricOf === "jsException" ? {sortBy: "sessions"} : {}),
+        series: [cardSeries(filters)],
+        rows: 5,
+    };
+}
+
+export function funnelCard(stepFilters: any[], filters: any[] = []): Card {
+    return {
+        metricOf: "sessionCount",
+        metricValue: [],
+        metricType: "funnel",
+        metricFormat: "sessionCount",
+        viewType: "chart",
+        name: "Funnel Analysis",
+        series: [cardSeries([...stepFilters, ...filters])],
+    };
+}
+
+// Chart a card over a date range, as the card editor's preview does.
+async function chartCard(siteId: string, card: Card, query: {startTimestamp: number; endTimestamp: number; density: number; limit?: number}) {
     const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/try`, {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({...card, page: 1, limit: 20, sortOrder: "desc", ...query}),
     });
+    return data;
+}
 
+// Store a card. /cards/try reads a journey's settings at the top level, while
+// /cards keeps them in card_info (backend/pkg/analytics/cards CardInfo).
+export async function createCard(siteId: string, card: Card, name: string) {
+    const {rows, stepsBefore, stepsAfter, startPoint, excludes} = card;
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards`, {
+        method: "POST",
+        body: JSON.stringify({...card, name, card_info: {rows, stepsBefore, stepsAfter, startPoint, excludes}}),
+    });
+    console.error(`[SERVER] Saved card ${data?.metricId} (${card.metricType})`);
+    return data;
+}
+
+export async function fetchCard(siteId: string, metricId: number) {
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/${metricId}`);
+    return data;
+}
+
+export async function fetchDashboards(siteId: string): Promise<{dashboardId: number; name: string}[]> {
+    const {data} = await makeApiRequest(`/v2/api/${siteId}/dashboards`);
+    return Array.isArray(data) ? data : (data?.dashboards ?? []);
+}
+
+// The size the frontend gives a new widget (Widget.toJson config): funnels,
+// journeys and the errors table take the full width, journeys two rows.
+export function widgetConfig(card: {metricType: string; metricOf?: string}) {
+    const wide = card.metricType === "funnel" || card.metricType === "pathAnalysis" || card.metricOf === "jsException";
+    return {col: wide ? 4 : 2, row: card.metricType === "pathAnalysis" ? 2 : 1};
+}
+
+// Adding a card that is already on the dashboard changes nothing (AddCards skips it).
+export async function addCardToDashboard(siteId: string, dashboardId: number, card: {metricId: number; metricType: string; metricOf?: string}) {
+    await makeApiRequest(`/v2/api/${siteId}/dashboards/${dashboardId}/cards`, {
+        method: "POST",
+        body: JSON.stringify({metric_ids: [card.metricId], config: widgetConfig(card)}),
+        emptyOk: true,
+    });
+    console.error(`[SERVER] Added card ${card.metricId} to dashboard ${dashboardId}`);
+}
+
+// Fetch sessions timeseries chart data
+export async function fetchSessionsTimeseries(
+    siteId: string,
+    startTimestamp: number,
+    endTimestamp: number,
+    density: number = 24,
+    filters: any[] = [],
+) {
+    console.error(`[SERVER] Fetching sessions timeseries for site ${siteId} (${startTimestamp} - ${endTimestamp}, density: ${density})...`);
+    const data = await chartCard(siteId, timeseriesCard(filters), {startTimestamp, endTimestamp, density});
+    console.error(`[SERVER] Got ${data?.length || 0} timeseries data points`);
+    return data;
+}
+
+// Fetch path analysis (user journey / sankey) data
+export async function fetchPathAnalysis(
+    siteId: string,
+    startTimestamp: number,
+    endTimestamp: number,
+    startPoint?: string,
+    filters: any[] = [],
+) {
+    console.error(`[SERVER] Fetching path analysis for site ${siteId} (start point: ${startPoint || "auto"})...`);
+    const data = await chartCard(siteId, pathAnalysisCard(startPoint, filters), {startTimestamp, endTimestamp, density: 5});
+    console.error(`[SERVER] Got path analysis: ${data?.nodes?.length || 0} nodes, ${data?.links?.length || 0} links`);
+    return data;
+}
+
+// Fetch Web Vitals data
+export async function fetchWebVitals(
+    siteId: string,
+    startTimestamp: number,
+    endTimestamp: number,
+    filters: any[] = [],
+) {
+    console.error(`[SERVER] Fetching web vitals for site ${siteId}...`);
+    const data = await chartCard(siteId, webVitalsCard(filters), {startTimestamp, endTimestamp, density: 24});
     console.error(`[SERVER] Got web vitals data: ${Object.keys(data || {}).join(", ")}`);
     return data;
 }
@@ -823,48 +859,7 @@ export async function fetchTableData(
     filters: any[] = [],
 ) {
     console.error(`[SERVER] Fetching table data for site ${siteId}, metricOf=${metricOf}...`);
-
-
-    // A table card's series keeps the Filter default, "then", as in the frontend
-    // (metricStore.changeType leaves it alone), so the same filters match the
-    // same sessions as in session search and the trend chart.
-    const payload = {
-        startTimestamp,
-        endTimestamp,
-        density: 24,
-        metricOf,
-        metricValue: [],
-        metricType: "table",
-        metricFormat: "sessionCount",
-        viewType: "table",
-        name: `Top ${metricOf}`,
-        // Only the errors table reads it: most sessions first, for "top errors".
-        ...(metricOf === "jsException" ? {sortBy: "sessions"} : {}),
-        series: [
-            {
-                name: "Series 1",
-                filter: {
-                    filters: filters,
-                    excludes: [],
-                    eventsOrder: "then",
-                    startTimestamp: 0,
-                    endTimestamp: 0,
-                    page: 1,
-                    limit: 10,
-                },
-            },
-        ],
-        page: 1,
-        rows: 5,
-        limit,
-        sortOrder: "desc",
-    };
-
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/try`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
-
+    const data = await chartCard(siteId, tableCard(metricOf, filters), {startTimestamp, endTimestamp, density: 24, limit});
     const table = normalizeTableData(data, metricOf);
     console.error(`[SERVER] Got table data: ${table.values.length} values, total=${table.total}`);
     return table;
@@ -995,42 +990,7 @@ export async function fetchFunnel(
     filters: any[] = [],
 ) {
     console.error(`[SERVER] Fetching funnel for site ${siteId}, ${stepFilters.length} step(s)...`);
-
-
-    const payload = {
-        startTimestamp,
-        endTimestamp,
-        density: 24,
-        metricOf: "sessionCount",
-        metricValue: [],
-        metricType: "funnel",
-        metricFormat: "sessionCount",
-        viewType: "chart",
-        name: "Funnel Analysis",
-        series: [
-            {
-                name: "Series 1",
-                filter: {
-                    filters: [...stepFilters, ...filters],
-                    excludes: [],
-                    eventsOrder: "then",
-                    startTimestamp: 0,
-                    endTimestamp: 0,
-                    page: 1,
-                    limit: 10,
-                },
-            },
-        ],
-        page: 1,
-        limit: 20,
-        sortOrder: "desc",
-    };
-
-    const {data} = await makeApiRequest(`/v2/api/${siteId}/cards/try`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
-
+    const data = await chartCard(siteId, funnelCard(stepFilters, filters), {startTimestamp, endTimestamp, density: 24});
     console.error(`[SERVER] Got funnel data: ${data?.stages?.length || 0} stages`);
     return data;
 }

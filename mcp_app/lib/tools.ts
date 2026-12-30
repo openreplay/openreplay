@@ -5,7 +5,7 @@ import dns from "node:dns/promises";
 import https from "node:https";
 import type { IncomingMessage } from "node:http";
 import { state, signOut, setAppUrl, generateAuthCode, assertHttpsUrl, allowMobUrls, isMobUrlAllowed, addPendingAuthCode, dropPendingAuthCode } from "./state.js";
-import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, inScope, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, storeLogin, loginStillWanted } from "./api.js";
+import { makeApiRequest, fetchRecentSessions, fetchProjects, fetchSessionReplay, fetchSessionEvents, fetchSessionsTimeseries, fetchPathAnalysis, fetchWebVitals, fetchTableData, fetchFunnel, resolveFilters, inScope, resolveFunnelSteps, parseDateRange, describeRange, resolveSiteId, projectName, DAY_MS, getOrFetchFilters, fetchEvents, fetchUsers, fetchUser, fetchUserActivity, pollForAuth, storeLogin, loginStillWanted, createCard, fetchCard, fetchDashboards, addCardToDashboard, timeseriesCard, tableCard, funnelCard, pathAnalysisCard, webVitalsCard, type Card, type FunnelStepInput } from "./api.js";
 import { errorResult, describeError, UsageError } from "./errors.js";
 import { APP_VERSION } from "./version.js";
 import { buildTimeline, timelineLine, formatOffset, parseOffset } from "./sessionDigest.js";
@@ -39,6 +39,9 @@ import {
   ListSmartTestRunsSchema,
   GetSmartTestRunSchema,
   RunSmartTestSchema,
+  SaveCardSchema,
+  AddCardToDashboardSchema,
+  type SAVABLE_VIEWS,
 } from "./schemas.js";
 import { scoped, applyScope, refreshPlanFeatures, isListed, offered } from "./toolsets.js";
 import { buildLogsFilter, searchLogs, fetchLogsHistogram, fetchLogsFacets, fetchLogValues, summarizeHistogram, summarizeFacets, logsPageUrl, widgetLines, detailLines, digestLogs, fetchLogLines, lineUrl, MAX_LINE_IDS, packCursor, unpackCursor, topValues, TOP_VALUE_CHARS, LOG_TEXT_NOTE } from "./logs.js";
@@ -429,6 +432,30 @@ function eventFilterNames(resolved: any[]): string[] {
   return resolved.filter((f) => f.isEvent).map((f) => (f.isSegment ? `segment ${f.name}` : f.name));
 }
 
+// Every event in a funnel's series is a step, so an event filter would add one.
+function assertFunnelFilters(resolved: any[]) {
+  const eventNames = eventFilterNames(resolved);
+  if (eventNames.length) {
+    throw new UsageError(
+      `In a funnel, events are steps, so these filters would add steps: ${eventNames.join(", ")}.`,
+      "Put them in steps if they are steps; filters only take attributes (user, device, country, metadata, duration).",
+      "unsupported_filter",
+    );
+  }
+}
+
+// The web vitals card measures one page: at most one event, a LOCATION (the frontend caps it at one).
+function assertOnePage(resolved: any[]) {
+  const events = resolved.filter((f) => f.isEvent);
+  if (events.length > 1 || events.some((f) => f.name !== "LOCATION" || f.isSegment)) {
+    throw new UsageError(
+      `Web vitals are measured per page; these event filters can't narrow them: ${eventFilterNames(resolved).join(", ")}.`,
+      "Pass at most one LOCATION filter (urlPath) for the page, plus attribute filters such as device, browser or country.",
+      "unsupported_filter",
+    );
+  }
+}
+
 // Every tool is registered through these, so its listing follows lib/toolsets.ts.
 const appTool = ((server: McpServer, name: string, config: any, cb: any) =>
   scoped(name, registerAppTool(server, name, config, cb))) as unknown as typeof registerAppTool;
@@ -440,6 +467,9 @@ const toolsOf = (server: McpServer) =>
 // idempotentHint is only meaningful on writes (MCP spec), so reads leave it out.
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const READ_WEB = { ...READ, openWorldHint: true };
+// save_card makes a new card on every call; adding a card a dashboard already has changes nothing.
+const CREATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const ADD = { ...CREATE, idempotentHint: true };
 
 // Every handler goes through this, so whatever it throws reaches the model as
 // the same {type:"error", code, error, nextStep} shape (lib/errors.ts).
@@ -461,6 +491,10 @@ const withWarnings = (warnings: string[]) => (warnings.length ? { warnings } : {
 
 const sessionLink = (siteId: string, sessionId: string) =>
   `${state.appUrl.replace(/\/+$/, "")}/${siteId}/session/${sessionId}`;
+const cardLink = (siteId: string, metricId: number) =>
+  `${state.appUrl.replace(/\/+$/, "")}/${siteId}/metrics/${metricId}`;
+const dashboardLink = (siteId: string, dashboardId: number) =>
+  `${state.appUrl.replace(/\/+$/, "")}/${siteId}/dashboard/${dashboardId}`;
 
 // Signed recording URLs and the decryption key are for the widget only.
 function replayFiles(replay: any) {
@@ -571,6 +605,64 @@ async function journey(parsed: JourneyArgs) {
 }
 
 // Register UI tools
+// The card a view tool charts for the same arguments, with the same checks, so a
+// saved card is what the user was shown (the builders are in lib/api.ts).
+type SaveCardArgs = {
+  view: (typeof SAVABLE_VIEWS)[number];
+  filters?: any[];
+  rankBy?: string;
+  steps?: FunnelStepInput[];
+  startPoint?: string;
+};
+const VIEW_ONLY = { rankBy: "view_chart", steps: "view_funnel", startPoint: "view_user_journey" } as const;
+
+async function savableCard(siteId: string, args: SaveCardArgs, warnings: string[]): Promise<Card> {
+  for (const [key, view] of Object.entries(VIEW_ONLY)) {
+    if (args[key as keyof typeof VIEW_ONLY] !== undefined && args.view !== view) {
+      throw new UsageError(`${key} is for ${view}, not ${args.view}.`, `Drop ${key}, or set view to ${view}.`);
+    }
+  }
+  if (args.view === "view_funnel" && !args.steps) {
+    throw new UsageError("A funnel card needs its steps.", "Pass the same steps as to view_funnel.");
+  }
+  const resolved = await resolveFilters(siteId, args.filters ?? [], warnings);
+  switch (args.view) {
+    case "view_chart":
+      return args.rankBy ? tableCard(args.rankBy, resolved) : timeseriesCard(resolved);
+    case "view_user_journey":
+      return pathAnalysisCard(args.startPoint, resolved);
+    case "view_web_vitals":
+      assertOnePage(resolved);
+      return webVitalsCard(resolved);
+    case "view_funnel":
+      assertFunnelFilters(resolved);
+      return funnelCard(await resolveFunnelSteps(siteId, args.steps ?? []), resolved);
+  }
+}
+
+// A dashboard by id or by name (case ignored), as resolveSiteId does for projects.
+async function resolveDashboard(siteId: string, wanted: string) {
+  const dashboards = await fetchDashboards(siteId);
+  const byName = dashboards.filter((d) => d.name?.toLowerCase() === wanted.trim().toLowerCase());
+  const found = dashboards.find((d) => String(d.dashboardId) === wanted.trim()) ?? (byName.length === 1 ? byName[0] : undefined);
+  if (found) return found;
+  if (byName.length > 1) {
+    throw new UsageError(
+      `Several dashboards are called "${wanted}".`,
+      `Pass the id instead, one of: ${byName.map((d) => d.dashboardId).join(", ")}.`,
+      "ambiguous_dashboard",
+    );
+  }
+  const list = dashboards.map((d) => `${d.name} (${d.dashboardId})`).join(", ");
+  throw new UsageError(
+    `Dashboard "${wanted}" not found.`,
+    list
+      ? `Dashboards in this project: ${list}. Ask the user which one if it isn't obvious.`
+      : "This project has no dashboards yet; the user can create one in OpenReplay.",
+    "unknown_dashboard",
+  );
+}
+
 export function registerUITools(server: McpServer, resourceUri: string) {
   // CSP is declared on the UI resource (server.ts), which is where hosts read it.
   const ui = (visibility: ("model" | "app")[] = ["model"]) => ({
@@ -791,15 +883,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       const range = rangeOf(parsed, 7 * DAY_MS);
       const warnings: string[] = [];
       const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
-      // The card measures one page: at most one event, a LOCATION (the frontend caps it at one).
-      const events = resolvedFilters.filter((f) => f.isEvent);
-      if (events.length > 1 || events.some((f) => f.name !== "LOCATION" || f.isSegment)) {
-        throw new UsageError(
-          `Web vitals are measured per page; these event filters can't narrow them: ${eventFilterNames(resolvedFilters).join(", ")}.`,
-          "Pass at most one LOCATION filter (urlPath) for the page, plus attribute filters such as device, browser or country.",
-          "unsupported_filter",
-        );
-      }
+      assertOnePage(resolvedFilters);
 
       const data = await fetchWebVitals(siteId, range.startTs, range.endTs, resolvedFilters);
       const vitals = (data?.series ? Object.values(data.series)[0] : data) as any;
@@ -847,15 +931,7 @@ export function registerUITools(server: McpServer, resourceUri: string) {
       const range = rangeOf(parsed, 7 * DAY_MS);
       const warnings: string[] = [];
       const resolvedFilters = await resolveFilters(siteId, parsed.filters ?? [], warnings);
-      // Every event in a funnel's series is a step, so an event filter would add one.
-      const eventNames = eventFilterNames(resolvedFilters);
-      if (eventNames.length) {
-        throw new UsageError(
-          `In a funnel, events are steps, so these filters would add steps: ${eventNames.join(", ")}.`,
-          "Put them in steps if they are steps; filters only take attributes (user, device, country, metadata, duration).",
-          "unsupported_filter",
-        );
-      }
+      assertFunnelFilters(resolvedFilters);
 
       const stepFilters = await resolveFunnelSteps(siteId, parsed.steps);
       let data = await fetchFunnel(siteId, range.startTs, range.endTs, stepFilters, resolvedFilters);
@@ -1718,6 +1794,78 @@ export function registerInternalTools(server: McpServer) {
         ...(isListed("view_recent_sessions")
           ? { next: "Sessions: view_recent_sessions with filters [{name:'userId', value:[<id>]}] and a wide period." }
           : {}),
+      });
+    })
+  );
+
+  // Opt-in writes (OPENREPLAY_ALLOW_WRITES): listed with the view tools whose charts they save.
+  tool(
+    "save_card",
+    {
+      title: "Save Card",
+      annotations: CREATE,
+      description:
+        "Save a chart as a card, only when the user asks: view is the view tool that drew it, with its filters, rankBy, " +
+        "steps or startPoint. A card keeps no date range. dashboard also adds it there.",
+      inputSchema: SaveCardSchema,
+    },
+    guard(async (args) => {
+      const siteId = await resolveSiteId(args);
+      const warnings: string[] = [];
+      const card = await savableCard(siteId, args, warnings);
+      // Found before saving, so a wrong dashboard doesn't leave a card behind.
+      const dashboard = args.dashboard ? await resolveDashboard(siteId, args.dashboard) : undefined;
+      const saved = await createCard(siteId, card, args.name);
+      const metricId = Number(saved?.metricId);
+      if (!Number.isInteger(metricId)) throw new Error("OpenReplay answered the save without the card's id.");
+      const result = {
+        type: "card_saved",
+        siteId,
+        project: projectName(siteId),
+        metricId,
+        name: args.name,
+        metricType: card.metricType,
+        url: cardLink(siteId, metricId),
+        ...withWarnings(warnings),
+      };
+      if (!dashboard) return jsonResult(result);
+      const where = { dashboardId: dashboard.dashboardId, name: dashboard.name };
+      try {
+        await addCardToDashboard(siteId, dashboard.dashboardId, { metricId, metricType: card.metricType, metricOf: card.metricOf });
+      } catch (err) {
+        // The card exists now: saving again would make a second one.
+        return jsonResult({
+          ...result,
+          dashboard: { ...where, added: false, error: describeError(err).error },
+          nextStep: `The card is saved. Retry with add_card_to_dashboard (metricId ${metricId}), not save_card.`,
+        });
+      }
+      return jsonResult({ ...result, dashboard: { ...where, added: true, url: dashboardLink(siteId, dashboard.dashboardId) } });
+    })
+  );
+
+  tool(
+    "add_card_to_dashboard",
+    {
+      title: "Add Card to Dashboard",
+      annotations: ADD,
+      description:
+        "Add a saved card (metricId) to a dashboard, by the dashboard's name or id, only when the user asks. A card " +
+        "already on it stays as it is.",
+      inputSchema: AddCardToDashboardSchema,
+    },
+    guard(async (args) => {
+      const siteId = await resolveSiteId(args);
+      const dashboard = await resolveDashboard(siteId, args.dashboard);
+      const card = await fetchCard(siteId, args.metricId);
+      await addCardToDashboard(siteId, dashboard.dashboardId, { metricId: args.metricId, metricType: card?.metricType, metricOf: card?.metricOf });
+      return jsonResult({
+        type: "card_added",
+        siteId,
+        project: projectName(siteId),
+        metricId: args.metricId,
+        name: card?.name,
+        dashboard: { dashboardId: dashboard.dashboardId, name: dashboard.name, url: dashboardLink(siteId, dashboard.dashboardId) },
       });
     })
   );

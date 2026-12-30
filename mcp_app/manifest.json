@@ -21,7 +21,8 @@
         "OPENREPLAY_URL": "${user_config.app_url}",
         "OPENREPLAY_TOKEN": "${user_config.token}",
         "OPENREPLAY_TOOLSETS": "${user_config.toolsets}",
-        "OPENREPLAY_READ_ONLY": "${user_config.read_only}"
+        "OPENREPLAY_READ_ONLY": "${user_config.read_only}",
+        "OPENREPLAY_ALLOW_WRITES": "${user_config.allow_writes}"
       }
     }
   },
@@ -53,7 +54,14 @@
     "read_only": {
       "type": "boolean",
       "title": "Read-only",
-      "description": "Hide tools that change something on the instance (starting a Smart Test run).",
+      "description": "Hide tools that change something on the instance (starting a Smart Test run, saving cards).",
+      "required": false,
+      "default": false
+    },
+    "allow_writes": {
+      "type": "boolean",
+      "title": "Save cards to dashboards",
+      "description": "Let Claude save charts as cards and add them to dashboards, when you ask. Off by default; Read-only overrides it.",
       "required": false,
       "default": false
     }

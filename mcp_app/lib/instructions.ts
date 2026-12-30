@@ -29,6 +29,9 @@ export function serverInstructions(skills: string[] = []): string {
   add(has("get_user"), `- One user: get_user${has("view_recent_sessions") ? "; their sessions: view_recent_sessions with a userId filter" : ""}.`);
   add(has("view_chart", "view_user_journey", "view_funnel", "view_web_vitals"),
     "- Trends and top-X rankings: view_chart (rankBy). Paths: view_user_journey. Conversion: view_funnel. Speed: view_web_vitals. Raw events: list_events.");
+  add(has("save_card"),
+    `- Keeping a chart for the team: save_card, only when the user asks, with the arguments of the view tool that drew it; ` +
+      `pass dashboard to put it on one${has("add_card_to_dashboard") ? " (add_card_to_dashboard for a card already saved)" : ""}.`);
   add(has("list_smart_issues", "get_smart_issue"), "- Problems OpenReplay's AI already found: list_smart_issues, get_smart_issue.");
   add(has("list_smart_tests", "list_smart_test_runs"),
     `- Browser tests and their runs: list_smart_tests, list_smart_test_runs${has("run_smart_test") ? "; run_smart_test only when the user asks for a run" : ""}.`);

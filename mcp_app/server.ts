@@ -111,7 +111,7 @@ async function main() {
 
   // Load persisted authentication
   await loadPersistedState();
-  for (const warning of scopeConfig.warnings) console.error(`[SERVER] OPENREPLAY_TOOLSETS: ${warning}`);
+  for (const warning of scopeConfig.warnings) console.error(`[SERVER] ${warning}`);
 
   const server = createServer(await loadSkillCatalog());
 

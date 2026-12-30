@@ -67,17 +67,25 @@ const CASES = {
   get_smart_test_run: { args: { runId: "r1" }, expect: (r) => assert.ok(r.text.includes("Step 2 failed")) },
   run_smart_test: { args: { testId: "t1" }, expect: (r) => assert.equal(r.data.status, "dispatched") },
   read_api: { args: { endpoint: "/v2/api/1/dashboards" }, expect: (r) => assert.equal(r.data.data[0].name, "Main") },
+  save_card: {
+    args: { name: "Checkout funnel", view: "view_funnel", steps: ["/cart", "/checkout"], dashboard: "Main" },
+    expect: (r) => { assert.equal(r.data.metricId, 42); assert.equal(r.data.dashboard.added, true); },
+  },
+  add_card_to_dashboard: { args: { metricId: 42, dashboard: "2" }, expect: (r) => assert.equal(r.data.dashboard.name, "Growth") },
   log_in: { args: {}, expect: (r) => assert.match(r.data.authorizeUrl, /\/mcp\/authorize\?state=/), noBackend: true },
   log_out: { args: {}, expect: (r) => assert.equal(r.data.loggedOut, true), noBackend: true },
 };
 
 const ALL_FEATURES = ["agent-issues", "agent-tests"];
+// The card tools are opt-in; the checks that cover every tool turn them on.
+const WRITES = { OPENREPLAY_ALLOW_WRITES: "true" };
+const CARD_TOOLS = ["save_card", "add_card_to_dashboard"];
 
 before(initTls);
 
 test("every listed tool has a case, and every case passes end to end", async () => {
   const mock = await startMock({ features: ALL_FEATURES });
-  const srv = await startServer(mock);
+  const srv = await startServer(mock, { env: WRITES });
   try {
     // The plan is read in the background after connect; wait for it.
     await srv.waitFor(() => mock.hits.some((h) => h.includes("/v2/api/account")), "the account read");
@@ -106,7 +114,7 @@ test("every listed tool has a case, and every case passes end to end", async () 
 
 test("unknown arguments fail before any request", async () => {
   const mock = await startMock({ features: ALL_FEATURES });
-  const srv = await startServer(mock);
+  const srv = await startServer(mock, { env: WRITES });
   try {
     await srv.waitFor(() => mock.hits.some((h) => h.includes("/v2/api/account")), "the account read");
     const ctx = { mobUrl: "https://127.0.0.1/x.mobs" };
@@ -134,7 +142,7 @@ test("unknown arguments fail before any request", async () => {
 
 test("schemas are flat strict objects and annotations are explicit", async () => {
   const mock = await startMock({ features: ALL_FEATURES });
-  const srv = await startServer(mock);
+  const srv = await startServer(mock, { env: WRITES });
   try {
     for (const t of await srv.listTools()) {
       const s = t.inputSchema;
@@ -156,7 +164,7 @@ test("schemas are flat strict objects and annotations are explicit", async () =>
 
 test("toolsets and read-only narrow the list, the instructions and the prompts", async () => {
   const mock = await startMock({ features: ALL_FEATURES });
-  const full = await startServer(mock);
+  const full = await startServer(mock, { env: WRITES });
   await full.waitFor(() => mock.hits.some((h) => h.includes("/v2/api/account")), "the account read");
   const everything = (await full.listTools()).map((t) => t.name);
   await full.stop();
@@ -166,7 +174,11 @@ test("toolsets and read-only narrow the list, the instructions and the prompts",
     { env: { OPENREPLAY_TOOLSETS: "logs" }, want: ["list_projects", "log_in", "log_out", "search_docs", "view_logs", "get_log_lines"] },
     { env: { OPENREPLAY_TOOLSETS: "analytics,agents" }, want: ["list_projects", "log_in", "log_out", "search_docs", "get_available_filters", "view_chart", "view_funnel", "view_user_journey", "_widget_data", "view_web_vitals", "list_events", "list_users", "get_user", "list_smart_issues", "get_smart_issue", "list_smart_tests", "get_smart_test", "list_smart_test_runs", "get_smart_test_run", "run_smart_test"] },
     { env: { OPENREPLAY_TOOLSETS: "agents,raw", OPENREPLAY_READ_ONLY: "true" }, want: ["list_projects", "log_in", "log_out", "search_docs", "list_smart_issues", "get_smart_issue", "list_smart_tests", "get_smart_test", "list_smart_test_runs", "get_smart_test_run", "read_api"] },
-    { env: { OPENREPLAY_READ_ONLY: "1" }, want: everything.filter((n) => n !== "run_smart_test") },
+    { env: { OPENREPLAY_READ_ONLY: "1" }, want: everything.filter((n) => n !== "run_smart_test" && !CARD_TOOLS.includes(n)) },
+    // Saving cards is opt-in, and read-only wins over it.
+    { env: {}, want: everything.filter((n) => !CARD_TOOLS.includes(n)) },
+    { env: { ...WRITES, OPENREPLAY_TOOLSETS: "analytics" }, want: ["list_projects", "log_in", "log_out", "search_docs", "get_available_filters", "view_chart", "view_funnel", "view_user_journey", "_widget_data", "view_web_vitals", "list_events", "list_users", "get_user", ...CARD_TOOLS] },
+    { env: { ...WRITES, OPENREPLAY_READ_ONLY: "true" }, want: everything.filter((n) => n !== "run_smart_test" && !CARD_TOOLS.includes(n)) },
   ];
   try {
     for (const mode of modes) {
@@ -406,6 +418,82 @@ test("analytics queries are built the way the frontend builds them", async () =>
     assert.equal(p3.data.nextPage, undefined);
     const pages = mock.requests.slice(at).filter((r) => r.path === "/v2/api/1/sessions/search").map((r) => r.body.page);
     assert.deepEqual(pages, [1, 3]);
+  } finally {
+    await srv.stop();
+    await mock.close();
+  }
+});
+
+test("a saved card is the chart its view tool draws", async () => {
+  const mock = await startMock({ features: [] });
+  const srv = await startServer(mock, { env: WRITES });
+  const sent = (from, p, method = "POST") => mock.requests.slice(from).filter((r) => r.path === p && r.method === method).map((r) => r.body);
+  try {
+    await srv.waitFor(() => mock.hits.some((h) => h.includes("/v2/api/account")), "the account read");
+    const steps = ["/cart", { type: "CLICK", value: "Pay" }];
+    const filters = [{ name: "userCountry", value: ["France"] }];
+
+    // The same card object goes to /cards/try (the view) and to /cards (the save).
+    let at = mock.requests.length;
+    const view = await srv.call("view_funnel", { steps, filters });
+    assert.ok(!view.result.isError, view.text);
+    const charted = sent(at, "/v2/api/1/cards/try")[0];
+    at = mock.requests.length;
+    const saved = await srv.call("save_card", { name: "Pay funnel", view: "view_funnel", steps, filters, dashboard: "main" });
+    assert.ok(!saved.result.isError, saved.text);
+    const stored = sent(at, "/v2/api/1/cards")[0];
+    for (const key of ["metricType", "metricOf", "metricFormat", "viewType", "metricValue", "series"]) {
+      assert.deepEqual(stored[key], charted[key], key);
+    }
+    assert.equal(stored.name, "Pay funnel");
+    assert.ok(!("startTimestamp" in stored), "a saved card keeps no date range");
+    // The dashboard is found by name, case ignored, and the widget gets the frontend's size for a funnel.
+    assert.deepEqual(sent(at, "/v2/api/1/dashboards/1/cards")[0], { metric_ids: [42], config: { col: 4, row: 1 } });
+    assert.match(saved.data.url, /\/1\/metrics\/42$/);
+    assert.match(saved.data.dashboard.url, /\/1\/dashboard\/1$/);
+
+    // A journey's settings are stored in card_info, where /cards reads them.
+    at = mock.requests.length;
+    const journey = await srv.call("save_card", { name: "From pricing", view: "view_user_journey", startPoint: "/pricing" });
+    assert.ok(!journey.result.isError, journey.text);
+    const info = sent(at, "/v2/api/1/cards")[0].card_info;
+    assert.equal(info.startPoint[0].filters[0].value[0], "/pricing");
+    assert.equal(info.stepsAfter, 5);
+    assert.deepEqual(sent(at, "/v2/api/1/dashboards", "GET"), [], "no dashboard asked, none read");
+
+    // Wrong arguments, a funnel's event filter or an unknown dashboard save nothing.
+    at = mock.requests.length;
+    for (const [args, code] of [
+      [{ name: "x", view: "view_chart", steps }, "invalid_request"],
+      [{ name: "x", view: "view_funnel" }, "invalid_request"],
+      [{ name: "x", view: "view_funnel", steps, filters: [{ name: "CLICK", value: ["Pay"] }] }, "unsupported_filter"],
+      [{ name: "x", view: "view_web_vitals", filters: [{ name: "CLICK", value: ["Pay"] }] }, "unsupported_filter"],
+      [{ name: "x", view: "view_chart", dashboard: "Nope" }, "unknown_dashboard"],
+    ]) {
+      const r = await srv.call("save_card", args);
+      assert.equal(r.data?.code, code, `${JSON.stringify(args)}: ${r.text}`);
+    }
+    assert.deepEqual(sent(at, "/v2/api/1/cards"), [], "nothing was saved");
+
+    // Saved but not added: the result says so and points at add_card_to_dashboard, not at saving again.
+    mock.failDashboardAdd = true;
+    const half = await srv.call("save_card", { name: "Top pages", view: "view_chart", rankBy: "LOCATION", dashboard: "Growth" });
+    mock.failDashboardAdd = false;
+    assert.ok(!half.result.isError, half.text);
+    assert.equal(half.data.metricId, 42);
+    assert.equal(half.data.dashboard.added, false);
+    assert.match(half.data.nextStep, /add_card_to_dashboard/);
+
+    // Only the dashboard add takes an empty answer; elsewhere it still reads as a missing endpoint.
+    const empty = await srv.call("read_api", { endpoint: "/v2/api/1/empty" });
+    assert.ok(empty.result.isError, empty.text);
+    assert.equal(empty.data?.code, "not_available", empty.text);
+
+    // A saved card is added with the size of its own type.
+    at = mock.requests.length;
+    const added = await srv.call("add_card_to_dashboard", { metricId: 42, dashboard: "Main" });
+    assert.ok(!added.result.isError, added.text);
+    assert.deepEqual(sent(at, "/v2/api/1/dashboards/1/cards")[0].config, { col: 4, row: 1 });
   } finally {
     await srv.stop();
     await mock.close();
