@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import i18next from 'i18next';
 import { join } from 'path';
 
-const LOCALES = ['en', 'es', 'fr', 'ko', 'ru', 'uk', 'zh'];
+const LOCALES = ['en', 'es', 'fr', 'ko', 'ru', 'uk', 'zh', 'tr'];
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 
 const load = (lng: string): Record<string, string> =>

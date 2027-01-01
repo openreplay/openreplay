@@ -17,7 +17,7 @@ const sourceDirs = [
   path.resolve(__dirname, '..'),
   path.resolve(__dirname, '../../saas'),
 ];
-const LOCALES = ['es', 'fr', 'ko', 'ru', 'uk', 'zh'];
+const LOCALES = ['es', 'fr', 'ko', 'ru', 'uk', 'zh', 'tr'];
 const check = process.argv.includes('--check');
 
 const used = new Set();
