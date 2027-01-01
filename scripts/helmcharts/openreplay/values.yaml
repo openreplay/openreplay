@@ -24,7 +24,7 @@ postgresql:
   image:
     registry: ghcr.io/openreplay
     repository: postgres
-    tag: 17
+    tag: 18
 
 kafka: {}
 
