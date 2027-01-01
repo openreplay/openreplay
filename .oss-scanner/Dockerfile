@@ -17,7 +17,7 @@
 #   docker build -f .oss-scanner/Dockerfile -t openreplay-oss-scanner .
 
 # Built in its own stage so it runs alongside the Go module fetch.
-FROM node:24-slim AS frontend
+FROM node:26-slim AS frontend
 COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 COPY player /src/player
 COPY frontend /src/frontend
